@@ -233,36 +233,111 @@ impl Layer {
         opacity: f32,
         hardness: f32,
         erase: bool,
-    ) {
+    ) -> Option<DirtyRect> {
+        if self.width == 0 || self.height == 0 {
+            return None;
+        }
         let r = radius.max(0.5);
+        let r_sq = r * r;
         let x0 = (cx - r).floor().max(0.0) as u32;
         let y0 = (cy - r).floor().max(0.0) as u32;
         let x1 = (cx + r).ceil().min(self.width.saturating_sub(1) as f32) as u32;
         let y1 = (cy + r).ceil().min(self.height.saturating_sub(1) as f32) as u32;
+        if x0 > x1 || y0 > y1 {
+            return None;
+        }
         let hard = hardness.clamp(0.05, 1.0);
+        let inv_soft = 1.0 / (1.0 - hard).max(0.0001);
+        let op = opacity.clamp(0.0, 1.0);
+        let w = self.width as usize;
+
+        let sr = color[0] as f32 / 255.0;
+        let sg = color[1] as f32 / 255.0;
+        let sb = color[2] as f32 / 255.0;
+        let src_a_base = (color[3] as f32 / 255.0) * op;
 
         for y in y0..=y1 {
+            let dy = y as f32 + 0.5 - cy;
+            let dy_sq = dy * dy;
+            let row = (y as usize) * w;
             for x in x0..=x1 {
                 let dx = x as f32 + 0.5 - cx;
-                let dy = y as f32 + 0.5 - cy;
-                let dist = (dx * dx + dy * dy).sqrt();
-                if dist > r {
+                let dist_sq = dx * dx + dy_sq;
+                if dist_sq > r_sq {
                     continue;
                 }
-                let norm = dist / r;
-                let falloff = if norm <= hard {
+                let falloff = if hard >= 0.999 {
                     1.0
                 } else {
-                    1.0 - ((norm - hard) / (1.0 - hard)).clamp(0.0, 1.0)
+                    let norm = dist_sq.sqrt() / r;
+                    if norm <= hard {
+                        1.0
+                    } else {
+                        (1.0 - (norm - hard) * inv_soft).clamp(0.0, 1.0)
+                    }
                 };
-                let strength = falloff * opacity.clamp(0.0, 1.0);
+                let idx = (row + x as usize) * 4;
                 if erase {
-                    self.erase_pixel(x, y, strength);
+                    let strength = falloff * op;
+                    let da = self.pixels[idx + 3] as f32 / 255.0;
+                    let new_a = (da * (1.0 - strength)).clamp(0.0, 1.0);
+                    let a_u8 = (new_a * 255.0).round() as u8;
+                    self.pixels[idx + 3] = a_u8;
+                    if a_u8 == 0 {
+                        self.pixels[idx] = 0;
+                        self.pixels[idx + 1] = 0;
+                        self.pixels[idx + 2] = 0;
+                    }
                 } else {
-                    self.blend_pixel(x, y, color, strength);
+                    let sa = src_a_base * falloff;
+                    if sa <= 0.001 {
+                        continue;
+                    }
+                    let inv_sa = 1.0 - sa;
+                    let da = self.pixels[idx + 3] as f32 / 255.0;
+                    let out_a = sa + da * inv_sa;
+                    if out_a <= 0.0001 {
+                        continue;
+                    }
+                    if da >= 0.999 || sa >= 0.999 {
+                        self.pixels[idx] =
+                            ((sr * sa + (self.pixels[idx] as f32 / 255.0) * inv_sa)
+                                .clamp(0.0, 1.0)
+                                * 255.0)
+                                .round() as u8;
+                        self.pixels[idx + 1] =
+                            ((sg * sa + (self.pixels[idx + 1] as f32 / 255.0) * inv_sa)
+                                .clamp(0.0, 1.0)
+                                * 255.0)
+                                .round() as u8;
+                        self.pixels[idx + 2] =
+                            ((sb * sa + (self.pixels[idx + 2] as f32 / 255.0) * inv_sa)
+                                .clamp(0.0, 1.0)
+                                * 255.0)
+                                .round() as u8;
+                        self.pixels[idx + 3] = 255;
+                    } else {
+                        let dr = self.pixels[idx] as f32 / 255.0;
+                        let dg = self.pixels[idx + 1] as f32 / 255.0;
+                        let db = self.pixels[idx + 2] as f32 / 255.0;
+                        self.pixels[idx] = (((sr * sa + dr * da * inv_sa) / out_a)
+                            .clamp(0.0, 1.0)
+                            * 255.0)
+                            .round() as u8;
+                        self.pixels[idx + 1] = (((sg * sa + dg * da * inv_sa) / out_a)
+                            .clamp(0.0, 1.0)
+                            * 255.0)
+                            .round() as u8;
+                        self.pixels[idx + 2] = (((sb * sa + db * da * inv_sa) / out_a)
+                            .clamp(0.0, 1.0)
+                            * 255.0)
+                            .round() as u8;
+                        self.pixels[idx + 3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+                    }
                 }
             }
         }
+        Some(DirtyRect { x0, y0, x1, y1 })
     }
 
     pub fn draw_stroke(
@@ -276,16 +351,23 @@ impl Layer {
         opacity: f32,
         hardness: f32,
         erase: bool,
-    ) {
+    ) -> Option<DirtyRect> {
         let dx = x1 - x0;
         let dy = y1 - y0;
         let dist = (dx * dx + dy * dy).sqrt();
-        let step = (radius * 0.25).max(1.0);
+        // Scale step nicely so huge brushes remain responsive and smooth.
+        let step = (radius * 0.2).max(1.0);
         let steps = (dist / step).ceil().max(1.0) as usize;
+        let mut dirty = None;
         for i in 0..=steps {
             let t = i as f32 / steps as f32;
-            self.stamp_brush(x0 + dx * t, y0 + dy * t, radius, color, opacity, hardness, erase);
+            if let Some(d) =
+                self.stamp_brush(x0 + dx * t, y0 + dy * t, radius, color, opacity, hardness, erase)
+            {
+                DirtyRect::merge_into(&mut dirty, d);
+            }
         }
+        dirty
     }
 
     pub fn flood_fill(&mut self, sx: u32, sy: u32, fill: [u8; 4], tolerance: u8) -> usize {
@@ -544,6 +626,41 @@ pub fn color_distance(a: [u8; 4], b: [u8; 4]) -> i32 {
         .max((a[3] as i32 - b[3] as i32).abs())
 }
 
+/// Inclusive pixel bounding box `[x0, y0, x1, y1]` for fast partial recompositing & GPU uploads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DirtyRect {
+    pub x0: u32,
+    pub y0: u32,
+    pub x1: u32,
+    pub y1: u32,
+}
+
+impl DirtyRect {
+    pub fn union(self, other: Self) -> Self {
+        Self {
+            x0: self.x0.min(other.x0),
+            y0: self.y0.min(other.y0),
+            x1: self.x1.max(other.x1),
+            y1: self.y1.max(other.y1),
+        }
+    }
+
+    pub fn merge_into(target: &mut Option<Self>, other: Self) {
+        *target = Some(match *target {
+            Some(existing) => existing.union(other),
+            None => other,
+        });
+    }
+
+    pub fn width(self) -> u32 {
+        self.x1.saturating_sub(self.x0) + 1
+    }
+
+    pub fn height(self) -> u32 {
+        self.y1.saturating_sub(self.y0) + 1
+    }
+}
+
 /// Flattens visible layers from bottom (index 0) to top into an RGBA8 buffer.
 pub fn composite_layers(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
     let total = (width as usize) * (height as usize) * 4;
@@ -584,4 +701,84 @@ pub fn composite_layers(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
         }
     }
     out
+}
+
+/// Re-composites only `rect` inside an existing full-canvas RGBA8 buffer (`out`).
+/// Makes interactive brushing on large canvases (1080p+) virtually instantaneous.
+pub fn composite_layers_rect(
+    width: u32,
+    height: u32,
+    layers: &[Layer],
+    rect: DirtyRect,
+    out: &mut [u8],
+) {
+    if width == 0 || height == 0 {
+        return;
+    }
+    let w = width as usize;
+    let x0 = rect.x0.min(width - 1) as usize;
+    let x1 = rect.x1.min(width - 1) as usize;
+    let y0 = rect.y0.min(height - 1) as usize;
+    let y1 = rect.y1.min(height - 1) as usize;
+    if x0 > x1 || y0 > y1 {
+        return;
+    }
+
+    // Clear dirty region first.
+    for y in y0..=y1 {
+        let start = (y * w + x0) * 4;
+        let end = (y * w + x1 + 1) * 4;
+        out[start..end].fill(0);
+    }
+
+    for layer in layers {
+        if !layer.visible || layer.opacity <= 0.001 {
+            continue;
+        }
+        let op = layer.opacity.clamp(0.0, 1.0);
+        for y in y0..=y1 {
+            let row = y * w;
+            for x in x0..=x1 {
+                let i = (row + x) * 4;
+                let a_u8 = layer.pixels[i + 3];
+                if a_u8 == 0 {
+                    continue;
+                }
+                let sa = (a_u8 as f32 / 255.0) * op;
+                if sa <= 0.001 {
+                    continue;
+                }
+                let da_u8 = out[i + 3];
+                if da_u8 == 0 || sa >= 0.999 {
+                    out[i] = layer.pixels[i];
+                    out[i + 1] = layer.pixels[i + 1];
+                    out[i + 2] = layer.pixels[i + 2];
+                    out[i + 3] = (sa * 255.0).round() as u8;
+                    continue;
+                }
+                let sr = layer.pixels[i] as f32 / 255.0;
+                let sg = layer.pixels[i + 1] as f32 / 255.0;
+                let sb = layer.pixels[i + 2] as f32 / 255.0;
+
+                let dr = out[i] as f32 / 255.0;
+                let dg = out[i + 1] as f32 / 255.0;
+                let db = out[i + 2] as f32 / 255.0;
+                let da = da_u8 as f32 / 255.0;
+
+                let inv_sa = 1.0 - sa;
+                let oa = sa + da * inv_sa;
+                if oa <= 0.0001 {
+                    continue;
+                }
+                let inv_oa = 1.0 / oa;
+                out[i] = (((sr * sa + dr * da * inv_sa) * inv_oa).clamp(0.0, 1.0) * 255.0).round()
+                    as u8;
+                out[i + 1] =
+                    (((sg * sa + dg * da * inv_sa) * inv_oa).clamp(0.0, 1.0) * 255.0).round() as u8;
+                out[i + 2] =
+                    (((sb * sa + db * da * inv_sa) * inv_oa).clamp(0.0, 1.0) * 255.0).round() as u8;
+                out[i + 3] = (oa.clamp(0.0, 1.0) * 255.0).round() as u8;
+            }
+        }
+    }
 }

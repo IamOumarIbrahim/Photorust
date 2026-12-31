@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::{DateTime, Local, Utc};
 use image::{ImageFormat, RgbaImage};
 
-use crate::canvas::{Adjustments, CanvasSpec, Layer, composite_layers};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, composite_layers, composite_layers_rect};
 use crate::config::{ConfigStore, EngineConfig};
 use crate::error::{PhotoRustError, Result};
 use crate::projects::{ProjectMeta, ProjectsStore};
@@ -51,7 +51,9 @@ pub struct ActiveProject {
     pub persisted: bool,
     pub last_saved_at: Option<DateTime<Local>>,
     pub composite_dirty: bool,
+    pub dirty_rect: Option<DirtyRect>,
     pub composite_cache: Vec<u8>,
+    preview_original: Option<(usize, Vec<u8>)>,
     undo_stack: Vec<(Vec<Layer>, usize)>,
     redo_stack: Vec<(Vec<Layer>, usize)>,
     layer_counter: usize,
@@ -74,6 +76,14 @@ impl ActiveProject {
     pub fn mark_dirty(&mut self) {
         self.dirty = true;
         self.composite_dirty = true;
+        self.dirty_rect = None;
+    }
+
+    pub fn mark_dirty_rect(&mut self, rect: DirtyRect) {
+        self.dirty = true;
+        if !self.composite_dirty {
+            DirtyRect::merge_into(&mut self.dirty_rect, rect);
+        }
     }
 
     pub fn composite(&mut self) -> &[u8] {
@@ -81,8 +91,46 @@ impl ActiveProject {
             self.composite_cache =
                 composite_layers(self.meta.width, self.meta.height, &self.layers);
             self.composite_dirty = false;
+            self.dirty_rect = None;
+        } else if let Some(rect) = self.dirty_rect.take() {
+            composite_layers_rect(
+                self.meta.width,
+                self.meta.height,
+                &self.layers,
+                rect,
+                &mut self.composite_cache,
+            );
         }
         &self.composite_cache
+    }
+
+    /// Updates `composite_cache` incrementally. Returns:
+    /// - `Some(Some(rect))` if only `rect` changed (fast partial GPU upload)
+    /// - `Some(None)` if the full canvas needs re-uploading
+    /// - `None` if nothing changed
+    pub fn sync_composite(&mut self) -> Option<Option<DirtyRect>> {
+        if self.composite_dirty || self.composite_cache.is_empty() {
+            self.composite_cache =
+                composite_layers(self.meta.width, self.meta.height, &self.layers);
+            self.composite_dirty = false;
+            self.dirty_rect = None;
+            Some(None)
+        } else if let Some(rect) = self.dirty_rect.take() {
+            composite_layers_rect(
+                self.meta.width,
+                self.meta.height,
+                &self.layers,
+                rect,
+                &mut self.composite_cache,
+            );
+            Some(Some(rect))
+        } else {
+            None
+        }
+    }
+
+    pub fn has_live_preview(&self) -> bool {
+        self.preview_original.is_some()
     }
 
     pub fn can_undo(&self) -> bool {
@@ -171,7 +219,9 @@ impl RustEngine {
             persisted: false,
             last_saved_at: None,
             composite_dirty: false,
+            dirty_rect: None,
             composite_cache,
+            preview_original: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
@@ -201,7 +251,9 @@ impl RustEngine {
             persisted: true,
             last_saved_at: Some(Local::now()),
             composite_dirty: false,
+            dirty_rect: None,
             composite_cache,
+            preview_original: None,
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter,
@@ -402,6 +454,87 @@ impl RustEngine {
             active.mark_dirty();
         }
         Ok(())
+    }
+
+    /// Applies live adjustment & blur preview non-destructively onto the active layer.
+    pub fn update_live_preview(&mut self, adj: &Adjustments, blur_radius: u32) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        let layer_idx = active.active_layer;
+        if let Some((saved_idx, _)) = &active.preview_original
+            && *saved_idx != layer_idx
+        {
+            // Switched active layer: restore previous first
+            if let Some((prev_idx, prev_pixels)) = active.preview_original.take()
+                && let Some(prev_layer) = active.layers.get_mut(prev_idx)
+            {
+                prev_layer.pixels = prev_pixels;
+            }
+        }
+
+        if adj.is_neutral() && blur_radius == 0 {
+            if let Some((prev_idx, prev_pixels)) = active.preview_original.take()
+                && let Some(prev_layer) = active.layers.get_mut(prev_idx)
+            {
+                prev_layer.pixels = prev_pixels;
+                active.composite_dirty = true;
+            }
+            return;
+        }
+
+        if active.preview_original.is_none()
+            && let Some(layer) = active.layers.get(layer_idx)
+        {
+            active.preview_original = Some((layer_idx, layer.pixels.clone()));
+        }
+
+        if let Some((_, original_pixels)) = &active.preview_original
+            && let Some(layer) = active.layers.get_mut(layer_idx)
+        {
+            layer.pixels.clone_from(original_pixels);
+            if !adj.is_neutral() {
+                layer.apply_adjustments(adj);
+            }
+            if blur_radius > 0 {
+                layer.box_blur(blur_radius);
+            }
+            active.composite_dirty = true;
+        }
+    }
+
+    /// Commits the current live preview as an undoable edit.
+    pub fn commit_live_preview(&mut self) {
+        let max_steps = self.config.max_undo_steps.max(1);
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if let Some((saved_idx, original_pixels)) = active.preview_original.take() {
+            let mut undo_layers = active.layers.clone();
+            if let Some(layer) = undo_layers.get_mut(saved_idx) {
+                layer.pixels = original_pixels;
+            }
+            active.undo_stack.push((undo_layers, active.active_layer));
+            if active.undo_stack.len() > max_steps {
+                active.undo_stack.remove(0);
+            }
+            active.redo_stack.clear();
+            active.dirty = true;
+            active.composite_dirty = true;
+        }
+    }
+
+    /// Discards the current live preview and restores the original active layer pixels.
+    pub fn cancel_live_preview(&mut self) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        if let Some((saved_idx, original_pixels)) = active.preview_original.take()
+            && let Some(layer) = active.layers.get_mut(saved_idx)
+        {
+            layer.pixels = original_pixels;
+            active.composite_dirty = true;
+        }
     }
 
     pub fn flip_active_layer_horizontal(&mut self) -> Result<()> {
