@@ -1,0 +1,587 @@
+use std::collections::VecDeque;
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{PhotoRustError, Result};
+
+pub const MIN_CANVAS_DIM: u32 = 16;
+pub const MAX_CANVAS_DIM: u32 = 8192;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolKind {
+    Brush,
+    Eraser,
+    Fill,
+    Eyedropper,
+    Rect,
+    Ellipse,
+}
+
+impl ToolKind {
+    pub fn label(self) -> &'static str {
+        match self {
+            ToolKind::Brush => "Brush (B)",
+            ToolKind::Eraser => "Eraser (E)",
+            ToolKind::Fill => "Fill (G)",
+            ToolKind::Eyedropper => "Picker (I)",
+            ToolKind::Rect => "Rect (R)",
+            ToolKind::Ellipse => "Ellipse (O)",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanvasPreset {
+    pub name: String,
+    pub category: String,
+    pub width: u32,
+    pub height: u32,
+    pub description: String,
+}
+
+pub fn default_presets() -> Vec<CanvasPreset> {
+    vec![
+        CanvasPreset {
+            name: "HD Canvas".into(),
+            category: "Screen".into(),
+            width: 1280,
+            height: 720,
+            description: "16:9 standard workspace".into(),
+        },
+        CanvasPreset {
+            name: "Full HD".into(),
+            category: "Screen".into(),
+            width: 1920,
+            height: 1080,
+            description: "1080p wallpaper & photo".into(),
+        },
+        CanvasPreset {
+            name: "Square".into(),
+            category: "Social".into(),
+            width: 1080,
+            height: 1080,
+            description: "1:1 post or avatar".into(),
+        },
+        CanvasPreset {
+            name: "Portrait".into(),
+            category: "Social".into(),
+            width: 1080,
+            height: 1350,
+            description: "4:5 vertical post".into(),
+        },
+        CanvasPreset {
+            name: "Social Banner".into(),
+            category: "Social".into(),
+            width: 1200,
+            height: 630,
+            description: "Open Graph & header".into(),
+        },
+        CanvasPreset {
+            name: "A4 Compact".into(),
+            category: "Print".into(),
+            width: 1240,
+            height: 1754,
+            description: "150 DPI A4 document".into(),
+        },
+        CanvasPreset {
+            name: "Pixel Art".into(),
+            category: "Design".into(),
+            width: 256,
+            height: 256,
+            description: "Small crisp sprite sheet".into(),
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CanvasSpec {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub background: [u8; 4],
+}
+
+impl CanvasSpec {
+    pub fn validate(&self) -> Result<()> {
+        if !(MIN_CANVAS_DIM..=MAX_CANVAS_DIM).contains(&self.width)
+            || !(MIN_CANVAS_DIM..=MAX_CANVAS_DIM).contains(&self.height)
+        {
+            return Err(PhotoRustError::InvalidCanvasSize {
+                width: self.width,
+                height: self.height,
+            });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Layer {
+    pub id: String,
+    pub name: String,
+    pub visible: bool,
+    pub opacity: f32,
+    pub width: u32,
+    pub height: u32,
+    /// RGBA8 row-major pixel buffer (length = width * height * 4)
+    pub pixels: Vec<u8>,
+}
+
+impl Layer {
+    pub fn new_filled(id: String, name: String, width: u32, height: u32, color: [u8; 4]) -> Self {
+        let count = (width as usize) * (height as usize);
+        let mut pixels = Vec::with_capacity(count * 4);
+        for _ in 0..count {
+            pixels.extend_from_slice(&color);
+        }
+        Self {
+            id,
+            name,
+            visible: true,
+            opacity: 1.0,
+            width,
+            height,
+            pixels,
+        }
+    }
+
+    pub fn new_transparent(id: String, name: String, width: u32, height: u32) -> Self {
+        Self::new_filled(id, name, width, height, [0, 0, 0, 0])
+    }
+
+    pub fn clear(&mut self, color: [u8; 4]) {
+        for chunk in self.pixels.chunks_exact_mut(4) {
+            chunk.copy_from_slice(&color);
+        }
+    }
+
+    pub fn get_pixel(&self, x: u32, y: u32) -> [u8; 4] {
+        if x >= self.width || y >= self.height {
+            return [0, 0, 0, 0];
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        [
+            self.pixels[idx],
+            self.pixels[idx + 1],
+            self.pixels[idx + 2],
+            self.pixels[idx + 3],
+        ]
+    }
+
+    pub fn set_pixel(&mut self, x: u32, y: u32, color: [u8; 4]) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        self.pixels[idx..idx + 4].copy_from_slice(&color);
+    }
+
+    pub fn blend_pixel(&mut self, x: u32, y: u32, src: [u8; 4], alpha_scale: f32) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let sa = (src[3] as f32 / 255.0) * alpha_scale.clamp(0.0, 1.0);
+        if sa <= 0.0001 {
+            return;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        let dr = self.pixels[idx] as f32 / 255.0;
+        let dg = self.pixels[idx + 1] as f32 / 255.0;
+        let db = self.pixels[idx + 2] as f32 / 255.0;
+        let da = self.pixels[idx + 3] as f32 / 255.0;
+
+        let sr = src[0] as f32 / 255.0;
+        let sg = src[1] as f32 / 255.0;
+        let sb = src[2] as f32 / 255.0;
+
+        let out_a = sa + da * (1.0 - sa);
+        if out_a <= 0.0001 {
+            self.pixels[idx..idx + 4].copy_from_slice(&[0, 0, 0, 0]);
+            return;
+        }
+        let out_r = (sr * sa + dr * da * (1.0 - sa)) / out_a;
+        let out_g = (sg * sa + dg * da * (1.0 - sa)) / out_a;
+        let out_b = (sb * sa + db * da * (1.0 - sa)) / out_a;
+
+        self.pixels[idx] = (out_r.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.pixels[idx + 1] = (out_g.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.pixels[idx + 2] = (out_b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.pixels[idx + 3] = (out_a.clamp(0.0, 1.0) * 255.0).round() as u8;
+    }
+
+    pub fn erase_pixel(&mut self, x: u32, y: u32, strength: f32) {
+        if x >= self.width || y >= self.height {
+            return;
+        }
+        let idx = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        let da = self.pixels[idx + 3] as f32 / 255.0;
+        let new_a = (da * (1.0 - strength.clamp(0.0, 1.0))).clamp(0.0, 1.0);
+        self.pixels[idx + 3] = (new_a * 255.0).round() as u8;
+        if self.pixels[idx + 3] == 0 {
+            self.pixels[idx] = 0;
+            self.pixels[idx + 1] = 0;
+            self.pixels[idx + 2] = 0;
+        }
+    }
+
+    pub fn stamp_brush(
+        &mut self,
+        cx: f32,
+        cy: f32,
+        radius: f32,
+        color: [u8; 4],
+        opacity: f32,
+        hardness: f32,
+        erase: bool,
+    ) {
+        let r = radius.max(0.5);
+        let x0 = (cx - r).floor().max(0.0) as u32;
+        let y0 = (cy - r).floor().max(0.0) as u32;
+        let x1 = (cx + r).ceil().min(self.width.saturating_sub(1) as f32) as u32;
+        let y1 = (cy + r).ceil().min(self.height.saturating_sub(1) as f32) as u32;
+        let hard = hardness.clamp(0.05, 1.0);
+
+        for y in y0..=y1 {
+            for x in x0..=x1 {
+                let dx = x as f32 + 0.5 - cx;
+                let dy = y as f32 + 0.5 - cy;
+                let dist = (dx * dx + dy * dy).sqrt();
+                if dist > r {
+                    continue;
+                }
+                let norm = dist / r;
+                let falloff = if norm <= hard {
+                    1.0
+                } else {
+                    1.0 - ((norm - hard) / (1.0 - hard)).clamp(0.0, 1.0)
+                };
+                let strength = falloff * opacity.clamp(0.0, 1.0);
+                if erase {
+                    self.erase_pixel(x, y, strength);
+                } else {
+                    self.blend_pixel(x, y, color, strength);
+                }
+            }
+        }
+    }
+
+    pub fn draw_stroke(
+        &mut self,
+        x0: f32,
+        y0: f32,
+        x1: f32,
+        y1: f32,
+        radius: f32,
+        color: [u8; 4],
+        opacity: f32,
+        hardness: f32,
+        erase: bool,
+    ) {
+        let dx = x1 - x0;
+        let dy = y1 - y0;
+        let dist = (dx * dx + dy * dy).sqrt();
+        let step = (radius * 0.25).max(1.0);
+        let steps = (dist / step).ceil().max(1.0) as usize;
+        for i in 0..=steps {
+            let t = i as f32 / steps as f32;
+            self.stamp_brush(x0 + dx * t, y0 + dy * t, radius, color, opacity, hardness, erase);
+        }
+    }
+
+    pub fn flood_fill(&mut self, sx: u32, sy: u32, fill: [u8; 4], tolerance: u8) -> usize {
+        if sx >= self.width || sy >= self.height {
+            return 0;
+        }
+        let target = self.get_pixel(sx, sy);
+        if color_distance(target, fill) <= 1 && target[3] == fill[3] {
+            return 0;
+        }
+        let tol = tolerance as i32;
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let mut visited = vec![false; w * h];
+        let mut queue = VecDeque::new();
+        queue.push_back((sx, sy));
+        visited[sy as usize * w + sx as usize] = true;
+        let mut changed = 0usize;
+
+        while let Some((x, y)) = queue.pop_front() {
+            let cur = self.get_pixel(x, y);
+            if color_distance(cur, target) > tol {
+                continue;
+            }
+            self.set_pixel(x, y, fill);
+            changed += 1;
+
+            if x > 0 {
+                let ni = y as usize * w + (x - 1) as usize;
+                if !visited[ni] {
+                    visited[ni] = true;
+                    queue.push_back((x - 1, y));
+                }
+            }
+            if x + 1 < self.width {
+                let ni = y as usize * w + (x + 1) as usize;
+                if !visited[ni] {
+                    visited[ni] = true;
+                    queue.push_back((x + 1, y));
+                }
+            }
+            if y > 0 {
+                let ni = (y - 1) as usize * w + x as usize;
+                if !visited[ni] {
+                    visited[ni] = true;
+                    queue.push_back((x, y - 1));
+                }
+            }
+            if y + 1 < self.height {
+                let ni = (y + 1) as usize * w + x as usize;
+                if !visited[ni] {
+                    visited[ni] = true;
+                    queue.push_back((x, y + 1));
+                }
+            }
+        }
+        changed
+    }
+
+    pub fn draw_rect(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        color: [u8; 4],
+        filled: bool,
+        stroke: u32,
+    ) {
+        let min_x = x0.min(x1).max(0) as u32;
+        let max_x = x0.max(x1).min(self.width.saturating_sub(1) as i32).max(0) as u32;
+        let min_y = y0.min(y1).max(0) as u32;
+        let max_y = y0.max(y1).min(self.height.saturating_sub(1) as i32).max(0) as u32;
+        let s = stroke.max(1);
+
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let on_border = x < min_x + s
+                    || x + s > max_x
+                    || y < min_y + s
+                    || y + s > max_y;
+                if filled || on_border {
+                    self.blend_pixel(x, y, color, 1.0);
+                }
+            }
+        }
+    }
+
+    pub fn draw_ellipse(
+        &mut self,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        color: [u8; 4],
+        filled: bool,
+        stroke: u32,
+    ) {
+        let min_x = x0.min(x1).max(0) as u32;
+        let max_x = x0.max(x1).min(self.width.saturating_sub(1) as i32).max(0) as u32;
+        let min_y = y0.min(y1).max(0) as u32;
+        let max_y = y0.max(y1).min(self.height.saturating_sub(1) as i32).max(0) as u32;
+        let rx = ((max_x - min_x) as f32 / 2.0).max(0.5);
+        let ry = ((max_y - min_y) as f32 / 2.0).max(0.5);
+        let cx = min_x as f32 + rx;
+        let cy = min_y as f32 + ry;
+        let irx = (rx - stroke.max(1) as f32).max(0.0);
+        let iry = (ry - stroke.max(1) as f32).max(0.0);
+
+        for y in min_y..=max_y {
+            for x in min_x..=max_x {
+                let nx = (x as f32 + 0.5 - cx) / rx;
+                let ny = (y as f32 + 0.5 - cy) / ry;
+                let outer = nx * nx + ny * ny <= 1.0;
+                if !outer {
+                    continue;
+                }
+                if filled {
+                    self.blend_pixel(x, y, color, 1.0);
+                } else if irx > 0.0 && iry > 0.0 {
+                    let inx = (x as f32 + 0.5 - cx) / irx;
+                    let iny = (y as f32 + 0.5 - cy) / iry;
+                    if inx * inx + iny * iny >= 1.0 {
+                        self.blend_pixel(x, y, color, 1.0);
+                    }
+                } else {
+                    self.blend_pixel(x, y, color, 1.0);
+                }
+            }
+        }
+    }
+
+    pub fn apply_adjustments(&mut self, adj: &Adjustments) {
+        let brightness = adj.brightness / 100.0;
+        let contrast = ((adj.contrast + 100.0) / 100.0).powi(2);
+        let saturation = (adj.saturation + 100.0) / 100.0;
+
+        for px in self.pixels.chunks_exact_mut(4) {
+            if px[3] == 0 {
+                continue;
+            }
+            let mut r = px[0] as f32 / 255.0;
+            let mut g = px[1] as f32 / 255.0;
+            let mut b = px[2] as f32 / 255.0;
+
+            r = (r - 0.5) * contrast + 0.5 + brightness;
+            g = (g - 0.5) * contrast + 0.5 + brightness;
+            b = (b - 0.5) * contrast + 0.5 + brightness;
+
+            let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+            if adj.grayscale {
+                r = luma;
+                g = luma;
+                b = luma;
+            } else {
+                r = luma + (r - luma) * saturation;
+                g = luma + (g - luma) * saturation;
+                b = luma + (b - luma) * saturation;
+            }
+
+            if adj.invert {
+                r = 1.0 - r;
+                g = 1.0 - g;
+                b = 1.0 - b;
+            }
+
+            px[0] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
+            px[1] = (g.clamp(0.0, 1.0) * 255.0).round() as u8;
+            px[2] = (b.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+
+    pub fn box_blur(&mut self, radius: u32) {
+        let r = radius.clamp(1, 10) as i32;
+        let w = self.width as i32;
+        let h = self.height as i32;
+        let src = self.pixels.clone();
+
+        for y in 0..h {
+            for x in 0..w {
+                let mut sr = 0u32;
+                let mut sg = 0u32;
+                let mut sb = 0u32;
+                let mut sa = 0u32;
+                let mut count = 0u32;
+                for ky in (y - r).max(0)..=(y + r).min(h - 1) {
+                    for kx in (x - r).max(0)..=(x + r).min(w - 1) {
+                        let i = ((ky * w + kx) * 4) as usize;
+                        sr += src[i] as u32;
+                        sg += src[i + 1] as u32;
+                        sb += src[i + 2] as u32;
+                        sa += src[i + 3] as u32;
+                        count += 1;
+                    }
+                }
+                let out = ((y * w + x) * 4) as usize;
+                self.pixels[out] = (sr / count) as u8;
+                self.pixels[out + 1] = (sg / count) as u8;
+                self.pixels[out + 2] = (sb / count) as u8;
+                self.pixels[out + 3] = (sa / count) as u8;
+            }
+        }
+    }
+
+    pub fn flip_horizontal(&mut self) {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        for y in 0..h {
+            for x in 0..(w / 2) {
+                let i = (y * w + x) * 4;
+                let j = (y * w + (w - 1 - x)) * 4;
+                for c in 0..4 {
+                    self.pixels.swap(i + c, j + c);
+                }
+            }
+        }
+    }
+
+    pub fn flip_vertical(&mut self) {
+        let w = self.width as usize;
+        let h = self.height as usize;
+        let row_bytes = w * 4;
+        for y in 0..(h / 2) {
+            let i = y * row_bytes;
+            let j = (h - 1 - y) * row_bytes;
+            for c in 0..row_bytes {
+                self.pixels.swap(i + c, j + c);
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct Adjustments {
+    pub brightness: f32, // -100..=100
+    pub contrast: f32,   // -100..=100
+    pub saturation: f32, // -100..=100
+    pub grayscale: bool,
+    pub invert: bool,
+}
+
+impl Adjustments {
+    pub fn is_neutral(&self) -> bool {
+        self.brightness.abs() < 0.01
+            && self.contrast.abs() < 0.01
+            && self.saturation.abs() < 0.01
+            && !self.grayscale
+            && !self.invert
+    }
+}
+
+pub fn color_distance(a: [u8; 4], b: [u8; 4]) -> i32 {
+    (a[0] as i32 - b[0] as i32).abs()
+        .max((a[1] as i32 - b[1] as i32).abs())
+        .max((a[2] as i32 - b[2] as i32).abs())
+        .max((a[3] as i32 - b[3] as i32).abs())
+}
+
+/// Flattens visible layers from bottom (index 0) to top into an RGBA8 buffer.
+pub fn composite_layers(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
+    let total = (width as usize) * (height as usize) * 4;
+    let mut out = vec![0u8; total];
+
+    for layer in layers {
+        if !layer.visible || layer.opacity <= 0.001 {
+            continue;
+        }
+        let op = layer.opacity.clamp(0.0, 1.0);
+        let len = total.min(layer.pixels.len());
+        for i in (0..len).step_by(4) {
+            let sa = (layer.pixels[i + 3] as f32 / 255.0) * op;
+            if sa <= 0.0001 {
+                continue;
+            }
+            let sr = layer.pixels[i] as f32 / 255.0;
+            let sg = layer.pixels[i + 1] as f32 / 255.0;
+            let sb = layer.pixels[i + 2] as f32 / 255.0;
+
+            let dr = out[i] as f32 / 255.0;
+            let dg = out[i + 1] as f32 / 255.0;
+            let db = out[i + 2] as f32 / 255.0;
+            let da = out[i + 3] as f32 / 255.0;
+
+            let oa = sa + da * (1.0 - sa);
+            if oa <= 0.0001 {
+                continue;
+            }
+            let or = (sr * sa + dr * da * (1.0 - sa)) / oa;
+            let og = (sg * sa + dg * da * (1.0 - sa)) / oa;
+            let ob = (sb * sa + db * da * (1.0 - sa)) / oa;
+
+            out[i] = (or.clamp(0.0, 1.0) * 255.0).round() as u8;
+            out[i + 1] = (og.clamp(0.0, 1.0) * 255.0).round() as u8;
+            out[i + 2] = (ob.clamp(0.0, 1.0) * 255.0).round() as u8;
+            out[i + 3] = (oa.clamp(0.0, 1.0) * 255.0).round() as u8;
+        }
+    }
+    out
+}

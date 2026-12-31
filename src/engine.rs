@@ -1,0 +1,503 @@
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use chrono::{DateTime, Local, Utc};
+use image::{ImageFormat, RgbaImage};
+
+use crate::canvas::{Adjustments, CanvasSpec, Layer, composite_layers};
+use crate::config::{ConfigStore, EngineConfig};
+use crate::error::{PhotoRustError, Result};
+use crate::projects::{ProjectMeta, ProjectsStore};
+
+#[derive(Debug, Clone)]
+pub enum SaveOutcome {
+    Added {
+        project_id: String,
+        timestamp: DateTime<Local>,
+    },
+    Updated {
+        project_id: String,
+        timestamp: DateTime<Local>,
+    },
+}
+
+impl SaveOutcome {
+    pub fn timestamp(&self) -> DateTime<Local> {
+        match self {
+            SaveOutcome::Added { timestamp, .. } | SaveOutcome::Updated { timestamp, .. } => {
+                *timestamp
+            }
+        }
+    }
+
+    pub fn verb(&self) -> &'static str {
+        match self {
+            SaveOutcome::Added { .. } => "Saved new project",
+            SaveOutcome::Updated { .. } => "Saved",
+        }
+    }
+
+    pub fn status_message(&self) -> String {
+        format!("{} at {}", self.verb(), self.timestamp().format("%H:%M:%S"))
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ActiveProject {
+    pub meta: ProjectMeta,
+    pub layers: Vec<Layer>,
+    pub active_layer: usize,
+    pub dirty: bool,
+    pub persisted: bool,
+    pub last_saved_at: Option<DateTime<Local>>,
+    pub composite_dirty: bool,
+    pub composite_cache: Vec<u8>,
+    undo_stack: Vec<(Vec<Layer>, usize)>,
+    redo_stack: Vec<(Vec<Layer>, usize)>,
+    layer_counter: usize,
+}
+
+impl ActiveProject {
+    pub fn next_layer_id(&mut self) -> String {
+        self.layer_counter += 1;
+        format!("layer-{}", self.layer_counter)
+    }
+
+    pub fn current_layer(&self) -> Option<&Layer> {
+        self.layers.get(self.active_layer)
+    }
+
+    pub fn current_layer_mut(&mut self) -> Option<&mut Layer> {
+        self.layers.get_mut(self.active_layer)
+    }
+
+    pub fn mark_dirty(&mut self) {
+        self.dirty = true;
+        self.composite_dirty = true;
+    }
+
+    pub fn composite(&mut self) -> &[u8] {
+        if self.composite_dirty || self.composite_cache.is_empty() {
+            self.composite_cache =
+                composite_layers(self.meta.width, self.meta.height, &self.layers);
+            self.composite_dirty = false;
+        }
+        &self.composite_cache
+    }
+
+    pub fn can_undo(&self) -> bool {
+        !self.undo_stack.is_empty()
+    }
+
+    pub fn can_redo(&self) -> bool {
+        !self.redo_stack.is_empty()
+    }
+}
+
+pub struct RustEngine {
+    pub projects: ProjectsStore,
+    pub config_store: ConfigStore,
+    pub config: EngineConfig,
+    pub active: Option<ActiveProject>,
+    pub running: bool,
+}
+
+impl RustEngine {
+    pub fn new(projects: ProjectsStore, config_store: ConfigStore) -> Self {
+        let config = config_store.read_config().unwrap_or_default();
+        Self {
+            projects,
+            config_store,
+            config,
+            active: None,
+            running: true,
+        }
+    }
+
+    pub fn with_defaults() -> Self {
+        Self::new(ProjectsStore::default_store(), ConfigStore::default_store())
+    }
+
+    fn ensure_running(&self) -> Result<()> {
+        if !self.running {
+            return Err(PhotoRustError::EngineStopped);
+        }
+        Ok(())
+    }
+
+    /// UML: Eng::runProject() — reads engine config and initializes a new active project.
+    pub fn run_project(&mut self, spec: CanvasSpec) -> Result<EngineConfig> {
+        self.ensure_running()?;
+        spec.validate()?;
+
+        // UML: Eng -> Config : readConfig()
+        let cfg = self.config_store.read_config()?;
+        self.config = cfg.clone();
+
+        let id = generate_id("proj");
+        let now = Utc::now();
+        let name = if spec.name.trim().is_empty() {
+            "Untitled Project".to_string()
+        } else {
+            spec.name.trim().to_string()
+        };
+
+        let meta = ProjectMeta {
+            id,
+            name,
+            width: spec.width,
+            height: spec.height,
+            background: spec.background,
+            layer_count: 1,
+            created_at: now,
+            updated_at: now,
+        };
+
+        let bg_layer = Layer::new_filled(
+            "layer-0".into(),
+            "Background".into(),
+            spec.width,
+            spec.height,
+            spec.background,
+        );
+
+        let composite_cache = composite_layers(meta.width, meta.height, std::slice::from_ref(&bg_layer));
+
+        self.active = Some(ActiveProject {
+            meta,
+            layers: vec![bg_layer],
+            active_layer: 0,
+            dirty: true,
+            persisted: false,
+            last_saved_at: None,
+            composite_dirty: false,
+            composite_cache,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            layer_counter: 1,
+        });
+
+        Ok(cfg)
+    }
+
+    /// Opens an existing persisted project from the Projects store.
+    pub fn open_project(&mut self, project_id: &str) -> Result<EngineConfig> {
+        self.ensure_running()?;
+
+        // UML: Eng -> Config : readConfig()
+        let cfg = self.config_store.read_config()?;
+        self.config = cfg.clone();
+
+        let (meta, layers) = self.projects.load_project(project_id)?;
+        let active_layer = layers.len().saturating_sub(1);
+        let layer_counter = layers.len() + 1;
+        let composite_cache = composite_layers(meta.width, meta.height, &layers);
+
+        self.active = Some(ActiveProject {
+            meta,
+            layers,
+            active_layer,
+            dirty: false,
+            persisted: true,
+            last_saved_at: Some(Local::now()),
+            composite_dirty: false,
+            composite_cache,
+            undo_stack: Vec::new(),
+            redo_stack: Vec::new(),
+            layer_counter,
+        });
+
+        Ok(cfg)
+    }
+
+    /// UML: Eng::saveProject() — branches between updateState() and addProject().
+    pub fn save_project(&mut self) -> Result<SaveOutcome> {
+        self.ensure_running()?;
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+
+        let exists = self.projects.project_exists(&active.meta.id)?;
+        let outcome = if exists {
+            // UML: Eng -> PI : updateState()
+            let updated = self.projects.update_state(&active.meta, &active.layers)?;
+            active.meta = updated;
+            SaveOutcome::Updated {
+                project_id: active.meta.id.clone(),
+                timestamp: Local::now(),
+            }
+        } else {
+            // UML: Eng -> PI : addProject()
+            let added = self.projects.add_project(&active.meta, &active.layers)?;
+            active.meta = added;
+            SaveOutcome::Added {
+                project_id: active.meta.id.clone(),
+                timestamp: Local::now(),
+            }
+        };
+
+        active.dirty = false;
+        active.persisted = true;
+        active.last_saved_at = Some(outcome.timestamp());
+        Ok(outcome)
+    }
+
+    /// UML: Eng::retireProject(save) — optionally saves then closes the active project.
+    pub fn retire_project(&mut self, save: bool) -> Result<Option<SaveOutcome>> {
+        self.ensure_running()?;
+        if self.active.is_none() {
+            return Err(PhotoRustError::NoActiveProject);
+        }
+        let saved = if save {
+            Some(self.save_project()?)
+        } else {
+            None
+        };
+        self.active = None;
+        Ok(saved)
+    }
+
+    /// UML: Eng::checkProject() — checks whether a project is currently open.
+    pub fn check_project(&self) -> Option<&ProjectMeta> {
+        self.active.as_ref().map(|a| &a.meta)
+    }
+
+    /// UML: Eng::stopEngine() — cleanly shuts down the engine.
+    pub fn stop_engine(&mut self) {
+        self.active = None;
+        self.running = false;
+    }
+
+    pub fn push_undo_snapshot(&mut self) {
+        let max_steps = self.config.max_undo_steps.max(1);
+        if let Some(active) = self.active.as_mut() {
+            active
+                .undo_stack
+                .push((active.layers.clone(), active.active_layer));
+            if active.undo_stack.len() > max_steps {
+                active.undo_stack.remove(0);
+            }
+            active.redo_stack.clear();
+        }
+    }
+
+    pub fn undo(&mut self) -> bool {
+        if let Some(active) = self.active.as_mut()
+            && let Some((layers, layer_idx)) = active.undo_stack.pop()
+        {
+            active
+                .redo_stack
+                .push((active.layers.clone(), active.active_layer));
+            active.layers = layers;
+            active.active_layer = layer_idx.min(active.layers.len().saturating_sub(1));
+            active.mark_dirty();
+            return true;
+        }
+        false
+    }
+
+    pub fn redo(&mut self) -> bool {
+        if let Some(active) = self.active.as_mut()
+            && let Some((layers, layer_idx)) = active.redo_stack.pop()
+        {
+            active
+                .undo_stack
+                .push((active.layers.clone(), active.active_layer));
+            active.layers = layers;
+            active.active_layer = layer_idx.min(active.layers.len().saturating_sub(1));
+            active.mark_dirty();
+            return true;
+        }
+        false
+    }
+
+    pub fn add_layer(&mut self, name: Option<String>) -> Result<usize> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let id = active.next_layer_id();
+        let layer_name = name.unwrap_or_else(|| format!("Layer {}", active.layers.len()));
+        let layer = Layer::new_transparent(id, layer_name, active.meta.width, active.meta.height);
+        let insert_at = (active.active_layer + 1).min(active.layers.len());
+        active.layers.insert(insert_at, layer);
+        active.active_layer = insert_at;
+        active.mark_dirty();
+        Ok(insert_at)
+    }
+
+    pub fn duplicate_active_layer(&mut self) -> Result<usize> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let src = active
+            .layers
+            .get(active.active_layer)
+            .cloned()
+            .ok_or(PhotoRustError::InvalidLayerIndex(active.active_layer))?;
+        let mut copy = src;
+        copy.id = active.next_layer_id();
+        copy.name = format!("{} Copy", copy.name);
+        let insert_at = active.active_layer + 1;
+        active.layers.insert(insert_at, copy);
+        active.active_layer = insert_at;
+        active.mark_dirty();
+        Ok(insert_at)
+    }
+
+    pub fn delete_active_layer(&mut self) -> Result<()> {
+        let len = self
+            .active
+            .as_ref()
+            .ok_or(PhotoRustError::NoActiveProject)?
+            .layers
+            .len();
+        if len <= 1 {
+            return Err(PhotoRustError::CannotDeleteLastLayer);
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.layers.remove(active.active_layer);
+        if active.active_layer >= active.layers.len() {
+            active.active_layer = active.layers.len().saturating_sub(1);
+        }
+        active.mark_dirty();
+        Ok(())
+    }
+
+    pub fn move_layer(&mut self, from: usize, to: usize) -> Result<()> {
+        let len = self
+            .active
+            .as_ref()
+            .ok_or(PhotoRustError::NoActiveProject)?
+            .layers
+            .len();
+        if from >= len || to >= len {
+            return Err(PhotoRustError::InvalidLayerIndex(from.max(to)));
+        }
+        if from == to {
+            return Ok(());
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.layers.swap(from, to);
+        active.active_layer = to;
+        active.mark_dirty();
+        Ok(())
+    }
+
+    pub fn apply_adjustments(&mut self, adj: &Adjustments) -> Result<()> {
+        if adj.is_neutral() {
+            return Ok(());
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.apply_adjustments(adj);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn apply_blur(&mut self, radius: u32) -> Result<()> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.box_blur(radius);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn flip_active_layer_horizontal(&mut self) -> Result<()> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.flip_horizontal();
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn flip_active_layer_vertical(&mut self) -> Result<()> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.flip_vertical();
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn clear_active_layer(&mut self) -> Result<()> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.clear([0, 0, 0, 0]);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn import_image_as_layer(&mut self, path: &Path) -> Result<usize> {
+        let loaded = image::open(path)?.to_rgba8();
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let cw = active.meta.width;
+        let ch = active.meta.height;
+
+        let mut layer = Layer::new_transparent(
+            active.next_layer_id(),
+            path.file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("Imported")
+                .to_string(),
+            cw,
+            ch,
+        );
+
+        let ox = ((cw as i32 - loaded.width() as i32) / 2).max(0) as u32;
+        let oy = ((ch as i32 - loaded.height() as i32) / 2).max(0) as u32;
+        let copy_w = loaded.width().min(cw);
+        let copy_h = loaded.height().min(ch);
+
+        for y in 0..copy_h {
+            for x in 0..copy_w {
+                let p = loaded.get_pixel(x, y).0;
+                layer.set_pixel(ox + x, oy + y, p);
+            }
+        }
+
+        let insert_at = (active.active_layer + 1).min(active.layers.len());
+        active.layers.insert(insert_at, layer);
+        active.active_layer = insert_at;
+        active.mark_dirty();
+        Ok(insert_at)
+    }
+
+    pub fn export_flattened(&mut self, path: &Path) -> Result<()> {
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let w = active.meta.width;
+        let h = active.meta.height;
+        let pixels = active.composite().to_vec();
+        let img = RgbaImage::from_raw(w, h, pixels)
+            .ok_or(PhotoRustError::InvalidCanvasSize { width: w, height: h })?;
+
+        let ext = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+
+        if ext == "jpg" || ext == "jpeg" {
+            let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
+            rgb.save_with_format(path, ImageFormat::Jpeg)?;
+        } else {
+            img.save_with_format(path, ImageFormat::Png)?;
+        }
+        Ok(())
+    }
+}
+
+fn generate_id(prefix: &str) -> String {
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    format!("{prefix}-{nanos:x}")
+}

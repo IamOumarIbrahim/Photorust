@@ -1,0 +1,132 @@
+@startuml
+skinparam style strictuml
+autonumber
+
+actor User
+boundary "Rust GUI (eframe/egui)" as GUI
+control "Rust Engine" as Eng
+database "Projects Store" as PI
+entity "Config File (TOML)" as Config
+
+== Launch Application ==
+User ->> GUI : launchApp (`photorust`)
+activate GUI
+GUI -> Config : readLayoutConfig()
+activate Config
+Config --> GUI : layoutConfig (theme, panel widths, flags)
+deactivate Config
+GUI -> PI : readProjectsList()
+activate PI
+PI --> GUI : projectList (sorted by updated_at)
+deactivate PI
+GUI --> User : show Projects screen
+
+== Create Project ==
+User -> GUI : createProject()
+GUI --> User : show Canvas Picker screen (presets & custom)
+User -> GUI : selectCanvas(spec)
+GUI --> User : close Canvas Picker screen
+GUI -> Eng : runProject(spec)
+activate Eng
+Eng -> Eng : validate(spec)
+Eng -> Config : readConfig()
+activate Config
+Config --> Eng : engineConfig (undo limit, defaults)
+deactivate Config
+Eng --> GUI : projectRunning (EngineConfig)
+GUI -> Config : readLayoutConfig()
+activate Config
+Config --> GUI : layoutConfig
+deactivate Config
+GUI --> User : show Editor with saved layout
+
+== Open Existing Project ==
+User -> GUI : openProject(id)
+GUI -> Eng : openProject(id)
+Eng -> Config : readConfig()
+Config --> Eng : engineConfig
+Eng -> PI : loadProject(id)
+PI --> Eng : (meta, layers[])
+Eng --> GUI : projectRunning
+GUI --> User : show Editor with saved layout
+
+== Edit & Export (Optional) ==
+User -> GUI : draw / fill / shape / layer ops / adjustments
+GUI -> Eng : pushUndoSnapshot() + mutate layer
+Eng --> GUI : mark dirty & composite
+User -> GUI : saveLayout()
+GUI -> Config : saveLayoutConfig(layout)
+Config --> GUI : saved
+User -> GUI : exportImage(path)
+GUI -> Eng : exportFlattened(path)
+Eng --> GUI : PNG/JPEG written
+
+== Save Project ==
+User -> GUI : saveProject() (Ctrl+S)
+GUI -> Eng : saveProject()
+
+alt project exists
+  Eng -> PI : updateState(meta, layers)
+  activate PI
+  PI --> Eng : saved (updated)
+  deactivate PI
+||25||
+else project does not exist
+  Eng -> PI : addProject(meta, layers)
+  activate PI
+  PI --> Eng : added (persisted)
+  deactivate PI
+end
+
+Eng --> GUI : SaveOutcome (confirmed + timestamp)
+GUI -> PI : readProjectsList()
+PI --> GUI : refreshed projectList
+GUI --> User : show "Saved at HH:MM:SS"
+
+== Close Project ==
+User -> GUI : closeProject() (Ctrl+W)
+GUI --> User : show Confirm Close Project prompt
+User -> GUI : confirmClose()
+GUI --> User : show Save Prompt (Save / Don't Save / Cancel)
+User -> GUI : selectSaveOption(save)
+GUI -> Eng : retireProject(save)
+
+opt save requested
+  alt project exists
+    Eng -> PI : updateState(meta, layers)
+    activate PI
+    PI --> Eng : saved
+    deactivate PI
+  ||25||
+  else project does not exist
+    Eng -> PI : addProject(meta, layers)
+    activate PI
+    PI --> Eng : added
+    deactivate PI
+  end
+end
+
+Eng --> GUI : projectClosed
+GUI -> PI : readProjectsList()
+PI --> GUI : refreshed projectList
+GUI --> User : show Projects screen
+
+== Close Application ==
+User -> GUI : closeApp() (window X / Ctrl+Q)
+GUI --> User : show Confirm Close App prompt
+User -> GUI : confirmClose()
+GUI -> Eng : checkProject()
+opt project is open
+  ref over User, PI : Close Project
+end
+
+GUI -> Config : saveLayoutConfig(layout)
+Config --> GUI : saved
+GUI -> Eng : stopEngine()
+Eng --> GUI : stopped
+deactivate Eng
+destroy Eng
+GUI --> User : close window
+deactivate GUI
+destroy GUI
+@enduml
