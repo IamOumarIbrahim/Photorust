@@ -22,9 +22,9 @@ enum Screen {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum RightTab {
-    Layers,
-    Adjustments,
+enum ColorTab {
+    Color,
+    Swatches,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,11 +49,30 @@ enum Dialog {
     RenameProject { id: String, name: String },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TransformHandle {
+    Move,
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+}
+
+#[derive(Debug, Clone)]
+struct TransformState {
+    layer_idx: usize,
+    src_pixels: Vec<u8>,
+    src_rect: (f32, f32, f32, f32),
+    dst_rect: (f32, f32, f32, f32),
+    dragging: Option<TransformHandle>,
+    drag_start_canvas: Pos2,
+    drag_start_dst: (f32, f32, f32, f32),
+}
+
 pub struct PhotoRustApp {
     engine: RustEngine,
     screen: Screen,
     layout: LayoutConfig,
-    /// When true, SidePanels apply exact saved widths once (overriding egui's internal panel memory).
     apply_layout_widths_frames: u8,
     projects_cache: Vec<ProjectMeta>,
     search_query: String,
@@ -71,17 +90,20 @@ pub struct PhotoRustApp {
     new_bg_transparent: bool,
     canvas_error: Option<String>,
 
-    // Editor state
+    // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
     last_paint_tool: ToolKind,
     last_shape_tool: ToolKind,
-    brush_color: [u8; 4],
+    fg_color: [u8; 4],
+    bg_color: [u8; 4],
+    editing_bg_swatch: bool,
+    color_tab: ColorTab,
     brush_size: f32,
     brush_opacity: f32,
     brush_hardness: f32,
     fill_tolerance: u8,
     shape_filled: bool,
-    right_tab: RightTab,
+    show_transform_controls: bool,
     adjustments: Adjustments,
     blur_radius: u32,
     zoom: f32,
@@ -92,9 +114,15 @@ pub struct PhotoRustApp {
     shape_start: Option<Pos2>,
     shape_current: Option<Pos2>,
     is_painting: bool,
+    move_dragging: Option<(usize, Vec<u8>, (f32, f32, f32, f32), Pos2, (f32, f32, f32, f32))>,
+    transform: Option<TransformState>,
     editing_layer_name: Option<(usize, String)>,
 
-    // Hover menus for grouped tool icons
+    // Right panel collapsible states (matching Photoshop's 3-panel dock)
+    show_color_dock: bool,
+    show_adjustments_dock: bool,
+
+    // Hover flyout menus for grouped tool icons
     paint_menu_open: bool,
     shapes_menu_open: bool,
 
@@ -112,14 +140,17 @@ impl PhotoRustApp {
         let layout = engine.config_store.read_layout_config().unwrap_or_default();
         let projects_cache = engine.projects.read_projects_list().unwrap_or_default();
 
-        apply_theme(&cc.egui_ctx, layout.dark_mode);
+        // Disable egui's built-in Ctrl+Plus / Ctrl+Minus GUI scaling so Ctrl+/- zooms ONLY the canvas!
+        cc.egui_ctx.options_mut(|o| {
+            o.zoom_with_keyboard = false;
+        });
+        apply_photoshop_theme(&cc.egui_ctx, layout.dark_mode);
 
-        let default_brush = engine.config.default_brush_color;
-        let default_size = engine.config.default_brush_size;
+        let default_size = engine.config.default_brush_size.max(1.0);
         let default_width = engine.config.default_width;
         let default_height = engine.config.default_height;
         let default_bg = engine.config.default_background;
-        let default_zoom = layout.default_zoom.clamp(0.1, 8.0);
+        let default_zoom = layout.default_zoom.clamp(0.1, 16.0);
 
         Self {
             engine,
@@ -140,13 +171,16 @@ impl PhotoRustApp {
             tool: ToolKind::Brush,
             last_paint_tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
-            brush_color: default_brush,
+            fg_color: [0, 0, 0, 255],
+            bg_color: [255, 255, 255, 255],
+            editing_bg_swatch: false,
+            color_tab: ColorTab::Color,
             brush_size: default_size,
             brush_opacity: 1.0,
             brush_hardness: 0.7,
             fill_tolerance: 18,
             shape_filled: false,
-            right_tab: RightTab::Layers,
+            show_transform_controls: false,
             adjustments: Adjustments::default(),
             blur_radius: 0,
             zoom: default_zoom,
@@ -157,7 +191,11 @@ impl PhotoRustApp {
             shape_start: None,
             shape_current: None,
             is_painting: false,
+            move_dragging: None,
+            transform: None,
             editing_layer_name: None,
+            show_color_dock: true,
+            show_adjustments_dock: true,
             paint_menu_open: false,
             shapes_menu_open: false,
             file_dialog_rx: None,
@@ -178,6 +216,70 @@ impl PhotoRustApp {
             ToolKind::Rect | ToolKind::Ellipse => self.last_shape_tool = tool,
             _ => {}
         }
+    }
+
+    fn swap_fg_bg(&mut self) {
+        std::mem::swap(&mut self.fg_color, &mut self.bg_color);
+        self.set_status("Swapped foreground / background colors (X)", false);
+    }
+
+    fn reset_fg_bg(&mut self) {
+        self.fg_color = [0, 0, 0, 255];
+        self.bg_color = [255, 255, 255, 255];
+        self.set_status("Reset colors to Black / White (D)", false);
+    }
+
+    fn begin_transform(&mut self) {
+        if self.transform.is_some() {
+            return;
+        }
+        let Some(active) = self.engine.active.as_ref() else {
+            return;
+        };
+        let layer_idx = active.active_layer;
+        let Some(layer) = active.layers.get(layer_idx) else {
+            return;
+        };
+        let bounds = layer.content_bounds();
+        self.transform = Some(TransformState {
+            layer_idx,
+            src_pixels: layer.pixels.clone(),
+            src_rect: bounds,
+            dst_rect: bounds,
+            dragging: None,
+            drag_start_canvas: Pos2::ZERO,
+            drag_start_dst: bounds,
+        });
+        self.set_status("Free Transform — drag corners/body, Enter to apply, Esc to cancel", false);
+    }
+
+    fn commit_transform(&mut self) {
+        let Some(tr) = self.transform.take() else {
+            return;
+        };
+        self.engine.push_undo_snapshot();
+        if let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.layers.get_mut(tr.layer_idx)
+        {
+            layer.apply_transformed_region(&tr.src_pixels, tr.src_rect, tr.dst_rect);
+            active.mark_dirty();
+            self.force_full_upload = true;
+        }
+        self.set_status("Transform applied", false);
+    }
+
+    fn cancel_transform(&mut self) {
+        let Some(tr) = self.transform.take() else {
+            return;
+        };
+        if let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.layers.get_mut(tr.layer_idx)
+        {
+            layer.pixels = tr.src_pixels;
+            active.composite_dirty = true;
+            self.force_full_upload = true;
+        }
+        self.set_status("Transform cancelled", false);
     }
 
     fn refresh_projects(&mut self) {
@@ -207,7 +309,7 @@ impl PhotoRustApp {
                 match self.engine.config_store.read_layout_config() {
                     Ok(layout) => {
                         self.layout = layout;
-                        apply_theme(ctx, self.layout.dark_mode);
+                        apply_photoshop_theme(ctx, self.layout.dark_mode);
                     }
                     Err(e) => {
                         self.set_status(format!("Layout config warning: {e}"), true);
@@ -222,6 +324,7 @@ impl PhotoRustApp {
                 self.last_saved_label = None;
                 self.adjustments = Adjustments::default();
                 self.blur_radius = 0;
+                self.transform = None;
                 self.screen = Screen::Editor;
                 self.set_status("Project created — ready to edit", false);
             }
@@ -236,7 +339,7 @@ impl PhotoRustApp {
             Ok(_cfg) => {
                 if let Ok(layout) = self.engine.config_store.read_layout_config() {
                     self.layout = layout;
-                    apply_theme(ctx, self.layout.dark_mode);
+                    apply_photoshop_theme(ctx, self.layout.dark_mode);
                 }
                 self.canvas_texture = None;
                 self.force_full_upload = true;
@@ -247,6 +350,7 @@ impl PhotoRustApp {
                     Some(format!("Opened at {}", Local::now().format("%H:%M:%S")));
                 self.adjustments = Adjustments::default();
                 self.blur_radius = 0;
+                self.transform = None;
                 self.screen = Screen::Editor;
                 if let Some(meta) = self.engine.check_project() {
                     let name = meta.name.clone();
@@ -261,16 +365,18 @@ impl PhotoRustApp {
 
     fn fit_zoom_for_default(&self) -> f32 {
         if let Some(meta) = self.engine.check_project() {
-            let max_w = 1000.0 / meta.width.max(1) as f32;
-            let max_h = 660.0 / meta.height.max(1) as f32;
+            let max_w = 1040.0 / meta.width.max(1) as f32;
+            let max_h = 700.0 / meta.height.max(1) as f32;
             max_w.min(max_h).clamp(0.15, 2.0)
         } else {
             1.0
         }
     }
 
-    /// UML: GUI -> Eng : saveProject()
     fn perform_save(&mut self) {
+        if self.transform.is_some() {
+            self.commit_transform();
+        }
         if self.engine.active.as_ref().is_some_and(|a| a.has_live_preview()) {
             self.engine.commit_live_preview();
             self.adjustments = Adjustments::default();
@@ -289,8 +395,8 @@ impl PhotoRustApp {
         }
     }
 
-    /// UML: GUI -> Eng : retireProject(save)
     fn perform_retire_project(&mut self, save: bool, then_exit_app: bool, ctx: &egui::Context) {
+        self.transform = None;
         self.engine.cancel_live_preview();
         self.adjustments = Adjustments::default();
         self.blur_radius = 0;
@@ -326,8 +432,8 @@ impl PhotoRustApp {
         }
     }
 
-    /// UML: GUI -> Eng : stopEngine()
     fn perform_stop_engine_and_exit(&mut self, ctx: &egui::Context) {
+        self.transform = None;
         self.engine.cancel_live_preview();
         let _ = self.engine.config_store.save_layout_config(&self.layout);
         self.engine.stop_engine();
@@ -338,10 +444,7 @@ impl PhotoRustApp {
     fn save_layout(&mut self) {
         match self.engine.config_store.save_layout_config(&self.layout) {
             Ok(()) => self.set_status(
-                format!(
-                    "Layout saved (Tools {:.0}px, Layers {:.0}px)",
-                    self.layout.tools_panel_width, self.layout.layers_panel_width
-                ),
+                format!("Layout saved (Right panel {:.0}px)", self.layout.layers_panel_width),
                 false,
             ),
             Err(e) => self.set_status(format!("Failed to save layout: {e}"), true),
@@ -403,7 +506,10 @@ impl PhotoRustApp {
                     Ok(_) => {
                         self.force_full_upload = true;
                         self.set_status(
-                            format!("Imported {}", path.file_name().unwrap_or_default().to_string_lossy()),
+                            format!(
+                                "Imported {}",
+                                path.file_name().unwrap_or_default().to_string_lossy()
+                            ),
                             false,
                         );
                     }
@@ -416,10 +522,9 @@ impl PhotoRustApp {
                         path
                     };
                     match self.engine.export_flattened(&path) {
-                        Ok(()) => self.set_status(
-                            format!("Exported to {}", path.display()),
-                            false,
-                        ),
+                        Ok(()) => {
+                            self.set_status(format!("Exported to {}", path.display()), false)
+                        }
                         Err(e) => self.set_status(format!("Export failed: {e}"), true),
                     }
                 }
@@ -452,21 +557,22 @@ impl PhotoRustApp {
             return;
         }
 
-        if let Some(maybe_rect) = active.sync_composite() {
-            if let Some(tex) = &mut self.canvas_texture {
-                match maybe_rect {
-                    Some(rect) => {
-                        let partial = extract_partial_image(&active.composite_cache, w, rect);
-                        tex.set_partial(
-                            [rect.x0 as usize, rect.y0 as usize],
-                            partial,
-                            TextureOptions::NEAREST,
-                        );
-                    }
-                    None => {
-                        let image = ColorImage::from_rgba_unmultiplied([w, h], &active.composite_cache);
-                        tex.set(image, TextureOptions::NEAREST);
-                    }
+        if let Some(maybe_rect) = active.sync_composite()
+            && let Some(tex) = &mut self.canvas_texture
+        {
+            match maybe_rect {
+                Some(rect) => {
+                    let partial = extract_partial_image(&active.composite_cache, w, rect);
+                    tex.set_partial(
+                        [rect.x0 as usize, rect.y0 as usize],
+                        partial,
+                        TextureOptions::NEAREST,
+                    );
+                }
+                None => {
+                    let image =
+                        ColorImage::from_rgba_unmultiplied([w, h], &active.composite_cache);
+                    tex.set(image, TextureOptions::NEAREST);
                 }
             }
         }
@@ -480,71 +586,203 @@ impl PhotoRustApp {
             return;
         }
 
-        let input = ctx.input(|i| {
+        // If Free Transform is active, Enter commits & Escape cancels.
+        if self.transform.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.commit_transform();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.cancel_transform();
+                return;
+            }
+        }
+
+        let typing = ctx.wants_keyboard_input();
+
+        let (ctrl, alt, shift) = ctx.input(|i| {
             (
                 i.modifiers.ctrl || i.modifiers.command,
+                i.modifiers.alt,
                 i.modifiers.shift,
-                i.key_pressed(egui::Key::S),
-                i.key_pressed(egui::Key::Z),
-                i.key_pressed(egui::Key::Y),
-                i.key_pressed(egui::Key::N),
-                i.key_pressed(egui::Key::W),
-                i.key_pressed(egui::Key::Q),
-                i.key_pressed(egui::Key::B),
-                i.key_pressed(egui::Key::E),
-                i.key_pressed(egui::Key::G),
-                i.key_pressed(egui::Key::I),
-                i.key_pressed(egui::Key::R),
-                i.key_pressed(egui::Key::O),
             )
         });
-        let (ctrl, shift, s, z, y, n, w, q, b, e, g, i_key, r, o) = input;
 
-        if ctrl && q {
+        let pressed = |key: egui::Key| ctx.input(|i| i.key_pressed(key));
+
+        // Global app shortcuts
+        if ctrl && pressed(egui::Key::Q) {
             self.dialog = Dialog::ConfirmCloseApp;
             return;
         }
-        if ctrl && n && self.screen != Screen::CanvasPicker {
+        if ctrl && pressed(egui::Key::N) && self.screen != Screen::CanvasPicker {
             self.canvas_error = None;
             self.screen = Screen::CanvasPicker;
             return;
         }
-        if self.screen == Screen::Editor && !ctx.wants_keyboard_input() {
-            if ctrl && s {
-                self.perform_save();
-            } else if ctrl && z && shift {
-                if self.engine.redo() {
+
+        if self.screen != Screen::Editor || typing {
+            return;
+        }
+
+        // Canvas-only Zoom (Ctrl+Plus / Ctrl+= / Ctrl+Minus / Ctrl+0) — GUI stays fixed!
+        if ctrl && (pressed(egui::Key::Plus) || pressed(egui::Key::Equals)) {
+            self.zoom = (self.zoom * 1.25).min(16.0);
+            self.set_status(format!("Zoom: {:.0}%", self.zoom * 100.0), false);
+            return;
+        }
+        if ctrl && pressed(egui::Key::Minus) {
+            self.zoom = (self.zoom / 1.25).max(0.05);
+            self.set_status(format!("Zoom: {:.0}%", self.zoom * 100.0), false);
+            return;
+        }
+        if ctrl && pressed(egui::Key::Num0) {
+            self.zoom = self.fit_zoom_for_default();
+            self.pan = Vec2::ZERO;
+            self.set_status("Zoom: Fit to screen", false);
+            return;
+        }
+        if ctrl && pressed(egui::Key::Num1) {
+            self.zoom = 1.0;
+            self.pan = Vec2::ZERO;
+            self.set_status("Zoom: 100%", false);
+            return;
+        }
+
+        // Save, Close, Undo, Redo
+        if ctrl && pressed(egui::Key::S) {
+            self.perform_save();
+            return;
+        }
+        if ctrl && pressed(egui::Key::W) {
+            self.dialog = Dialog::ConfirmCloseProject {
+                then_exit_app: false,
+            };
+            return;
+        }
+        if ctrl && shift && pressed(egui::Key::Z) {
+            if self.engine.redo() {
+                self.force_full_upload = true;
+                self.set_status("Redo", false);
+            }
+            return;
+        }
+        if ctrl && pressed(egui::Key::Z) {
+            if self.engine.undo() {
+                self.force_full_upload = true;
+                self.set_status("Undo", false);
+            }
+            return;
+        }
+        if ctrl && pressed(egui::Key::Y) {
+            if self.engine.redo() {
+                self.force_full_upload = true;
+                self.set_status("Redo", false);
+            }
+            return;
+        }
+
+        // Photoshop layer shortcuts
+        if ctrl && pressed(egui::Key::J) {
+            if let Err(e) = self.engine.duplicate_active_layer() {
+                self.set_status(e.to_string(), true);
+            } else {
+                self.force_full_upload = true;
+                self.set_status("Duplicated layer (Ctrl+J)", false);
+            }
+            return;
+        }
+        if ctrl && pressed(egui::Key::T) {
+            self.begin_transform();
+            return;
+        }
+        if ctrl && pressed(egui::Key::R) {
+            self.layout.show_rulers = !self.layout.show_rulers;
+            self.set_status(
+                if self.layout.show_rulers {
+                    "Rulers shown (Ctrl+R)"
+                } else {
+                    "Rulers hidden (Ctrl+R)"
+                },
+                false,
+            );
+            return;
+        }
+        if ctrl && pressed(egui::Key::Quote) {
+            self.layout.show_grid = !self.layout.show_grid;
+            self.set_status(
+                if self.layout.show_grid {
+                    "Grid shown"
+                } else {
+                    "Grid hidden"
+                },
+                false,
+            );
+            return;
+        }
+
+        // Alt+Backspace = fill with Foreground color; Ctrl+Backspace = fill with Background color
+        if alt && pressed(egui::Key::Backspace) {
+            if self.engine.fill_active_layer(self.fg_color).is_ok() {
+                self.force_full_upload = true;
+                self.set_status("Filled layer with foreground color (Alt+Backspace)", false);
+            }
+            return;
+        }
+        if ctrl && pressed(egui::Key::Backspace) {
+            if self.engine.fill_active_layer(self.bg_color).is_ok() {
+                self.force_full_upload = true;
+                self.set_status("Filled layer with background color (Ctrl+Backspace)", false);
+            }
+            return;
+        }
+
+        // Delete key deletes active layer
+        if pressed(egui::Key::Delete) {
+            match self.engine.delete_active_layer() {
+                Ok(()) => {
                     self.force_full_upload = true;
-                    self.set_status("Redo", false);
+                    self.set_status("Deleted active layer (Delete)", false);
                 }
-            } else if ctrl && z {
-                if self.engine.undo() {
-                    self.force_full_upload = true;
-                    self.set_status("Undo", false);
-                }
-            } else if ctrl && y {
-                if self.engine.redo() {
-                    self.force_full_upload = true;
-                    self.set_status("Redo", false);
-                }
-            } else if ctrl && w {
-                self.dialog = Dialog::ConfirmCloseProject {
-                    then_exit_app: false,
-                };
-            } else if !ctrl {
-                if b {
-                    self.select_tool(ToolKind::Brush);
-                } else if e {
-                    self.select_tool(ToolKind::Eraser);
-                } else if g {
-                    self.select_tool(ToolKind::Fill);
-                } else if i_key {
-                    self.select_tool(ToolKind::Eyedropper);
-                } else if r {
-                    self.select_tool(ToolKind::Rect);
-                } else if o {
-                    self.select_tool(ToolKind::Ellipse);
-                }
+                Err(e) => self.set_status(e.to_string(), true),
+            }
+            return;
+        }
+
+        // Single-key Photoshop tool & color shortcuts
+        if !ctrl && !alt {
+            if pressed(egui::Key::X) {
+                self.swap_fg_bg();
+            } else if pressed(egui::Key::D) {
+                self.reset_fg_bg();
+            } else if pressed(egui::Key::V) {
+                self.select_tool(ToolKind::Move);
+            } else if pressed(egui::Key::B) {
+                self.select_tool(ToolKind::Brush);
+            } else if pressed(egui::Key::E) {
+                self.select_tool(ToolKind::Eraser);
+            } else if pressed(egui::Key::G) {
+                self.select_tool(ToolKind::Fill);
+            } else if pressed(egui::Key::I) {
+                self.select_tool(ToolKind::Eyedropper);
+            } else if pressed(egui::Key::U) {
+                self.select_tool(self.last_shape_tool);
+            } else if pressed(egui::Key::R) {
+                self.select_tool(ToolKind::Rect);
+            } else if pressed(egui::Key::O) {
+                self.select_tool(ToolKind::Ellipse);
+            } else if pressed(egui::Key::H) {
+                self.select_tool(ToolKind::Hand);
+            } else if pressed(egui::Key::Z) {
+                self.select_tool(ToolKind::Zoom);
+            } else if pressed(egui::Key::OpenBracket) {
+                // Exponential decrease
+                self.brush_size = (self.brush_size / 1.25).max(1.0);
+                self.set_status(format!("Brush size: {:.0}px", self.brush_size), false);
+            } else if pressed(egui::Key::CloseBracket) {
+                // Exponential increase
+                self.brush_size = (self.brush_size * 1.25).min(500.0);
+                self.set_status(format!("Brush size: {:.0}px", self.brush_size), false);
             }
         }
     }
@@ -562,6 +800,7 @@ impl PhotoRustApp {
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui
                         .button(RichText::new("+ New Project").strong())
+                        .on_hover_cursor(CursorIcon::PointingHand)
                         .clicked()
                     {
                         self.canvas_error = None;
@@ -575,7 +814,7 @@ impl PhotoRustApp {
                     };
                     if ui.button(theme_label).clicked() {
                         self.layout.dark_mode = !self.layout.dark_mode;
-                        apply_theme(ctx, self.layout.dark_mode);
+                        apply_photoshop_theme(ctx, self.layout.dark_mode);
                         let _ = self.engine.config_store.save_layout_config(&self.layout);
                     }
                     if ui.button("Refresh").clicked() {
@@ -632,6 +871,7 @@ impl PhotoRustApp {
                     ui.add_space(16.0);
                     if ui
                         .button(RichText::new("  + Create Your First Project  ").size(16.0))
+                        .on_hover_cursor(CursorIcon::PointingHand)
                         .clicked()
                     {
                         self.canvas_error = None;
@@ -751,7 +991,11 @@ impl PhotoRustApp {
                 });
 
                 ui.add_space(16.0);
-                ui.label(RichText::new("Canvas Presets (click anywhere on a card)").strong().size(15.0));
+                ui.label(
+                    RichText::new("Canvas Presets (click anywhere on a card)")
+                        .strong()
+                        .size(15.0),
+                );
                 ui.add_space(8.0);
 
                 let presets = default_presets();
@@ -787,7 +1031,6 @@ impl PhotoRustApp {
                             egui::StrokeKind::Inside,
                         );
 
-                        // Aspect-ratio preview badge
                         let aspect = preset.width as f32 / preset.height as f32;
                         let (pw, ph) = if aspect >= 1.0 {
                             (34.0, (34.0 / aspect).max(14.0))
@@ -801,7 +1044,14 @@ impl PhotoRustApp {
                         ui.painter().rect_stroke(
                             preview_rect,
                             2.0,
-                            Stroke::new(1.5_f32, if selected { Color32::WHITE } else { Color32::from_gray(150) }),
+                            Stroke::new(
+                                1.5_f32,
+                                if selected {
+                                    Color32::WHITE
+                                } else {
+                                    Color32::from_gray(150)
+                                },
+                            ),
                             egui::StrokeKind::Inside,
                         );
 
@@ -852,7 +1102,11 @@ impl PhotoRustApp {
                 ui.add_space(20.0);
                 ui.separator();
                 ui.add_space(14.0);
-                ui.label(RichText::new("Custom Dimensions & Background").strong().size(15.0));
+                ui.label(
+                    RichText::new("Custom Dimensions & Background")
+                        .strong()
+                        .size(15.0),
+                );
                 ui.add_space(10.0);
 
                 egui::Grid::new("custom_canvas_grid")
@@ -869,16 +1123,18 @@ impl PhotoRustApp {
 
                         ui.label("Background:");
                         ui.horizontal(|ui| {
-                            let solid_resp = ui
+                            if ui
                                 .selectable_label(!self.new_bg_transparent, "  Solid Color  ")
-                                .on_hover_cursor(CursorIcon::PointingHand);
-                            if solid_resp.clicked() {
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .clicked()
+                            {
                                 self.new_bg_transparent = false;
                             }
-                            let trans_resp = ui
+                            if ui
                                 .selectable_label(self.new_bg_transparent, "  Transparent  ")
-                                .on_hover_cursor(CursorIcon::PointingHand);
-                            if trans_resp.clicked() {
+                                .on_hover_cursor(CursorIcon::PointingHand)
+                                .clicked()
+                            {
                                 self.new_bg_transparent = true;
                             }
 
@@ -940,294 +1196,334 @@ impl PhotoRustApp {
     fn render_editor_screen(&mut self, ctx: &egui::Context) {
         self.ensure_canvas_texture(ctx);
 
-        // Native-style top menu bar (File / Edit / View / Image)
-        egui::TopBottomPanel::top("editor_menu_bar").show(ctx, |ui| {
-            egui::menu::bar(ui, |ui| {
-                ui.menu_button("File", |ui| {
-                    if ui.button("New Project\tCtrl+N").clicked() {
-                        ui.close_menu();
-                        self.canvas_error = None;
-                        self.screen = Screen::CanvasPicker;
-                    }
-                    if ui.button("Projects / Home").clicked() {
-                        ui.close_menu();
-                        self.dialog = Dialog::ConfirmCloseProject {
-                            then_exit_app: false,
-                        };
-                    }
-                    ui.separator();
-                    if ui.button("Save\tCtrl+S").clicked() {
-                        ui.close_menu();
-                        self.perform_save();
-                    }
-                    if ui.button("Import Image...").clicked() {
-                        ui.close_menu();
-                        self.open_native_file_dialog(FileDialogKind::Import);
-                    }
-                    if ui.button("Export Image...").clicked() {
-                        ui.close_menu();
-                        self.open_native_file_dialog(FileDialogKind::Export);
-                    }
-                    ui.separator();
-                    if ui.button("Close Project\tCtrl+W").clicked() {
-                        ui.close_menu();
-                        self.dialog = Dialog::ConfirmCloseProject {
-                            then_exit_app: false,
-                        };
-                    }
-                    if ui.button("Quit\tCtrl+Q").clicked() {
-                        ui.close_menu();
-                        self.dialog = Dialog::ConfirmCloseApp;
-                    }
+        // 1. Photoshop-style Top Menu Bar (File / Edit / Image / Layer / View)
+        egui::TopBottomPanel::top("ps_menu_bar")
+            .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(8, 3)))
+            .show(ctx, |ui| {
+                egui::menu::bar(ui, |ui| {
+                    ui.menu_button("File", |ui| {
+                        if ui.button("New Project\tCtrl+N").clicked() {
+                            ui.close_menu();
+                            self.canvas_error = None;
+                            self.screen = Screen::CanvasPicker;
+                        }
+                        if ui.button("Projects / Home").clicked() {
+                            ui.close_menu();
+                            self.dialog = Dialog::ConfirmCloseProject {
+                                then_exit_app: false,
+                            };
+                        }
+                        ui.separator();
+                        if ui.button("Save\tCtrl+S").clicked() {
+                            ui.close_menu();
+                            self.perform_save();
+                        }
+                        if ui.button("Import Image...").clicked() {
+                            ui.close_menu();
+                            self.open_native_file_dialog(FileDialogKind::Import);
+                        }
+                        if ui.button("Export Image...").clicked() {
+                            ui.close_menu();
+                            self.open_native_file_dialog(FileDialogKind::Export);
+                        }
+                        ui.separator();
+                        if ui.button("Close Project\tCtrl+W").clicked() {
+                            ui.close_menu();
+                            self.dialog = Dialog::ConfirmCloseProject {
+                                then_exit_app: false,
+                            };
+                        }
+                        if ui.button("Quit\tCtrl+Q").clicked() {
+                            ui.close_menu();
+                            self.dialog = Dialog::ConfirmCloseApp;
+                        }
+                    });
+
+                    let (can_undo, can_redo) = match &self.engine.active {
+                        Some(a) => (a.can_undo(), a.can_redo()),
+                        None => (false, false),
+                    };
+
+                    ui.menu_button("Edit", |ui| {
+                        if ui
+                            .add_enabled(can_undo, egui::Button::new("Undo\tCtrl+Z"))
+                            .clicked()
+                        {
+                            ui.close_menu();
+                            if self.engine.undo() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        if ui
+                            .add_enabled(can_redo, egui::Button::new("Redo\tCtrl+Shift+Z"))
+                            .clicked()
+                        {
+                            ui.close_menu();
+                            if self.engine.redo() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Fill with Foreground\tAlt+Backspace").clicked() {
+                            ui.close_menu();
+                            if self.engine.fill_active_layer(self.fg_color).is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        if ui.button("Fill with Background\tCtrl+Backspace").clicked() {
+                            ui.close_menu();
+                            if self.engine.fill_active_layer(self.bg_color).is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        ui.separator();
+                        if ui.button("Free Transform\tCtrl+T").clicked() {
+                            ui.close_menu();
+                            self.begin_transform();
+                        }
+                        if ui.button("Swap FG/BG\tX").clicked() {
+                            ui.close_menu();
+                            self.swap_fg_bg();
+                        }
+                        if ui.button("Reset FG/BG\tD").clicked() {
+                            ui.close_menu();
+                            self.reset_fg_bg();
+                        }
+                        ui.separator();
+                        if ui.button("Save Layout").clicked() {
+                            ui.close_menu();
+                            self.save_layout();
+                        }
+                    });
+
+                    ui.menu_button("Image", |ui| {
+                        if ui.button("Flip Layer Horizontal").clicked() {
+                            ui.close_menu();
+                            if self.engine.flip_active_layer_horizontal().is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        if ui.button("Flip Layer Vertical").clicked() {
+                            ui.close_menu();
+                            if self.engine.flip_active_layer_vertical().is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                    });
+
+                    ui.menu_button("Layer", |ui| {
+                        if ui.button("New Layer").clicked() {
+                            ui.close_menu();
+                            if self.engine.add_layer(None).is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        if ui.button("Duplicate Layer\tCtrl+J").clicked() {
+                            ui.close_menu();
+                            if self.engine.duplicate_active_layer().is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                        if ui.button("Delete Layer\tDelete").clicked() {
+                            ui.close_menu();
+                            match self.engine.delete_active_layer() {
+                                Ok(()) => self.force_full_upload = true,
+                                Err(e) => self.set_status(e.to_string(), true),
+                            }
+                        }
+                        if ui.button("Clear Layer").clicked() {
+                            ui.close_menu();
+                            if self.engine.clear_active_layer().is_ok() {
+                                self.force_full_upload = true;
+                            }
+                        }
+                    });
+
+                    ui.menu_button("View", |ui| {
+                        if ui.button("Zoom In\tCtrl++").clicked() {
+                            self.zoom = (self.zoom * 1.25).min(16.0);
+                        }
+                        if ui.button("Zoom Out\tCtrl+-").clicked() {
+                            self.zoom = (self.zoom / 1.25).max(0.05);
+                        }
+                        if ui.button("Fit on Screen\tCtrl+0").clicked() {
+                            self.zoom = self.fit_zoom_for_default();
+                            self.pan = Vec2::ZERO;
+                        }
+                        if ui.button("100%\tCtrl+1").clicked() {
+                            self.zoom = 1.0;
+                            self.pan = Vec2::ZERO;
+                        }
+                        ui.separator();
+                        ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
+                        ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");
+                        ui.separator();
+                        ui.checkbox(&mut self.layout.show_tools_panel, "Tools Rail");
+                        ui.checkbox(&mut self.layout.show_layers_panel, "Right Dock");
+                        ui.separator();
+                        if ui
+                            .button(if self.layout.dark_mode {
+                                "Switch to Light Theme"
+                            } else {
+                                "Switch to Dark Theme"
+                            })
+                            .clicked()
+                        {
+                            ui.close_menu();
+                            self.layout.dark_mode = !self.layout.dark_mode;
+                            apply_photoshop_theme(ctx, self.layout.dark_mode);
+                        }
+                    });
                 });
+            });
 
-                let (can_undo, can_redo) = match &self.engine.active {
-                    Some(a) => (a.can_undo(), a.can_redo()),
-                    None => (false, false),
-                };
+        // 2. Photoshop-style Horizontal Tool Options Bar
+        egui::TopBottomPanel::top("ps_options_bar")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(if self.layout.dark_mode {
+                        Color32::from_rgb(56, 56, 56)
+                    } else {
+                        Color32::from_rgb(236, 236, 236)
+                    })
+                    .inner_margin(egui::Margin::symmetric(10, 4)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(self.tool.label()).strong().size(12.5));
+                    ui.separator();
 
-                ui.menu_button("Edit", |ui| {
-                    if ui
-                        .add_enabled(can_undo, egui::Button::new("Undo\tCtrl+Z"))
-                        .clicked()
-                    {
-                        ui.close_menu();
-                        if self.engine.undo() {
-                            self.force_full_upload = true;
-                            self.set_status("Undo", false);
+                    match self.tool {
+                        ToolKind::Brush | ToolKind::Eraser => {
+                            // Exponential (logarithmic) brush size slider!
+                            ui.label("Size:");
+                            ui.add(
+                                egui::Slider::new(&mut self.brush_size, 1.0..=500.0)
+                                    .logarithmic(true)
+                                    .suffix(" px")
+                                    .max_decimals(0),
+                            );
+                            ui.separator();
+                            ui.label("Opacity:");
+                            ui.add(egui::Slider::new(&mut self.brush_opacity, 0.05..=1.0));
+                            ui.separator();
+                            ui.label("Hardness:");
+                            ui.add(egui::Slider::new(&mut self.brush_hardness, 0.05..=1.0));
+                        }
+                        ToolKind::Fill => {
+                            ui.label("Tolerance:");
+                            ui.add(egui::Slider::new(&mut self.fill_tolerance, 0..=120));
+                            ui.separator();
+                            ui.label(
+                                RichText::new("Alt+Backspace: Fill FG  •  Ctrl+Backspace: Fill BG")
+                                    .weak()
+                                    .size(11.5),
+                            );
+                        }
+                        ToolKind::Rect | ToolKind::Ellipse => {
+                            ui.checkbox(&mut self.shape_filled, "Filled");
+                            ui.separator();
+                            ui.label("Stroke:");
+                            ui.add(
+                                egui::Slider::new(&mut self.brush_size, 1.0..=80.0)
+                                    .logarithmic(true)
+                                    .suffix(" px")
+                                    .max_decimals(0),
+                            );
+                        }
+                        ToolKind::Move => {
+                            ui.checkbox(
+                                &mut self.show_transform_controls,
+                                "Show Transform Controls",
+                            );
+                            ui.separator();
+                            ui.label(
+                                RichText::new("Drag to move  •  Alt+Drag to duplicate  •  Ctrl+T to transform")
+                                    .weak()
+                                    .size(11.5),
+                            );
+                        }
+                        ToolKind::Eyedropper => {
+                            ui.label(
+                                RichText::new("Click canvas to sample Foreground color")
+                                    .weak()
+                                    .size(11.5),
+                            );
+                        }
+                        ToolKind::Hand => {
+                            ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
+                        }
+                        ToolKind::Zoom => {
+                            ui.label(
+                                RichText::new("Click to zoom in  •  Alt+Click to zoom out")
+                                    .weak()
+                                    .size(11.5),
+                            );
                         }
                     }
-                    if ui
-                        .add_enabled(can_redo, egui::Button::new("Redo\tCtrl+Y"))
-                        .clicked()
-                    {
-                        ui.close_menu();
-                        if self.engine.redo() {
-                            self.force_full_upload = true;
-                            self.set_status("Redo", false);
-                        }
-                    }
-                    ui.separator();
-                    if ui.button("Clear Active Layer").clicked() {
-                        ui.close_menu();
-                        if self.engine.clear_active_layer().is_ok() {
-                            self.force_full_upload = true;
-                        }
-                    }
-                    if ui.button("Save Layout").clicked() {
-                        ui.close_menu();
-                        self.save_layout();
-                    }
-                });
 
-                ui.menu_button("View", |ui| {
-                    if ui.button("Zoom In").clicked() {
-                        self.zoom = (self.zoom * 1.25).min(8.0);
-                    }
-                    if ui.button("Zoom Out").clicked() {
-                        self.zoom = (self.zoom / 1.25).max(0.1);
-                    }
-                    if ui.button("Fit Canvas").clicked() {
-                        self.zoom = self.fit_zoom_for_default();
-                        self.pan = Vec2::ZERO;
-                    }
-                    ui.separator();
-                    ui.checkbox(&mut self.layout.show_grid, "Show Grid");
-                    ui.checkbox(&mut self.layout.show_tools_panel, "Tools Panel");
-                    ui.checkbox(&mut self.layout.show_layers_panel, "Layers Panel");
-                    ui.separator();
-                    if ui
-                        .button(if self.layout.dark_mode {
-                            "Switch to Light Theme"
-                        } else {
-                            "Switch to Dark Theme"
-                        })
-                        .clicked()
-                    {
-                        ui.close_menu();
-                        self.layout.dark_mode = !self.layout.dark_mode;
-                        apply_theme(ctx, self.layout.dark_mode);
-                    }
-                });
-
-                ui.menu_button("Image", |ui| {
-                    if ui.button("Flip Layer Horizontal").clicked() {
-                        ui.close_menu();
-                        if self.engine.flip_active_layer_horizontal().is_ok() {
-                            self.force_full_upload = true;
-                        }
-                    }
-                    if ui.button("Flip Layer Vertical").clicked() {
-                        ui.close_menu();
-                        if self.engine.flip_active_layer_vertical().is_ok() {
-                            self.force_full_upload = true;
-                        }
-                    }
-                    ui.separator();
-                    if ui.button("Adjustments & Filters").clicked() {
-                        ui.close_menu();
-                        self.layout.show_layers_panel = true;
-                        self.right_tab = RightTab::Adjustments;
-                    }
-                });
-
-                // Right-aligned compact document info + zoom
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui.small_button("Fit").clicked() {
-                        self.zoom = self.fit_zoom_for_default();
-                        self.pan = Vec2::ZERO;
-                    }
-                    if ui.small_button("+").clicked() {
-                        self.zoom = (self.zoom * 1.25).min(8.0);
-                    }
-                    ui.label(RichText::new(format!("{:.0}%", self.zoom * 100.0)).size(12.0));
-                    if ui.small_button("−").clicked() {
-                        self.zoom = (self.zoom / 1.25).max(0.1);
-                    }
-                    ui.separator();
-                    if let Some(a) = &self.engine.active {
-                        let title = if a.dirty {
-                            format!("{} *", a.meta.name)
-                        } else {
-                            a.meta.name.clone()
-                        };
-                        ui.label(
-                            RichText::new(format!("{}×{}", a.meta.width, a.meta.height))
-                                .weak()
-                                .size(11.5),
-                        );
-                        ui.label(RichText::new(title).strong().size(12.5));
+                    // Active Free Transform action buttons
+                    if self.transform.is_some() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("Apply (Enter)").strong()).clicked() {
+                                self.commit_transform();
+                            }
+                            if ui.button("Cancel (Esc)").clicked() {
+                                self.cancel_transform();
+                            }
+                        });
                     }
                 });
             });
-        });
 
+        // 3. Bottom Status Bar (Photoshop style: zoom %, RGB/8, saved timestamp)
         if self.layout.show_status_bar {
             self.render_status_bar(ctx);
         }
 
-        // Left tools panel
-        let force_widths = self.apply_layout_widths_frames > 0;
+        // 4. Left Narrow Vertical Tool Rail (Photoshop style, ~48px wide)
         if self.layout.show_tools_panel {
-            let mut panel = egui::SidePanel::left("tools_panel").width_range(170.0..=340.0);
-            panel = if force_widths {
-                panel.exact_width(self.layout.tools_panel_width.clamp(170.0, 340.0))
-            } else {
-                panel.default_width(self.layout.tools_panel_width.clamp(170.0, 340.0))
-            };
-            let resp = panel.show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.label(RichText::new("Tools").strong());
-                ui.separator();
-                self.render_grouped_tool_icons(ui);
-
-                ui.add_space(12.0);
-                ui.separator();
-                ui.label(RichText::new("Color").strong());
-                ui.color_edit_button_srgba_unmultiplied(&mut self.brush_color);
-
-                let palette: &[[u8; 4]] = &[
-                    [24, 24, 27, 255],
-                    [255, 255, 255, 255],
-                    [239, 68, 68, 255],
-                    [249, 115, 22, 255],
-                    [234, 179, 8, 255],
-                    [34, 197, 94, 255],
-                    [59, 130, 246, 255],
-                    [168, 85, 247, 255],
-                ];
-                ui.horizontal_wrapped(|ui| {
-                    for &c in palette {
-                        let color = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], c[3]);
-                        let (rect, sw_resp) =
-                            ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                        let sw_resp = sw_resp.on_hover_cursor(CursorIcon::PointingHand);
-                        ui.painter().rect_filled(rect, 3.0, color);
-                        let stroke_color = if self.brush_color == c {
-                            Color32::from_rgb(56, 189, 248)
+            egui::SidePanel::left("ps_tool_rail")
+                .resizable(false)
+                .exact_width(50.0)
+                .frame(
+                    egui::Frame::side_top_panel(&ctx.style())
+                        .fill(if self.layout.dark_mode {
+                            Color32::from_rgb(56, 56, 56)
                         } else {
-                            Color32::from_gray(90)
-                        };
-                        ui.painter().rect_stroke(
-                            rect,
-                            3.0,
-                            Stroke::new(1.5_f32, stroke_color),
-                            egui::StrokeKind::Inside,
-                        );
-                        if sw_resp.clicked() {
-                            self.brush_color = c;
-                        }
-                    }
+                            Color32::from_rgb(232, 232, 232)
+                        })
+                        .inner_margin(egui::Margin::symmetric(6, 8)),
+                )
+                .show(ctx, |ui| {
+                    self.render_vertical_tool_rail(ui);
                 });
-
-                ui.add_space(12.0);
-                ui.separator();
-                ui.label(RichText::new(self.tool.label()).strong().size(12.5));
-                match self.tool {
-                    ToolKind::Brush | ToolKind::Eraser => {
-                        ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=120.0).text("Size"));
-                        ui.add(
-                            egui::Slider::new(&mut self.brush_opacity, 0.05..=1.0).text("Opacity"),
-                        );
-                        ui.add(
-                            egui::Slider::new(&mut self.brush_hardness, 0.05..=1.0)
-                                .text("Hardness"),
-                        );
-                    }
-                    ToolKind::Fill => {
-                        ui.add(
-                            egui::Slider::new(&mut self.fill_tolerance, 0..=120).text("Tolerance"),
-                        );
-                    }
-                    ToolKind::Rect | ToolKind::Ellipse => {
-                        ui.checkbox(&mut self.shape_filled, "Filled");
-                        ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=40.0).text("Stroke"));
-                    }
-                    ToolKind::Eyedropper => {
-                        ui.label(RichText::new("Click canvas to sample color.").weak());
-                    }
-                }
-            });
-            if !force_widths {
-                self.layout.tools_panel_width = resp.response.rect.width().clamp(170.0, 340.0);
-            }
         }
 
-        // Right panel (Layers & Adjustments)
+        // 5. Right Docked 3-Section Panel Stack (Color/Swatches, Adjustments, Layers)
+        let force_widths = self.apply_layout_widths_frames > 0;
         if self.layout.show_layers_panel {
-            let mut panel = egui::SidePanel::right("layers_panel").width_range(220.0..=520.0);
+            let mut panel = egui::SidePanel::right("ps_right_dock")
+                .width_range(240.0..=520.0)
+                .frame(
+                    egui::Frame::side_top_panel(&ctx.style())
+                        .fill(if self.layout.dark_mode {
+                            Color32::from_rgb(58, 58, 58)
+                        } else {
+                            Color32::from_rgb(236, 236, 236)
+                        })
+                        .inner_margin(egui::Margin::same(6)),
+                );
             panel = if force_widths {
-                panel.exact_width(self.layout.layers_panel_width.clamp(220.0, 520.0))
+                panel.exact_width(self.layout.layers_panel_width.clamp(240.0, 520.0))
             } else {
-                panel.default_width(self.layout.layers_panel_width.clamp(220.0, 520.0))
+                panel.default_width(self.layout.layers_panel_width.clamp(240.0, 520.0))
             };
-            let prev_tab = self.right_tab;
             let resp = panel.show(ctx, |ui| {
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.right_tab, RightTab::Layers, "Layers");
-                    ui.selectable_value(
-                        &mut self.right_tab,
-                        RightTab::Adjustments,
-                        "Adjustments",
-                    );
-                });
-                ui.separator();
-
-                if prev_tab == RightTab::Adjustments && self.right_tab != RightTab::Adjustments {
-                    self.engine.cancel_live_preview();
-                    self.adjustments = Adjustments::default();
-                    self.blur_radius = 0;
-                    self.force_full_upload = true;
-                }
-
-                match self.right_tab {
-                    RightTab::Layers => self.render_layers_tab(ui),
-                    RightTab::Adjustments => self.render_adjustments_tab(ui),
-                }
+                self.render_right_dock(ui);
             });
             if !force_widths {
-                self.layout.layers_panel_width = resp.response.rect.width().clamp(220.0, 520.0);
+                self.layout.layers_panel_width = resp.response.rect.width().clamp(240.0, 520.0);
             }
         }
 
@@ -1235,148 +1531,699 @@ impl PhotoRustApp {
             self.apply_layout_widths_frames -= 1;
         }
 
-        // Center canvas viewport
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let available = ui.available_rect_before_wrap();
-            let response = ui.allocate_rect(available, Sense::click_and_drag());
+        // 6. Center Document Tab Bar + Dark Canvas Viewport + Optional Rulers
+        egui::TopBottomPanel::top("ps_doc_tab")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(if self.layout.dark_mode {
+                        Color32::from_rgb(44, 44, 44)
+                    } else {
+                        Color32::from_rgb(218, 218, 218)
+                    })
+                    .inner_margin(egui::Margin::symmetric(8, 3)),
+            )
+            .show(ctx, |ui| {
+                if let Some(a) = &self.engine.active {
+                    ui.horizontal(|ui| {
+                        let dirty_mark = if a.dirty { " *" } else { "" };
+                        ui.label(
+                            RichText::new(format!(
+                                "{} @ {:.1}% (RGBA/8#){}",
+                                a.meta.name,
+                                self.zoom * 100.0,
+                                dirty_mark
+                            ))
+                            .strong()
+                            .size(12.0),
+                        );
+                        if ui
+                            .small_button("×")
+                            .on_hover_text("Close project (Ctrl+W)")
+                            .clicked()
+                        {
+                            self.dialog = Dialog::ConfirmCloseProject {
+                                then_exit_app: false,
+                            };
+                        }
+                    });
+                }
+            });
 
-            // Background behind canvas
-            let bg = if self.layout.dark_mode {
-                Color32::from_rgb(24, 24, 28)
+        egui::CentralPanel::default()
+            .frame(egui::Frame::central_panel(&ctx.style()).fill(if self.layout.dark_mode {
+                Color32::from_rgb(40, 40, 40)
             } else {
-                Color32::from_rgb(225, 227, 232)
-            };
-            ui.painter().rect_filled(available, 0.0, bg);
+                Color32::from_rgb(205, 205, 205)
+            }))
+            .show(ctx, |ui| {
+                self.render_canvas_viewport(ui);
+            });
+    }
 
-            // Zoom with scroll wheel
-            if response.hovered() {
-                let scroll = ui.input(|i| i.raw_scroll_delta.y);
-                if scroll.abs() > 0.1 {
-                    let factor = if scroll > 0.0 { 1.1 } else { 1.0 / 1.1 };
-                    self.zoom = (self.zoom * factor).clamp(0.1, 8.0);
+    fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
+        let btn_size = Vec2::splat(34.0);
+
+        ui.vertical_centered(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::new(4.0, 5.0);
+
+            // Move (V)
+            self.tool_icon_btn(ui, btn_size, ToolKind::Move, false, "Move (V)");
+
+            // Paint group (Brush / Eraser)
+            let paint_active = matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
+            let (p_rect, p_resp) = ui.allocate_exact_size(btn_size, Sense::click());
+            let p_resp = p_resp
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text("Paint group: Brush (B) / Eraser (E)");
+            draw_tool_button_bg(ui, p_rect, paint_active, p_resp.hovered());
+            draw_tool_icon(ui.painter(), p_rect, self.last_paint_tool, paint_active);
+            draw_group_chevron(ui.painter(), p_rect);
+            if p_resp.clicked() {
+                self.select_tool(self.last_paint_tool);
+                self.paint_menu_open = !self.paint_menu_open;
+                self.shapes_menu_open = false;
+            } else if p_resp.hovered() {
+                self.paint_menu_open = true;
+                self.shapes_menu_open = false;
+            }
+            if self.paint_menu_open {
+                let area_pos = p_rect.right_top() + Vec2::new(6.0, 0.0);
+                let mut keep_open = p_resp.hovered();
+                let area = egui::Area::new(egui::Id::new("paint_flyout"))
+                    .fixed_pos(area_pos)
+                    .order(egui::Order::Foreground)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            if ui
+                                .selectable_label(self.tool == ToolKind::Brush, "Brush (B)")
+                                .clicked()
+                            {
+                                self.select_tool(ToolKind::Brush);
+                                self.paint_menu_open = false;
+                            }
+                            if ui
+                                .selectable_label(self.tool == ToolKind::Eraser, "Eraser (E)")
+                                .clicked()
+                            {
+                                self.select_tool(ToolKind::Eraser);
+                                self.paint_menu_open = false;
+                            }
+                        });
+                    });
+                if area.response.hovered() {
+                    keep_open = true;
+                }
+                if !keep_open && !ui.input(|i| i.pointer.any_down()) {
+                    // Close when pointer leaves both icon and flyout
+                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        let bridge = Rect::from_min_max(p_rect.min, area.response.rect.max);
+                        if !bridge.expand(8.0).contains(pos) {
+                            self.paint_menu_open = false;
+                        }
+                    }
                 }
             }
 
-            // Middle-button pan
-            if response.dragged_by(egui::PointerButton::Middle) {
-                self.pan += response.drag_delta();
+            // Fill (G)
+            self.tool_icon_btn(ui, btn_size, ToolKind::Fill, false, "Fill Bucket (G)");
+
+            // Eyedropper (I)
+            self.tool_icon_btn(ui, btn_size, ToolKind::Eyedropper, false, "Eyedropper (I)");
+
+            // Shapes group (Rect / Ellipse)
+            let shape_active = matches!(self.tool, ToolKind::Rect | ToolKind::Ellipse);
+            let (s_rect, s_resp) = ui.allocate_exact_size(btn_size, Sense::click());
+            let s_resp = s_resp
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text("Shapes group: Rectangle (R) / Ellipse (O)");
+            draw_tool_button_bg(ui, s_rect, shape_active, s_resp.hovered());
+            draw_tool_icon(ui.painter(), s_rect, self.last_shape_tool, shape_active);
+            draw_group_chevron(ui.painter(), s_rect);
+            if s_resp.clicked() {
+                self.select_tool(self.last_shape_tool);
+                self.shapes_menu_open = !self.shapes_menu_open;
+                self.paint_menu_open = false;
+            } else if s_resp.hovered() {
+                self.shapes_menu_open = true;
+                self.paint_menu_open = false;
             }
-
-            let (cw, ch) = match &self.engine.active {
-                Some(a) => (a.meta.width as f32, a.meta.height as f32),
-                None => return,
-            };
-
-            let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
-            let canvas_rect = Rect::from_center_size(available.center() + self.pan, display_size);
-
-            // Transparency checkerboard
-            draw_checkerboard(ui.painter(), canvas_rect, 12.0);
-
-            if let Some(tex) = &self.canvas_texture {
-                ui.painter().image(
-                    tex.id(),
-                    canvas_rect,
-                    Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                    Color32::WHITE,
-                );
-            }
-
-            // Adaptive grid overlay (works at ALL zoom levels!)
-            if self.layout.show_grid {
-                let candidate_steps: &[f32] = &[1.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0];
-                let step = candidate_steps
-                    .iter()
-                    .copied()
-                    .find(|&s| s * self.zoom >= 18.0)
-                    .unwrap_or(256.0);
-                let screen_step = step * self.zoom;
-                let grid_stroke =
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(120, 130, 145, 115));
-
-                let mut x = canvas_rect.left() + screen_step;
-                while x < canvas_rect.right() - 0.5 {
-                    ui.painter().line_segment(
-                        [
-                            Pos2::new(x, canvas_rect.top()),
-                            Pos2::new(x, canvas_rect.bottom()),
-                        ],
-                        grid_stroke,
-                    );
-                    x += screen_step;
+            if self.shapes_menu_open {
+                let area_pos = s_rect.right_top() + Vec2::new(6.0, 0.0);
+                let mut keep_open = s_resp.hovered();
+                let area = egui::Area::new(egui::Id::new("shapes_flyout"))
+                    .fixed_pos(area_pos)
+                    .order(egui::Order::Foreground)
+                    .show(ui.ctx(), |ui| {
+                        egui::Frame::popup(ui.style()).show(ui, |ui| {
+                            if ui
+                                .selectable_label(self.tool == ToolKind::Rect, "Rectangle (R)")
+                                .clicked()
+                            {
+                                self.select_tool(ToolKind::Rect);
+                                self.shapes_menu_open = false;
+                            }
+                            if ui
+                                .selectable_label(self.tool == ToolKind::Ellipse, "Ellipse (O)")
+                                .clicked()
+                            {
+                                self.select_tool(ToolKind::Ellipse);
+                                self.shapes_menu_open = false;
+                            }
+                        });
+                    });
+                if area.response.hovered() {
+                    keep_open = true;
                 }
-                let mut y = canvas_rect.top() + screen_step;
-                while y < canvas_rect.bottom() - 0.5 {
-                    ui.painter().line_segment(
-                        [
-                            Pos2::new(canvas_rect.left(), y),
-                            Pos2::new(canvas_rect.right(), y),
-                        ],
-                        grid_stroke,
-                    );
-                    y += screen_step;
+                if !keep_open && !ui.input(|i| i.pointer.any_down()) {
+                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
+                        let bridge = Rect::from_min_max(s_rect.min, area.response.rect.max);
+                        if !bridge.expand(8.0).contains(pos) {
+                            self.shapes_menu_open = false;
+                        }
+                    }
                 }
             }
 
-            // Canvas border
-            ui.painter().rect_stroke(
-                canvas_rect,
-                0.0,
-                Stroke::new(1.0_f32, Color32::from_gray(110)),
-                egui::StrokeKind::Outside,
+            // Hand (H) & Zoom (Z)
+            self.tool_icon_btn(ui, btn_size, ToolKind::Hand, false, "Hand / Pan (H)");
+            self.tool_icon_btn(ui, btn_size, ToolKind::Zoom, false, "Zoom (Z)");
+
+            ui.add_space(16.0);
+            ui.separator();
+            ui.add_space(8.0);
+
+            // Photoshop-style FG / BG overlapping swatches + Swap (X) + Reset (D)
+            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), Sense::hover());
+            let bg_box = Rect::from_min_size(sw_rect.min + Vec2::new(12.0, 12.0), Vec2::splat(21.0));
+            let fg_box = Rect::from_min_size(sw_rect.min + Vec2::new(2.0, 2.0), Vec2::splat(21.0));
+
+            let bg_resp = ui.interact(bg_box, egui::Id::new("bg_swatch"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text("Background color (click to edit)");
+            let fg_resp = ui.interact(fg_box, egui::Id::new("fg_swatch"), Sense::click())
+                .on_hover_cursor(CursorIcon::PointingHand)
+                .on_hover_text("Foreground color (click to edit)");
+
+            let bg_c = Color32::from_rgba_unmultiplied(
+                self.bg_color[0],
+                self.bg_color[1],
+                self.bg_color[2],
+                255,
+            );
+            let fg_c = Color32::from_rgba_unmultiplied(
+                self.fg_color[0],
+                self.fg_color[1],
+                self.fg_color[2],
+                255,
             );
 
-            // Coordinate helper
-            let to_canvas = |screen_pos: Pos2| -> Pos2 {
-                Pos2::new(
-                    (screen_pos.x - canvas_rect.left()) / self.zoom,
-                    (screen_pos.y - canvas_rect.top()) / self.zoom,
-                )
+            ui.painter().rect_filled(bg_box, 2.0, bg_c);
+            ui.painter().rect_stroke(
+                bg_box,
+                2.0,
+                Stroke::new(1.0_f32, Color32::from_gray(190)),
+                egui::StrokeKind::Inside,
+            );
+            ui.painter().rect_filled(fg_box, 2.0, fg_c);
+            ui.painter().rect_stroke(
+                fg_box,
+                2.0,
+                Stroke::new(1.0_f32, Color32::from_gray(230)),
+                egui::StrokeKind::Inside,
+            );
+
+            if fg_resp.clicked() {
+                self.editing_bg_swatch = false;
+                self.color_tab = ColorTab::Color;
+            }
+            if bg_resp.clicked() {
+                self.editing_bg_swatch = true;
+                self.color_tab = ColorTab::Color;
+            }
+
+            ui.horizontal(|ui| {
+                if ui
+                    .small_button("⇄")
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text("Swap Foreground / Background (X)")
+                    .clicked()
+                {
+                    self.swap_fg_bg();
+                }
+                if ui
+                    .small_button("BW")
+                    .on_hover_cursor(CursorIcon::PointingHand)
+                    .on_hover_text("Reset to Black / White (D)")
+                    .clicked()
+                {
+                    self.reset_fg_bg();
+                }
+            });
+        });
+    }
+
+    fn tool_icon_btn(
+        &mut self,
+        ui: &mut egui::Ui,
+        size: Vec2,
+        tool: ToolKind,
+        has_group: bool,
+        tooltip: &str,
+    ) {
+        let active = self.tool == tool;
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        let resp = resp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text(tooltip);
+        draw_tool_button_bg(ui, rect, active, resp.hovered());
+        draw_tool_icon(ui.painter(), rect, tool, active);
+        if has_group {
+            draw_group_chevron(ui.painter(), rect);
+        }
+        if resp.clicked() {
+            self.select_tool(tool);
+            self.paint_menu_open = false;
+            self.shapes_menu_open = false;
+        }
+    }
+
+    fn render_right_dock(&mut self, ui: &mut egui::Ui) {
+        // Section 1: Color / Swatches (top dock)
+        egui::CollapsingHeader::new(RichText::new("Color / Swatches").strong().size(12.5))
+            .default_open(self.show_color_dock)
+            .show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.selectable_value(&mut self.color_tab, ColorTab::Color, "Color");
+                    ui.selectable_value(&mut self.color_tab, ColorTab::Swatches, "Swatches");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        let label = if self.editing_bg_swatch { "BG" } else { "FG" };
+                        if ui
+                            .small_button(label)
+                            .on_hover_text("Toggle editing Foreground / Background")
+                            .clicked()
+                        {
+                            self.editing_bg_swatch = !self.editing_bg_swatch;
+                        }
+                    });
+                });
+                ui.separator();
+
+                let active_color = if self.editing_bg_swatch {
+                    &mut self.bg_color
+                } else {
+                    &mut self.fg_color
+                };
+
+                match self.color_tab {
+                    ColorTab::Color => {
+                        ui.horizontal(|ui| {
+                            ui.label(if self.editing_bg_swatch {
+                                "Background:"
+                            } else {
+                                "Foreground:"
+                            });
+                            ui.color_edit_button_srgba_unmultiplied(active_color);
+                            ui.label(
+                                RichText::new(format!(
+                                    "#{:02X}{:02X}{:02X}",
+                                    active_color[0], active_color[1], active_color[2]
+                                ))
+                                .monospace()
+                                .size(11.5),
+                            );
+                        });
+                    }
+                    ColorTab::Swatches => {
+                        let palette: &[[u8; 4]] = &[
+                            [0, 0, 0, 255],
+                            [64, 64, 64, 255],
+                            [128, 128, 128, 255],
+                            [192, 192, 192, 255],
+                            [255, 255, 255, 255],
+                            [239, 68, 68, 255],
+                            [249, 115, 22, 255],
+                            [234, 179, 8, 255],
+                            [34, 197, 94, 255],
+                            [20, 184, 166, 255],
+                            [59, 130, 246, 255],
+                            [99, 102, 241, 255],
+                            [168, 85, 247, 255],
+                            [236, 72, 153, 255],
+                        ];
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+                            for &c in palette {
+                                let color = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 255);
+                                let (rect, sw_resp) =
+                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+                                let sw_resp = sw_resp.on_hover_cursor(CursorIcon::PointingHand);
+                                ui.painter().rect_filled(rect, 2.0, color);
+                                let stroke_col = if *active_color == c {
+                                    Color32::from_rgb(56, 189, 248)
+                                } else {
+                                    Color32::from_gray(90)
+                                };
+                                ui.painter().rect_stroke(
+                                    rect,
+                                    2.0,
+                                    Stroke::new(1.5_f32, stroke_col),
+                                    egui::StrokeKind::Inside,
+                                );
+                                if sw_resp.clicked() {
+                                    *active_color = c;
+                                }
+                            }
+                        });
+                    }
+                }
+            });
+
+        ui.add_space(4.0);
+        ui.separator();
+
+        // Section 2: Adjustments & Live Filters (middle dock)
+        egui::CollapsingHeader::new(RichText::new("Adjustments").strong().size(12.5))
+            .default_open(self.show_adjustments_dock)
+            .show(ui, |ui| {
+                self.render_adjustments_tab(ui);
+            });
+
+        ui.add_space(4.0);
+        ui.separator();
+
+        // Section 3: Layers (bottom dock)
+        ui.label(RichText::new("Layers").strong().size(12.5));
+        ui.add_space(2.0);
+        self.render_layers_tab(ui);
+    }
+
+    fn render_canvas_viewport(&mut self, ui: &mut egui::Ui) {
+        let full_rect = ui.available_rect_before_wrap();
+        let ruler_thickness = if self.layout.show_rulers { 20.0 } else { 0.0 };
+
+        let viewport_rect = Rect::from_min_max(
+            full_rect.min + Vec2::splat(ruler_thickness),
+            full_rect.max,
+        );
+
+        let response = ui.allocate_rect(viewport_rect, Sense::click_and_drag());
+
+        // Scroll wheel zooms canvas
+        if response.hovered() {
+            let scroll = ui.input(|i| i.raw_scroll_delta.y);
+            if scroll.abs() > 0.1 {
+                let factor = if scroll > 0.0 { 1.1 } else { 1.0 / 1.1 };
+                self.zoom = (self.zoom * factor).clamp(0.05, 16.0);
+            }
+        }
+
+        // Middle-button pan or Hand tool drag
+        if response.dragged_by(egui::PointerButton::Middle)
+            || (self.tool == ToolKind::Hand && response.dragged_by(egui::PointerButton::Primary))
+        {
+            self.pan += response.drag_delta();
+        }
+
+        let (cw, ch) = match &self.engine.active {
+            Some(a) => (a.meta.width as f32, a.meta.height as f32),
+            None => return,
+        };
+
+        let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
+        let canvas_rect = Rect::from_center_size(viewport_rect.center() + self.pan, display_size);
+
+        // Clip canvas drawing inside viewport (so rulers never get painted over)
+        let clipped_painter = ui.painter().with_clip_rect(viewport_rect);
+
+        // Transparency checkerboard
+        draw_checkerboard(&clipped_painter, canvas_rect, 12.0);
+
+        if let Some(tex) = &self.canvas_texture {
+            clipped_painter.image(
+                tex.id(),
+                canvas_rect,
+                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
+                Color32::WHITE,
+            );
+        }
+
+        // Adaptive grid overlay
+        if self.layout.show_grid {
+            let candidate_steps: &[f32] = &[1.0, 4.0, 8.0, 16.0, 32.0, 64.0, 128.0, 256.0];
+            let step = candidate_steps
+                .iter()
+                .copied()
+                .find(|&s| s * self.zoom >= 18.0)
+                .unwrap_or(256.0);
+            let screen_step = step * self.zoom;
+            let grid_stroke =
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(120, 130, 145, 115));
+
+            let mut x = canvas_rect.left() + screen_step;
+            while x < canvas_rect.right() - 0.5 {
+                clipped_painter.line_segment(
+                    [
+                        Pos2::new(x, canvas_rect.top()),
+                        Pos2::new(x, canvas_rect.bottom()),
+                    ],
+                    grid_stroke,
+                );
+                x += screen_step;
+            }
+            let mut y = canvas_rect.top() + screen_step;
+            while y < canvas_rect.bottom() - 0.5 {
+                clipped_painter.line_segment(
+                    [
+                        Pos2::new(canvas_rect.left(), y),
+                        Pos2::new(canvas_rect.right(), y),
+                    ],
+                    grid_stroke,
+                );
+                y += screen_step;
+            }
+        }
+
+        clipped_painter.rect_stroke(
+            canvas_rect,
+            0.0,
+            Stroke::new(1.0_f32, Color32::from_gray(110)),
+            egui::StrokeKind::Outside,
+        );
+
+        let zoom = self.zoom;
+        let to_canvas = |screen_pos: Pos2| -> Pos2 {
+            Pos2::new(
+                (screen_pos.x - canvas_rect.left()) / zoom,
+                (screen_pos.y - canvas_rect.top()) / zoom,
+            )
+        };
+        let to_screen = |canvas_pos: Pos2| -> Pos2 {
+            canvas_rect.left_top() + canvas_pos.to_vec2() * zoom
+        };
+
+        // Handle Free Transform (Ctrl+T) dashed box & corner handles
+        if self.transform.is_some() {
+            self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
+        } else {
+            self.handle_canvas_tool_interaction(
+                &response,
+                &clipped_painter,
+                canvas_rect,
+                cw,
+                ch,
+                &to_canvas,
+            );
+        }
+
+        // Draw dashed layer bounds when Move tool has "Show Transform Controls" checked
+        if self.transform.is_none()
+            && self.tool == ToolKind::Move
+            && self.show_transform_controls
+            && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer())
+        {
+            let (x0, y0, x1, y1) = layer.content_bounds();
+            let br = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
+            draw_dashed_rect(&clipped_painter, br, Color32::from_rgb(56, 189, 248));
+        }
+
+        // Brush cursor preview
+        if self.transform.is_none()
+            && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser)
+            && let Some(hover) = response.hover_pos()
+            && canvas_rect.contains(hover)
+        {
+            let radius = (self.brush_size * 0.5 * self.zoom).max(2.0);
+            clipped_painter.circle_stroke(
+                hover,
+                radius,
+                Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 210)),
+            );
+        }
+
+        // Photoshop Pixel Rulers (Ctrl+R)
+        if self.layout.show_rulers {
+            draw_rulers(ui.painter(), full_rect, ruler_thickness, canvas_rect, self.zoom);
+        }
+    }
+
+    fn handle_free_transform(
+        &mut self,
+        response: &egui::Response,
+        painter: &egui::Painter,
+        to_canvas: &dyn Fn(Pos2) -> Pos2,
+        to_screen: &dyn Fn(Pos2) -> Pos2,
+    ) {
+        let Some(tr) = self.transform.as_mut() else {
+            return;
+        };
+
+        let (x0, y0, x1, y1) = tr.dst_rect;
+        let box_rect = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
+        draw_dashed_rect(painter, box_rect, Color32::from_rgb(56, 189, 248));
+
+        let corners = [
+            (TransformHandle::TopLeft, box_rect.left_top()),
+            (TransformHandle::TopRight, box_rect.right_top()),
+            (TransformHandle::BottomLeft, box_rect.left_bottom()),
+            (TransformHandle::BottomRight, box_rect.right_bottom()),
+        ];
+
+        for &(_, pos) in &corners {
+            let hr = Rect::from_center_size(pos, Vec2::splat(9.0));
+            painter.rect_filled(hr, 1.0, Color32::WHITE);
+            painter.rect_stroke(
+                hr,
+                1.0,
+                Stroke::new(1.5_f32, Color32::from_rgb(14, 165, 233)),
+                egui::StrokeKind::Inside,
+            );
+        }
+
+        let pointer = response.interact_pointer_pos();
+        if response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(pos) = pointer
+        {
+            let mut hit = None;
+            for &(handle, hpos) in &corners {
+                if pos.distance(hpos) <= 10.0 {
+                    hit = Some(handle);
+                    break;
+                }
+            }
+            if hit.is_none() && box_rect.contains(pos) {
+                hit = Some(TransformHandle::Move);
+            }
+            if let Some(handle) = hit {
+                tr.dragging = Some(handle);
+                tr.drag_start_canvas = to_canvas(pos);
+                tr.drag_start_dst = tr.dst_rect;
+            }
+        } else if response.dragged_by(egui::PointerButton::Primary)
+            && let (Some(handle), Some(pos)) = (tr.dragging, pointer)
+        {
+            let cur = to_canvas(pos);
+            let dx = cur.x - tr.drag_start_canvas.x;
+            let dy = cur.y - tr.drag_start_canvas.y;
+            let (ox0, oy0, ox1, oy1) = tr.drag_start_dst;
+
+            tr.dst_rect = match handle {
+                TransformHandle::Move => (ox0 + dx, oy0 + dy, ox1 + dx, oy1 + dy),
+                TransformHandle::TopLeft => ((ox0 + dx).min(ox1 - 4.0), (oy0 + dy).min(oy1 - 4.0), ox1, oy1),
+                TransformHandle::TopRight => (ox0, (oy0 + dy).min(oy1 - 4.0), (ox1 + dx).max(ox0 + 4.0), oy1),
+                TransformHandle::BottomLeft => ((ox0 + dx).min(ox1 - 4.0), oy0, ox1, (oy1 + dy).max(oy0 + 4.0)),
+                TransformHandle::BottomRight => (ox0, oy0, (ox1 + dx).max(ox0 + 4.0), (oy1 + dy).max(oy0 + 4.0)),
             };
 
-            // Handle primary pointer interaction directly with dirty-rect updates (low latency!)
-            let pointer_pos = response.interact_pointer_pos();
-            match self.tool {
-                ToolKind::Brush | ToolKind::Eraser => {
-                    let erase = self.tool == ToolKind::Eraser;
-                    if response.drag_started_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
-                    {
-                        let cp = to_canvas(pos);
-                        if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                            self.engine.push_undo_snapshot();
-                            if let Some(active) = self.engine.active.as_mut()
-                                && let Some(layer) = active.current_layer_mut()
-                                && let Some(rect) = layer.stamp_brush(
-                                    cp.x,
-                                    cp.y,
-                                    self.brush_size * 0.5,
-                                    self.brush_color,
-                                    self.brush_opacity,
-                                    self.brush_hardness,
-                                    erase,
-                                )
-                            {
-                                active.mark_dirty_rect(rect);
-                            }
-                            self.is_painting = true;
-                            self.last_paint_pos = Some(cp);
+            if let Some(active) = self.engine.active.as_mut()
+                && let Some(layer) = active.layers.get_mut(tr.layer_idx)
+            {
+                layer.apply_transformed_region(&tr.src_pixels, tr.src_rect, tr.dst_rect);
+                active.composite_dirty = true;
+                self.force_full_upload = true;
+            }
+        }
+        if response.drag_stopped() {
+            tr.dragging = None;
+        }
+    }
+
+    fn handle_canvas_tool_interaction(
+        &mut self,
+        response: &egui::Response,
+        painter: &egui::Painter,
+        canvas_rect: Rect,
+        cw: f32,
+        ch: f32,
+        to_canvas: &dyn Fn(Pos2) -> Pos2,
+    ) {
+        let pointer_pos = response.interact_pointer_pos();
+        let alt_down = response.ctx.input(|i| i.modifiers.alt);
+
+        match self.tool {
+            ToolKind::Move => {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    if alt_down {
+                        // Alt + Left-click + Drag duplicates the active layer!
+                        if self.engine.duplicate_active_layer().is_ok() {
+                            self.force_full_upload = true;
+                            self.set_status("Duplicated layer (Alt+Drag)", false);
                         }
-                    } else if response.dragged_by(egui::PointerButton::Primary)
-                        && self.is_painting
-                        && let Some(pos) = pointer_pos
+                    }
+                    if let Some(active) = self.engine.active.as_ref()
+                        && let Some(layer) = active.current_layer()
                     {
-                        let cp = to_canvas(pos);
-                        let prev = self.last_paint_pos.unwrap_or(cp);
+                        let bounds = layer.content_bounds();
+                        self.move_dragging = Some((
+                            active.active_layer,
+                            layer.pixels.clone(),
+                            bounds,
+                            to_canvas(pos),
+                            bounds,
+                        ));
+                    }
+                } else if response.dragged_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                    && let Some((layer_idx, ref src_pixels, src_rect, start_c, start_dst)) =
+                        self.move_dragging
+                {
+                    let cur = to_canvas(pos);
+                    let dx = cur.x - start_c.x;
+                    let dy = cur.y - start_c.y;
+                    let dst = (
+                        start_dst.0 + dx,
+                        start_dst.1 + dy,
+                        start_dst.2 + dx,
+                        start_dst.3 + dy,
+                    );
+                    if let Some(active) = self.engine.active.as_mut()
+                        && let Some(layer) = active.layers.get_mut(layer_idx)
+                    {
+                        layer.apply_transformed_region(src_pixels, src_rect, dst);
+                        active.mark_dirty();
+                        self.force_full_upload = true;
+                    }
+                }
+                if response.drag_stopped() {
+                    self.move_dragging = None;
+                }
+            }
+            ToolKind::Brush | ToolKind::Eraser => {
+                let erase = self.tool == ToolKind::Eraser;
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    let cp = to_canvas(pos);
+                    if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
+                        self.engine.push_undo_snapshot();
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
-                            && let Some(rect) = layer.draw_stroke(
-                                prev.x,
-                                prev.y,
+                            && let Some(rect) = layer.stamp_brush(
                                 cp.x,
                                 cp.y,
                                 self.brush_size * 0.5,
-                                self.brush_color,
+                                self.fg_color,
                                 self.brush_opacity,
                                 self.brush_hardness,
                                 erase,
@@ -1384,340 +2231,195 @@ impl PhotoRustApp {
                         {
                             active.mark_dirty_rect(rect);
                         }
+                        self.is_painting = true;
                         self.last_paint_pos = Some(cp);
-                    } else if response.clicked_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
-                    {
-                        let cp = to_canvas(pos);
-                        if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                            self.engine.push_undo_snapshot();
-                            if let Some(active) = self.engine.active.as_mut()
-                                && let Some(layer) = active.current_layer_mut()
-                                && let Some(rect) = layer.stamp_brush(
-                                    cp.x,
-                                    cp.y,
-                                    self.brush_size * 0.5,
-                                    self.brush_color,
-                                    self.brush_opacity,
-                                    self.brush_hardness,
-                                    erase,
-                                )
-                            {
-                                active.mark_dirty_rect(rect);
-                            }
-                        }
                     }
-                    if response.drag_stopped() {
-                        self.is_painting = false;
-                        self.last_paint_pos = None;
-                    }
-                }
-                ToolKind::Fill => {
-                    if response.clicked_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
+                } else if response.dragged_by(egui::PointerButton::Primary)
+                    && self.is_painting
+                    && let Some(pos) = pointer_pos
+                {
+                    let cp = to_canvas(pos);
+                    let prev = self.last_paint_pos.unwrap_or(cp);
+                    if let Some(active) = self.engine.active.as_mut()
+                        && let Some(layer) = active.current_layer_mut()
+                        && let Some(rect) = layer.draw_stroke(
+                            prev.x,
+                            prev.y,
+                            cp.x,
+                            cp.y,
+                            self.brush_size * 0.5,
+                            self.fg_color,
+                            self.brush_opacity,
+                            self.brush_hardness,
+                            erase,
+                        )
                     {
-                        let cp = to_canvas(pos);
-                        if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                            self.engine.push_undo_snapshot();
-                            if let Some(active) = self.engine.active.as_mut()
-                                && let Some(layer) = active.current_layer_mut()
-                            {
-                                let count = layer.flood_fill(
-                                    cp.x as u32,
-                                    cp.y as u32,
-                                    self.brush_color,
-                                    self.fill_tolerance,
-                                );
-                                if count > 0 {
-                                    active.mark_dirty();
-                                    self.force_full_upload = true;
-                                }
-                            }
-                        }
+                        active.mark_dirty_rect(rect);
                     }
-                }
-                ToolKind::Eyedropper => {
-                    if response.clicked_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
-                    {
-                        let cp = to_canvas(pos);
-                        if cp.x >= 0.0
-                            && cp.y >= 0.0
-                            && cp.x < cw
-                            && cp.y < ch
-                            && let Some(active) = self.engine.active.as_mut()
+                    self.last_paint_pos = Some(cp);
+                } else if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    let cp = to_canvas(pos);
+                    if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
+                        self.engine.push_undo_snapshot();
+                        if let Some(active) = self.engine.active.as_mut()
+                            && let Some(layer) = active.current_layer_mut()
+                            && let Some(rect) = layer.stamp_brush(
+                                cp.x,
+                                cp.y,
+                                self.brush_size * 0.5,
+                                self.fg_color,
+                                self.brush_opacity,
+                                self.brush_hardness,
+                                erase,
+                            )
                         {
-                            let w = active.meta.width as usize;
-                            let buf = active.composite();
-                            let idx = (cp.y as usize * w + cp.x as usize) * 4;
-                            if idx + 3 < buf.len() {
-                                self.brush_color = [buf[idx], buf[idx + 1], buf[idx + 2], 255];
-                                self.set_status(
-                                    format!(
-                                        "Picked color #{:02X}{:02X}{:02X}",
-                                        self.brush_color[0],
-                                        self.brush_color[1],
-                                        self.brush_color[2]
-                                    ),
-                                    false,
-                                );
-                            }
+                            active.mark_dirty_rect(rect);
                         }
                     }
                 }
-                ToolKind::Rect | ToolKind::Ellipse => {
-                    if response.drag_started_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
-                    {
-                        self.shape_start = Some(to_canvas(pos));
-                        self.shape_current = Some(to_canvas(pos));
-                    } else if response.dragged_by(egui::PointerButton::Primary)
-                        && let Some(pos) = pointer_pos
-                    {
-                        self.shape_current = Some(to_canvas(pos));
-                    }
-                    if let (Some(s), Some(e)) = (self.shape_start, self.shape_current) {
-                        let sr = Rect::from_two_pos(
-                            canvas_rect.left_top() + s.to_vec2() * self.zoom,
-                            canvas_rect.left_top() + e.to_vec2() * self.zoom,
-                        );
-                        let preview_color = Color32::from_rgba_unmultiplied(
-                            self.brush_color[0],
-                            self.brush_color[1],
-                            self.brush_color[2],
-                            180,
-                        );
-                        if self.tool == ToolKind::Rect {
-                            ui.painter().rect_stroke(
-                                sr,
-                                0.0,
-                                Stroke::new(2.0_f32, preview_color),
-                                egui::StrokeKind::Middle,
-                            );
-                        } else {
-                            ui.painter().circle_stroke(
-                                sr.center(),
-                                sr.width().min(sr.height()) * 0.5,
-                                Stroke::new(2.0_f32, preview_color),
-                            );
-                        }
-                    }
-                    if response.drag_stopped()
-                        && let (Some(s), Some(e)) =
-                            (self.shape_start.take(), self.shape_current.take())
-                    {
+                if response.drag_stopped() {
+                    self.is_painting = false;
+                    self.last_paint_pos = None;
+                }
+            }
+            ToolKind::Fill => {
+                if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    let cp = to_canvas(pos);
+                    if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
                         self.engine.push_undo_snapshot();
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                         {
-                            let stroke_w = self.brush_size.max(1.0) as u32;
-                            if self.tool == ToolKind::Rect {
-                                layer.draw_rect(
-                                    s.x as i32,
-                                    s.y as i32,
-                                    e.x as i32,
-                                    e.y as i32,
-                                    self.brush_color,
-                                    self.shape_filled,
-                                    stroke_w,
-                                );
-                            } else {
-                                layer.draw_ellipse(
-                                    s.x as i32,
-                                    s.y as i32,
-                                    e.x as i32,
-                                    e.y as i32,
-                                    self.brush_color,
-                                    self.shape_filled,
-                                    stroke_w,
-                                );
+                            let count = layer.flood_fill(
+                                cp.x as u32,
+                                cp.y as u32,
+                                self.fg_color,
+                                self.fill_tolerance,
+                            );
+                            if count > 0 {
+                                active.mark_dirty();
+                                self.force_full_upload = true;
                             }
-                            active.mark_dirty();
-                            self.force_full_upload = true;
                         }
                     }
                 }
             }
-
-            // Brush cursor preview
-            if matches!(self.tool, ToolKind::Brush | ToolKind::Eraser)
-                && let Some(hover) = response.hover_pos()
-                && canvas_rect.contains(hover)
-            {
-                let radius = (self.brush_size * 0.5 * self.zoom).max(2.0);
-                ui.painter().circle_stroke(
-                    hover,
-                    radius,
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 255, 255, 200)),
-                );
-            }
-        });
-    }
-
-    fn render_grouped_tool_icons(&mut self, ui: &mut egui::Ui) {
-        let btn_size = Vec2::splat(36.0);
-        let paint_active = matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
-        let shapes_active = matches!(self.tool, ToolKind::Rect | ToolKind::Ellipse);
-
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(6.0, 6.0);
-
-            // 1. Paint group (Brush / Eraser) with hover/click popup
-            let (paint_rect, paint_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let paint_resp = paint_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Paint tools (Brush / Eraser)");
-            draw_tool_button_bg(ui, paint_rect, paint_active, paint_resp.hovered());
-            draw_tool_icon(ui.painter(), paint_rect, self.last_paint_tool, paint_active);
-            draw_group_chevron(ui.painter(), paint_rect);
-
-            if paint_resp.clicked() {
-                self.select_tool(self.last_paint_tool);
-                self.paint_menu_open = !self.paint_menu_open;
-                self.shapes_menu_open = false;
-            } else if paint_resp.hovered() {
-                self.paint_menu_open = true;
-                self.shapes_menu_open = false;
-            }
-
-            // 2. Fill bucket icon
-            let fill_active = self.tool == ToolKind::Fill;
-            let (fill_rect, fill_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let fill_resp = fill_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Fill (G)");
-            draw_tool_button_bg(ui, fill_rect, fill_active, fill_resp.hovered());
-            draw_tool_icon(ui.painter(), fill_rect, ToolKind::Fill, fill_active);
-            if fill_resp.clicked() {
-                self.select_tool(ToolKind::Fill);
-                self.paint_menu_open = false;
-                self.shapes_menu_open = false;
-            }
-
-            // 3. Eyedropper icon
-            let pick_active = self.tool == ToolKind::Eyedropper;
-            let (pick_rect, pick_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let pick_resp = pick_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Eyedropper (I)");
-            draw_tool_button_bg(ui, pick_rect, pick_active, pick_resp.hovered());
-            draw_tool_icon(ui.painter(), pick_rect, ToolKind::Eyedropper, pick_active);
-            if pick_resp.clicked() {
-                self.select_tool(ToolKind::Eyedropper);
-                self.paint_menu_open = false;
-                self.shapes_menu_open = false;
-            }
-
-            // 4. Shapes group (Rectangle / Ellipse) with hover/click popup
-            let (shape_rect, shape_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let shape_resp = shape_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Shapes (Rectangle / Ellipse)");
-            draw_tool_button_bg(ui, shape_rect, shapes_active, shape_resp.hovered());
-            draw_tool_icon(ui.painter(), shape_rect, self.last_shape_tool, shapes_active);
-            draw_group_chevron(ui.painter(), shape_rect);
-
-            if shape_resp.clicked() {
-                self.select_tool(self.last_shape_tool);
-                self.shapes_menu_open = !self.shapes_menu_open;
-                self.paint_menu_open = false;
-            } else if shape_resp.hovered() {
-                self.shapes_menu_open = true;
-                self.paint_menu_open = false;
-            }
-        });
-
-        // Submenu strip when Paint group is hovered/open
-        if self.paint_menu_open {
-            ui.add_space(4.0);
-            let group_resp = egui::Frame::group(ui.style())
-                .inner_margin(egui::Margin::same(6))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .selectable_label(self.tool == ToolKind::Brush, "Brush (B)")
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.select_tool(ToolKind::Brush);
-                            self.paint_menu_open = false;
+            ToolKind::Eyedropper => {
+                if response.clicked_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    let cp = to_canvas(pos);
+                    if cp.x >= 0.0
+                        && cp.y >= 0.0
+                        && cp.x < cw
+                        && cp.y < ch
+                        && let Some(active) = self.engine.active.as_mut()
+                    {
+                        let w = active.meta.width as usize;
+                        let buf = active.composite();
+                        let idx = (cp.y as usize * w + cp.x as usize) * 4;
+                        if idx + 3 < buf.len() {
+                            self.fg_color = [buf[idx], buf[idx + 1], buf[idx + 2], 255];
+                            self.set_status(
+                                format!(
+                                    "Sampled #{:02X}{:02X}{:02X}",
+                                    self.fg_color[0], self.fg_color[1], self.fg_color[2]
+                                ),
+                                false,
+                            );
                         }
-                        if ui
-                            .selectable_label(self.tool == ToolKind::Eraser, "Eraser (E)")
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.select_tool(ToolKind::Eraser);
-                            self.paint_menu_open = false;
-                        }
-                    });
-                });
-            if !group_resp.response.hovered() && !paint_active {
-                // Keep open briefly only while interacting inside
+                    }
+                }
             }
-        }
-
-        // Submenu strip when Shapes group is hovered/open
-        if self.shapes_menu_open {
-            ui.add_space(4.0);
-            egui::Frame::group(ui.style())
-                .inner_margin(egui::Margin::same(6))
-                .show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        if ui
-                            .selectable_label(self.tool == ToolKind::Rect, "Rect (R)")
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.select_tool(ToolKind::Rect);
-                            self.shapes_menu_open = false;
+            ToolKind::Rect | ToolKind::Ellipse => {
+                if response.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    self.shape_start = Some(to_canvas(pos));
+                    self.shape_current = Some(to_canvas(pos));
+                } else if response.dragged_by(egui::PointerButton::Primary)
+                    && let Some(pos) = pointer_pos
+                {
+                    self.shape_current = Some(to_canvas(pos));
+                }
+                if let (Some(s), Some(e)) = (self.shape_start, self.shape_current) {
+                    let sr = Rect::from_two_pos(
+                        canvas_rect.left_top() + s.to_vec2() * self.zoom,
+                        canvas_rect.left_top() + e.to_vec2() * self.zoom,
+                    );
+                    let preview_color = Color32::from_rgba_unmultiplied(
+                        self.fg_color[0],
+                        self.fg_color[1],
+                        self.fg_color[2],
+                        180,
+                    );
+                    if self.tool == ToolKind::Rect {
+                        painter.rect_stroke(
+                            sr,
+                            0.0,
+                            Stroke::new(2.0_f32, preview_color),
+                            egui::StrokeKind::Middle,
+                        );
+                    } else {
+                        painter.circle_stroke(
+                            sr.center(),
+                            sr.width().min(sr.height()) * 0.5,
+                            Stroke::new(2.0_f32, preview_color),
+                        );
+                    }
+                }
+                if response.drag_stopped()
+                    && let (Some(s), Some(e)) = (self.shape_start.take(), self.shape_current.take())
+                {
+                    self.engine.push_undo_snapshot();
+                    if let Some(active) = self.engine.active.as_mut()
+                        && let Some(layer) = active.current_layer_mut()
+                    {
+                        let stroke_w = self.brush_size.max(1.0) as u32;
+                        if self.tool == ToolKind::Rect {
+                            layer.draw_rect(
+                                s.x as i32,
+                                s.y as i32,
+                                e.x as i32,
+                                e.y as i32,
+                                self.fg_color,
+                                self.shape_filled,
+                                stroke_w,
+                            );
+                        } else {
+                            layer.draw_ellipse(
+                                s.x as i32,
+                                s.y as i32,
+                                e.x as i32,
+                                e.y as i32,
+                                self.fg_color,
+                                self.shape_filled,
+                                stroke_w,
+                            );
                         }
-                        if ui
-                            .selectable_label(self.tool == ToolKind::Ellipse, "Ellipse (O)")
-                            .on_hover_cursor(CursorIcon::PointingHand)
-                            .clicked()
-                        {
-                            self.select_tool(ToolKind::Ellipse);
-                            self.shapes_menu_open = false;
-                        }
-                    });
-                });
+                        active.mark_dirty();
+                        self.force_full_upload = true;
+                    }
+                }
+            }
+            ToolKind::Zoom => {
+                if response.clicked_by(egui::PointerButton::Primary) {
+                    if alt_down {
+                        self.zoom = (self.zoom / 1.25).max(0.05);
+                    } else {
+                        self.zoom = (self.zoom * 1.25).min(16.0);
+                    }
+                }
+            }
+            ToolKind::Hand => {}
         }
     }
 
     fn render_layers_tab(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal_wrapped(|ui| {
-            if ui.small_button("+ Add").clicked() {
-                if let Err(e) = self.engine.add_layer(None) {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
-            }
-            if ui.small_button("Duplicate").clicked() {
-                if let Err(e) = self.engine.duplicate_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
-            }
-            if ui.small_button("Delete").clicked() {
-                if let Err(e) = self.engine.delete_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
-            }
-            if ui.small_button("Clear").clicked() {
-                if let Err(e) = self.engine.clear_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
-            }
-        });
-
-        ui.add_space(6.0);
         let Some(active) = self.engine.active.as_mut() else {
             return;
         };
@@ -1735,100 +2437,145 @@ impl PhotoRustApp {
             }
         }
 
-        ui.add_space(6.0);
-        ui.separator();
+        ui.add_space(4.0);
 
         let count = active.layers.len();
         let mut move_req: Option<(usize, usize)> = None;
 
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            // Render top layer first (reverse order)
-            for idx in (0..count).rev() {
-                let is_active = idx == active.active_layer;
-                let frame = egui::Frame::group(ui.style()).fill(if is_active {
-                    ui.visuals().selection.bg_fill
-                } else {
-                    ui.visuals().faint_bg_color
-                });
-
-                frame.show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        let mut vis = active.layers[idx].visible;
-                        if ui.checkbox(&mut vis, "").changed() {
-                            active.layers[idx].visible = vis;
-                            active.mark_dirty();
-                            self.force_full_upload = true;
-                        }
-
-                        if let Some((edit_idx, ref mut draft)) = self.editing_layer_name
-                            && edit_idx == idx
-                        {
-                            let resp =
-                                ui.add(egui::TextEdit::singleline(draft).desired_width(120.0));
-                            if resp.lost_focus() {
-                                if !draft.trim().is_empty() {
-                                    active.layers[idx].name = draft.trim().to_string();
-                                    active.dirty = true;
-                                }
-                                self.editing_layer_name = None;
-                            }
-                        } else {
-                            let label = ui.selectable_label(is_active, &active.layers[idx].name);
-                            if label.clicked() {
-                                active.active_layer = idx;
-                            }
-                            if label.double_clicked() {
-                                self.editing_layer_name =
-                                    Some((idx, active.layers[idx].name.clone()));
-                            }
-                        }
-
-                        // Only show reorder arrows when multiple layers exist and the move is valid.
-                        if count > 1 {
-                            ui.with_layout(
-                                egui::Layout::right_to_left(egui::Align::Center),
-                                |ui| {
-                                    if idx > 0
-                                        && ui
-                                            .small_button("↓")
-                                            .on_hover_text("Move layer down")
-                                            .clicked()
-                                    {
-                                        move_req = Some((idx, idx - 1));
-                                    }
-                                    if idx + 1 < count
-                                        && ui
-                                            .small_button("↑")
-                                            .on_hover_text("Move layer up")
-                                            .clicked()
-                                    {
-                                        move_req = Some((idx, idx + 1));
-                                    }
-                                },
-                            );
-                        }
+        egui::ScrollArea::vertical()
+            .max_height(ui.available_height() - 34.0)
+            .show(ui, |ui| {
+                for idx in (0..count).rev() {
+                    let is_active = idx == active.active_layer;
+                    let frame = egui::Frame::group(ui.style()).fill(if is_active {
+                        ui.visuals().selection.bg_fill
+                    } else {
+                        ui.visuals().faint_bg_color
                     });
-                });
-                ui.add_space(4.0);
-            }
-        });
+
+                    frame.show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let mut vis = active.layers[idx].visible;
+                            if ui
+                                .checkbox(&mut vis, "")
+                                .on_hover_text("Toggle visibility")
+                                .changed()
+                            {
+                                active.layers[idx].visible = vis;
+                                active.mark_dirty();
+                                self.force_full_upload = true;
+                            }
+
+                            if let Some((edit_idx, ref mut draft)) = self.editing_layer_name
+                                && edit_idx == idx
+                            {
+                                let resp =
+                                    ui.add(egui::TextEdit::singleline(draft).desired_width(110.0));
+                                if resp.lost_focus() {
+                                    if !draft.trim().is_empty() {
+                                        active.layers[idx].name = draft.trim().to_string();
+                                        active.dirty = true;
+                                    }
+                                    self.editing_layer_name = None;
+                                }
+                            } else {
+                                let label =
+                                    ui.selectable_label(is_active, &active.layers[idx].name);
+                                if label.clicked() {
+                                    active.active_layer = idx;
+                                }
+                                if label.double_clicked() {
+                                    self.editing_layer_name =
+                                        Some((idx, active.layers[idx].name.clone()));
+                                }
+                            }
+
+                            if count > 1 {
+                                ui.with_layout(
+                                    egui::Layout::right_to_left(egui::Align::Center),
+                                    |ui| {
+                                        if idx > 0
+                                            && ui
+                                                .small_button("↓")
+                                                .on_hover_text("Move layer down")
+                                                .clicked()
+                                        {
+                                            move_req = Some((idx, idx - 1));
+                                        }
+                                        if idx + 1 < count
+                                            && ui
+                                                .small_button("↑")
+                                                .on_hover_text("Move layer up")
+                                                .clicked()
+                                        {
+                                            move_req = Some((idx, idx + 1));
+                                        }
+                                    },
+                                );
+                            }
+                        });
+                    });
+                    ui.add_space(3.0);
+                }
+            });
 
         if let Some((from, to)) = move_req
             && self.engine.move_layer(from, to).is_ok()
         {
             self.force_full_upload = true;
         }
+
+        // Bottom Photoshop-style layer action strip
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui
+                .small_button("+")
+                .on_hover_text("New Layer")
+                .clicked()
+            {
+                if let Err(e) = self.engine.add_layer(None) {
+                    self.set_status(e.to_string(), true);
+                } else {
+                    self.force_full_upload = true;
+                }
+            }
+            if ui
+                .small_button("Dup")
+                .on_hover_text("Duplicate Layer (Ctrl+J)")
+                .clicked()
+            {
+                if let Err(e) = self.engine.duplicate_active_layer() {
+                    self.set_status(e.to_string(), true);
+                } else {
+                    self.force_full_upload = true;
+                }
+            }
+            if ui
+                .small_button("Del")
+                .on_hover_text("Delete Layer (Delete)")
+                .clicked()
+            {
+                if let Err(e) = self.engine.delete_active_layer() {
+                    self.set_status(e.to_string(), true);
+                } else {
+                    self.force_full_upload = true;
+                }
+            }
+            if ui
+                .small_button("Clear")
+                .on_hover_text("Clear Layer")
+                .clicked()
+            {
+                if let Err(e) = self.engine.clear_active_layer() {
+                    self.set_status(e.to_string(), true);
+                } else {
+                    self.force_full_upload = true;
+                }
+            }
+        });
     }
 
     fn render_adjustments_tab(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Live Adjustments (Active Layer)").strong());
-        ui.label(
-            RichText::new("Changes preview instantly on the canvas.")
-                .weak()
-                .size(11.5),
-        );
-        ui.add_space(8.0);
-
         let mut changed = false;
         changed |= ui
             .add(egui::Slider::new(&mut self.adjustments.brightness, -100.0..=100.0).text("Bright"))
@@ -1839,17 +2586,12 @@ impl PhotoRustApp {
         changed |= ui
             .add(egui::Slider::new(&mut self.adjustments.saturation, -100.0..=100.0).text("Sat"))
             .changed();
-        changed |= ui
-            .checkbox(&mut self.adjustments.grayscale, "Grayscale")
-            .changed();
-        changed |= ui
-            .checkbox(&mut self.adjustments.invert, "Invert Colors")
-            .changed();
-
-        ui.add_space(12.0);
-        ui.separator();
-        ui.label(RichText::new("Live Filters").strong());
-        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            changed |= ui
+                .checkbox(&mut self.adjustments.grayscale, "Grayscale")
+                .changed();
+            changed |= ui.checkbox(&mut self.adjustments.invert, "Invert").changed();
+        });
         changed |= ui
             .add(egui::Slider::new(&mut self.blur_radius, 0..=8).text("Blur"))
             .changed();
@@ -1861,10 +2603,12 @@ impl PhotoRustApp {
         }
 
         let has_preview = !self.adjustments.is_neutral() || self.blur_radius > 0;
-        ui.add_space(12.0);
         ui.horizontal(|ui| {
             if ui
-                .add_enabled(has_preview, egui::Button::new(RichText::new("Commit").strong()))
+                .add_enabled(
+                    has_preview,
+                    egui::Button::new(RichText::new("Commit").strong()),
+                )
                 .clicked()
             {
                 self.engine.commit_live_preview();
@@ -1884,50 +2628,51 @@ impl PhotoRustApp {
                 self.set_status("Preview reset", false);
             }
         });
-
-        ui.add_space(14.0);
-        ui.separator();
-        ui.label(RichText::new("Transform").strong());
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            if ui.button("Flip H").clicked() {
-                self.engine.cancel_live_preview();
-                self.adjustments = Adjustments::default();
-                self.blur_radius = 0;
-                if self.engine.flip_active_layer_horizontal().is_ok() {
-                    self.force_full_upload = true;
-                }
-            }
-            if ui.button("Flip V").clicked() {
-                self.engine.cancel_live_preview();
-                self.adjustments = Adjustments::default();
-                self.blur_radius = 0;
-                if self.engine.flip_active_layer_vertical().is_ok() {
-                    self.force_full_upload = true;
-                }
-            }
-        });
     }
 
     fn render_status_bar(&self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("status_bar").show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                let color = if self.status_is_error {
-                    Color32::from_rgb(239, 68, 68)
-                } else {
-                    ui.visuals().text_color()
-                };
-                ui.colored_label(color, RichText::new(&self.status_message).size(12.0));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if let Some(saved) = &self.last_saved_label {
-                        ui.colored_label(
-                            Color32::from_rgb(34, 197, 94),
-                            RichText::new(saved).size(12.0),
+        egui::TopBottomPanel::bottom("ps_status_bar")
+            .frame(
+                egui::Frame::side_top_panel(&ctx.style())
+                    .fill(if self.layout.dark_mode {
+                        Color32::from_rgb(48, 48, 48)
+                    } else {
+                        Color32::from_rgb(225, 225, 225)
+                    })
+                    .inner_margin(egui::Margin::symmetric(8, 3)),
+            )
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if self.screen == Screen::Editor
+                        && let Some(a) = &self.engine.active
+                    {
+                        ui.label(RichText::new(format!("{:.1}%", self.zoom * 100.0)).monospace().size(11.5));
+                        ui.separator();
+                        ui.label(
+                            RichText::new(format!("{}×{} px  RGBA/8", a.meta.width, a.meta.height))
+                                .weak()
+                                .size(11.5),
                         );
+                        ui.separator();
                     }
+
+                    let color = if self.status_is_error {
+                        Color32::from_rgb(239, 68, 68)
+                    } else {
+                        ui.visuals().text_color()
+                    };
+                    ui.colored_label(color, RichText::new(&self.status_message).size(11.5));
+
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if let Some(saved) = &self.last_saved_label {
+                            ui.colored_label(
+                                Color32::from_rgb(34, 197, 94),
+                                RichText::new(saved).size(11.5),
+                            );
+                        }
+                    });
                 });
             });
-        });
     }
 
     fn render_dialogs(&mut self, ctx: &egui::Context) {
@@ -2084,6 +2829,11 @@ impl eframe::App for PhotoRustApp {
             }
         }
 
+        // Keep GUI zoom strictly locked at 1.0 (Ctrl+/- only zooms the canvas image!)
+        if (ctx.zoom_factor() - 1.0).abs() > 0.001 {
+            ctx.set_zoom_factor(1.0);
+        }
+
         self.poll_file_dialog(ctx);
         self.handle_shortcuts(ctx);
 
@@ -2097,9 +2847,19 @@ impl eframe::App for PhotoRustApp {
     }
 }
 
-fn apply_theme(ctx: &egui::Context, dark: bool) {
+fn apply_photoshop_theme(ctx: &egui::Context, dark: bool) {
     if dark {
-        ctx.set_visuals(egui::Visuals::dark());
+        let mut visuals = egui::Visuals::dark();
+        visuals.panel_fill = Color32::from_rgb(56, 56, 56);
+        visuals.window_fill = Color32::from_rgb(50, 50, 50);
+        visuals.faint_bg_color = Color32::from_rgb(66, 66, 66);
+        visuals.extreme_bg_color = Color32::from_rgb(40, 40, 40);
+        visuals.selection.bg_fill = Color32::from_rgb(72, 92, 118);
+        visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(58, 58, 58);
+        visuals.widgets.inactive.bg_fill = Color32::from_rgb(72, 72, 72);
+        visuals.widgets.hovered.bg_fill = Color32::from_rgb(86, 86, 86);
+        visuals.widgets.active.bg_fill = Color32::from_rgb(98, 98, 98);
+        ctx.set_visuals(visuals);
     } else {
         ctx.set_visuals(egui::Visuals::light());
     }
@@ -2107,28 +2867,30 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
 
 fn draw_tool_button_bg(ui: &egui::Ui, rect: Rect, active: bool, hovered: bool) {
     let fill = if active {
-        ui.visuals().selection.bg_fill
+        Color32::from_rgb(42, 42, 42)
     } else if hovered {
         ui.visuals().widgets.hovered.bg_fill
     } else {
-        ui.visuals().faint_bg_color
+        Color32::TRANSPARENT
     };
     let stroke_color = if active {
         Color32::from_rgb(56, 189, 248)
+    } else if hovered {
+        Color32::from_gray(120)
     } else {
-        ui.visuals().widgets.noninteractive.bg_stroke.color
+        Color32::TRANSPARENT
     };
-    ui.painter().rect_filled(rect, 6.0, fill);
+    ui.painter().rect_filled(rect, 4.0, fill);
     ui.painter().rect_stroke(
         rect,
-        6.0,
-        Stroke::new(if active { 1.5_f32 } else { 1.0_f32 }, stroke_color),
+        4.0,
+        Stroke::new(1.0_f32, stroke_color),
         egui::StrokeKind::Inside,
     );
 }
 
 fn draw_group_chevron(painter: &egui::Painter, rect: Rect) {
-    let c = Pos2::new(rect.right() - 5.0, rect.bottom() - 5.0);
+    let c = Pos2::new(rect.right() - 4.0, rect.bottom() - 4.0);
     let pts = vec![
         Pos2::new(c.x - 3.5, c.y + 1.5),
         Pos2::new(c.x + 1.5, c.y + 1.5),
@@ -2147,27 +2909,40 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
     } else {
         Color32::from_gray(205)
     };
-    let s = Stroke::new(1.8_f32, col);
+    let s = Stroke::new(1.7_f32, col);
     let c = rect.center();
 
     match tool {
+        ToolKind::Move => {
+            // 4-way arrow cursor
+            painter.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(8.0, 0.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, -8.0), c + Vec2::new(0.0, 8.0)], s);
+            painter.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-5.0, -3.0)], s);
+            painter.line_segment([c + Vec2::new(-8.0, 0.0), c + Vec2::new(-5.0, 3.0)], s);
+            painter.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(5.0, -3.0)], s);
+            painter.line_segment([c + Vec2::new(8.0, 0.0), c + Vec2::new(5.0, 3.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, -8.0), c + Vec2::new(-3.0, -5.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, -8.0), c + Vec2::new(3.0, -5.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, 8.0), c + Vec2::new(-3.0, 5.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, 8.0), c + Vec2::new(3.0, 5.0)], s);
+        }
         ToolKind::Brush => {
-            // Diagonal brush handle + tip
-            painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(6.0, -6.0)], Stroke::new(2.6_f32, col));
+            painter.line_segment(
+                [c + Vec2::new(-7.0, 7.0), c + Vec2::new(6.0, -6.0)],
+                Stroke::new(2.5_f32, col),
+            );
             painter.circle_filled(c + Vec2::new(-6.5, 6.5), 3.0, col);
         }
         ToolKind::Eraser => {
-            // Tilted eraser block
             let pts = vec![
-                c + Vec2::new(-8.0, 2.0),
-                c + Vec2::new(1.0, -7.0),
-                c + Vec2::new(8.0, 0.0),
-                c + Vec2::new(-1.0, 9.0),
+                c + Vec2::new(-7.5, 2.0),
+                c + Vec2::new(1.0, -6.5),
+                c + Vec2::new(7.5, 0.0),
+                c + Vec2::new(-1.0, 8.5),
             ];
             painter.add(egui::Shape::closed_line(pts, s));
         }
         ToolKind::Fill => {
-            // Paint bucket body + droplet
             let bucket = vec![
                 c + Vec2::new(-7.0, 0.0),
                 c + Vec2::new(0.0, -7.0),
@@ -2175,21 +2950,146 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
                 c + Vec2::new(0.0, 7.0),
             ];
             painter.add(egui::Shape::closed_line(bucket, s));
-            painter.circle_filled(c + Vec2::new(7.5, 6.5), 2.5, col);
+            painter.circle_filled(c + Vec2::new(7.5, 6.5), 2.3, col);
         }
         ToolKind::Eyedropper => {
-            // Pipette diagonal line + bulb
             painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(5.0, -5.0)], s);
-            painter.circle_filled(c + Vec2::new(6.0, -6.0), 3.2, col);
+            painter.circle_filled(c + Vec2::new(6.0, -6.0), 3.0, col);
         }
         ToolKind::Rect => {
-            let r = Rect::from_center_size(c, Vec2::new(16.0, 12.0));
+            let r = Rect::from_center_size(c, Vec2::new(15.0, 11.0));
             painter.rect_stroke(r, 1.0, s, egui::StrokeKind::Inside);
         }
         ToolKind::Ellipse => {
-            painter.circle_stroke(c, 7.5, s);
+            painter.circle_stroke(c, 7.0, s);
+        }
+        ToolKind::Hand => {
+            let r = Rect::from_center_size(c + Vec2::new(0.0, 2.0), Vec2::new(11.0, 10.0));
+            painter.rect_stroke(r, 3.0, s, egui::StrokeKind::Inside);
+            painter.line_segment([c + Vec2::new(-4.0, -3.0), c + Vec2::new(-4.0, -8.0)], s);
+            painter.line_segment([c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, -9.0)], s);
+            painter.line_segment([c + Vec2::new(4.0, -3.0), c + Vec2::new(4.0, -7.0)], s);
+        }
+        ToolKind::Zoom => {
+            painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.5, s);
+            painter.line_segment(
+                [c + Vec2::new(2.0, 2.0), c + Vec2::new(7.5, 7.5)],
+                Stroke::new(2.2_f32, col),
+            );
         }
     }
+}
+
+fn draw_dashed_rect(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let s = Stroke::new(1.5_f32, color);
+    let dash = 6.0_f32;
+    let gap = 4.0_f32;
+    draw_dashed_line(painter, rect.left_top(), rect.right_top(), dash, gap, s);
+    draw_dashed_line(painter, rect.right_top(), rect.right_bottom(), dash, gap, s);
+    draw_dashed_line(painter, rect.right_bottom(), rect.left_bottom(), dash, gap, s);
+    draw_dashed_line(painter, rect.left_bottom(), rect.left_top(), dash, gap, s);
+}
+
+fn draw_dashed_line(
+    painter: &egui::Painter,
+    a: Pos2,
+    b: Pos2,
+    dash: f32,
+    gap: f32,
+    stroke: Stroke,
+) {
+    let delta = b - a;
+    let len = delta.length();
+    if len <= 0.1 {
+        return;
+    }
+    let dir = delta / len;
+    let mut t = 0.0;
+    while t < len {
+        let end = (t + dash).min(len);
+        painter.line_segment([a + dir * t, a + dir * end], stroke);
+        t += dash + gap;
+    }
+}
+
+fn draw_rulers(
+    painter: &egui::Painter,
+    full_rect: Rect,
+    thickness: f32,
+    canvas_rect: Rect,
+    zoom: f32,
+) {
+    let bg = Color32::from_rgb(46, 46, 46);
+    let tick_col = Color32::from_gray(170);
+    let border = Stroke::new(1.0_f32, Color32::from_gray(30));
+
+    let corner = Rect::from_min_size(full_rect.min, Vec2::splat(thickness));
+    let top_bar = Rect::from_min_max(
+        Pos2::new(full_rect.left() + thickness, full_rect.top()),
+        Pos2::new(full_rect.right(), full_rect.top() + thickness),
+    );
+    let left_bar = Rect::from_min_max(
+        Pos2::new(full_rect.left(), full_rect.top() + thickness),
+        Pos2::new(full_rect.left() + thickness, full_rect.bottom()),
+    );
+
+    painter.rect_filled(corner, 0.0, bg);
+    painter.rect_filled(top_bar, 0.0, bg);
+    painter.rect_filled(left_bar, 0.0, bg);
+
+    let candidates: &[f32] = &[10.0, 25.0, 50.0, 100.0, 200.0, 500.0];
+    let step = candidates
+        .iter()
+        .copied()
+        .find(|&s| s * zoom >= 48.0)
+        .unwrap_or(500.0);
+
+    // Top horizontal ruler ticks
+    let min_x = ((top_bar.left() - canvas_rect.left()) / zoom / step).floor() as i32;
+    let max_x = ((top_bar.right() - canvas_rect.left()) / zoom / step).ceil() as i32;
+    for i in min_x..=max_x {
+        let px = i as f32 * step;
+        let sx = canvas_rect.left() + px * zoom;
+        if sx < top_bar.left() || sx > top_bar.right() {
+            continue;
+        }
+        painter.line_segment(
+            [Pos2::new(sx, top_bar.bottom() - 6.0), Pos2::new(sx, top_bar.bottom())],
+            Stroke::new(1.0_f32, tick_col),
+        );
+        painter.text(
+            Pos2::new(sx + 2.0, top_bar.top() + 2.0),
+            egui::Align2::LEFT_TOP,
+            format!("{:.0}", px),
+            egui::FontId::monospace(9.0),
+            tick_col,
+        );
+    }
+
+    // Left vertical ruler ticks
+    let min_y = ((left_bar.top() - canvas_rect.top()) / zoom / step).floor() as i32;
+    let max_y = ((left_bar.bottom() - canvas_rect.top()) / zoom / step).ceil() as i32;
+    for i in min_y..=max_y {
+        let py = i as f32 * step;
+        let sy = canvas_rect.top() + py * zoom;
+        if sy < left_bar.top() || sy > left_bar.bottom() {
+            continue;
+        }
+        painter.line_segment(
+            [Pos2::new(left_bar.right() - 6.0, sy), Pos2::new(left_bar.right(), sy)],
+            Stroke::new(1.0_f32, tick_col),
+        );
+        painter.text(
+            Pos2::new(left_bar.left() + 1.0, sy + 1.0),
+            egui::Align2::LEFT_TOP,
+            format!("{:.0}", py),
+            egui::FontId::monospace(8.5),
+            tick_col,
+        );
+    }
+
+    painter.line_segment([top_bar.left_bottom(), top_bar.right_bottom()], border);
+    painter.line_segment([left_bar.right_top(), left_bar.right_bottom()], border);
 }
 
 fn draw_checkerboard(painter: &egui::Painter, rect: Rect, tile: f32) {
@@ -2232,7 +3132,6 @@ fn run_open_dialog() -> Option<PathBuf> {
         .or_else(dirs::home_dir)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    // Prefer native KDE kdialog (installed on this system), fallback to zenity if present.
     if let Ok(out) = Command::new("kdialog")
         .arg("--getopenfilename")
         .arg(&start_dir)

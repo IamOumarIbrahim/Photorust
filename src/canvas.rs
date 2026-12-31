@@ -9,23 +9,29 @@ pub const MAX_CANVAS_DIM: u32 = 8192;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolKind {
+    Move,
     Brush,
     Eraser,
     Fill,
     Eyedropper,
     Rect,
     Ellipse,
+    Hand,
+    Zoom,
 }
 
 impl ToolKind {
     pub fn label(self) -> &'static str {
         match self {
+            ToolKind::Move => "Move (V)",
             ToolKind::Brush => "Brush (B)",
             ToolKind::Eraser => "Eraser (E)",
             ToolKind::Fill => "Fill (G)",
             ToolKind::Eyedropper => "Picker (I)",
             ToolKind::Rect => "Rect (R)",
             ToolKind::Ellipse => "Ellipse (O)",
+            ToolKind::Hand => "Hand (H)",
+            ToolKind::Zoom => "Zoom (Z)",
         }
     }
 }
@@ -595,6 +601,77 @@ impl Layer {
             let j = (h - 1 - y) * row_bytes;
             for c in 0..row_bytes {
                 self.pixels.swap(i + c, j + c);
+            }
+        }
+    }
+
+    /// Returns bounding box `(x0, y0, x1, y1)` of non-transparent pixels, or full layer bounds if empty.
+    pub fn content_bounds(&self) -> (f32, f32, f32, f32) {
+        let mut min_x = self.width;
+        let mut min_y = self.height;
+        let mut max_x = 0u32;
+        let mut max_y = 0u32;
+        let mut found = false;
+        let w = self.width as usize;
+        for y in 0..self.height {
+            let row = (y as usize) * w;
+            for x in 0..self.width {
+                let a = self.pixels[(row + x as usize) * 4 + 3];
+                if a > 0 {
+                    found = true;
+                    min_x = min_x.min(x);
+                    min_y = min_y.min(y);
+                    max_x = max_x.max(x);
+                    max_y = max_y.max(y);
+                }
+            }
+        }
+        if found {
+            (min_x as f32, min_y as f32, (max_x + 1) as f32, (max_y + 1) as f32)
+        } else {
+            (0.0, 0.0, self.width as f32, self.height as f32)
+        }
+    }
+
+    /// Samples a cropped region `src_rect` from `src_pixels` and draws it scaled into `dst_rect` on this layer.
+    pub fn apply_transformed_region(
+        &mut self,
+        src_pixels: &[u8],
+        src_rect: (f32, f32, f32, f32),
+        dst_rect: (f32, f32, f32, f32),
+    ) {
+        self.clear([0, 0, 0, 0]);
+        let (sx0, sy0, sx1, sy1) = src_rect;
+        let (dx0, dy0, dx1, dy1) = dst_rect;
+        let sw = (sx1 - sx0).max(1.0);
+        let sh = (sy1 - sy0).max(1.0);
+        let dw = (dx1 - dx0).max(1.0);
+        let dh = (dy1 - dy0).max(1.0);
+
+        let min_x = dx0.floor().max(0.0) as i32;
+        let max_x = dx1.ceil().min(self.width as f32) as i32;
+        let min_y = dy0.floor().max(0.0) as i32;
+        let max_y = dy1.ceil().min(self.height as f32) as i32;
+        let w = self.width as i32;
+        let h = self.height as i32;
+
+        for y in min_y..max_y {
+            let v = (y as f32 + 0.5 - dy0) / dh;
+            let sy = (sy0 + v * sh).floor() as i32;
+            if sy < 0 || sy >= h {
+                continue;
+            }
+            for x in min_x..max_x {
+                let u = (x as f32 + 0.5 - dx0) / dw;
+                let sx = (sx0 + u * sw).floor() as i32;
+                if sx < 0 || sx >= w {
+                    continue;
+                }
+                let si = ((sy * w + sx) * 4) as usize;
+                let di = ((y * w + x) * 4) as usize;
+                if si + 3 < src_pixels.len() && di + 3 < self.pixels.len() {
+                    self.pixels[di..di + 4].copy_from_slice(&src_pixels[si..si + 4]);
+                }
             }
         }
     }

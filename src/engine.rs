@@ -567,6 +567,16 @@ impl RustEngine {
         Ok(())
     }
 
+    pub fn fill_active_layer(&mut self, color: [u8; 4]) -> Result<()> {
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.clear(color);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     pub fn import_image_as_layer(&mut self, path: &Path) -> Result<usize> {
         let loaded = image::open(path)?.to_rgba8();
         self.push_undo_snapshot();
