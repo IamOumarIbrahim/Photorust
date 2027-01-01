@@ -77,10 +77,10 @@ impl PhotoRustApp {
             return;
         };
         match active.current_layer() {
-            Some(layer) if !layer.pixels_locked() => {
+            Some(layer) if !layer.pixels_locked() && layer.text.is_none() => {
                 self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: layer.pixels.clone(), shown: None });
             }
-            _ => self.set_status("The layer is locked", true),
+            _ => self.set_status("The layer is locked or is a type layer", true),
         }
     }
 

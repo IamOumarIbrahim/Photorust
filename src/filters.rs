@@ -288,6 +288,11 @@ pub fn rotate_layer(layer: &mut Layer, turn: Turn, (cw, ch): (u32, u32)) {
             out[to..to + 4].copy_from_slice(&layer.pixels[from..from + 4]);
         }
     }
+    layer.transform_text(match turn {
+        Turn::Clockwise => [0.0, 1.0, -1.0, 0.0, ch as f32, 0.0],
+        Turn::CounterClockwise => [0.0, -1.0, 1.0, 0.0, 0.0, cw as f32],
+        Turn::Half => [-1.0, 0.0, 0.0, -1.0, cw as f32, ch as f32],
+    });
     (layer.x, layer.y) = match turn {
         Turn::Clockwise => (ch as i32 - y - h as i32, x),
         Turn::CounterClockwise => (y, cw as i32 - x - w as i32),

@@ -24,6 +24,10 @@ mod color_picker;
 mod retouch_tools;
 #[path = "preferences.rs"]
 mod preferences;
+#[path = "type_tool.rs"]
+mod type_tool;
+#[path = "text_panels.rs"]
+mod text_panels;
 #[path = "new_doc.rs"]
 mod new_doc;
 #[path = "workspace.rs"]
@@ -240,6 +244,11 @@ pub struct PhotoRustApp {
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
     retouch: retouch_tools::Retouch,
+    text_session: Option<type_tool::Session>,
+    /// Settings for the next new type layer.
+    type_style: crate::text::CharStyle,
+    type_align: u8,
+    type_undo_taken: bool,
     preferences: Option<crate::config::EngineConfig>,
     workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
@@ -320,8 +329,13 @@ pub struct PhotoRustApp {
 impl PhotoRustApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let engine = RustEngine::with_defaults();
-        let layout = engine.config_store.read_layout_config().unwrap_or_default();
+        let mut layout = engine.config_store.read_layout_config().unwrap_or_default();
         let projects_cache = engine.projects.read_projects_list().unwrap_or_default();
+        // Workspaces saved before the panel groups existed start again from the new default.
+        if layout.dock_version < 1 {
+            layout.workspace = String::new();
+            layout.dock_version = 1;
+        }
         let dock = workspace::load_dock(&layout.workspace);
 
         // Disable egui's built-in Ctrl+Plus / Ctrl+Minus GUI scaling so Ctrl+/- zooms ONLY the canvas!
@@ -355,6 +369,10 @@ impl PhotoRustApp {
             canvas_error: None,
             new_doc: Default::default(),
             retouch: Default::default(),
+            text_session: None,
+            type_style: Default::default(),
+            type_align: 0,
+            type_undo_taken: false,
             preferences: None,
             workspace_name: String::new(),
             color_picker: None,
@@ -1340,6 +1358,12 @@ impl PhotoRustApp {
                     });
 
                     ui.menu_button("Layer", |ui| {
+                        let typed = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.text.is_some());
+                        if ui.add_enabled(typed, egui::Button::new("Rasterize Type")).clicked() {
+                            self.finish_type();
+                            self.engine.rasterize_type();
+                            ui.close_menu();
+                        }
                         if ui.button("New Layer").clicked() {
                             ui.close_menu();
                             if self.engine.add_layer(None).is_ok() {
@@ -1510,7 +1534,8 @@ impl PhotoRustApp {
                             self.marquee_options(ui);
                         }
                         ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.marquee_options(ui),
-                        ToolKind::CloneStamp | ToolKind::Remove | ToolKind::Type => self.retouch_options(ui),
+                        ToolKind::CloneStamp | ToolKind::Remove => self.retouch_options(ui),
+                        ToolKind::Type => self.type_options(ui),
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
                         }
@@ -1824,7 +1849,7 @@ impl PhotoRustApp {
         }
 
         // Space + drag pans with any tool, without touching the image.
-        let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input();
+        let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input() && self.text_session.is_none();
         if response.drag_started_by(egui::PointerButton::Primary) {
             self.space_panning = space;
         }
@@ -2194,10 +2219,11 @@ impl PhotoRustApp {
         // Alt+drag with the Move tool copies the layer, which leaves a locked one untouched.
         let copying = self.tool == ToolKind::Move && alt_down;
         let stays = matches!(self.tool, ToolKind::Move);
-        let blocked = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| if stays { l.locked } else { l.pixels_locked() });
+        let blocked = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| if stays { l.locked } else { l.pixels_locked() || (l.text.is_some() && self.tool != ToolKind::Type) });
         if edits && !copying && blocked {
             if begins {
-                self.set_status("The layer is locked", true);
+                let message = if self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) { "The layer is locked" } else { "Rasterize the type layer first (Layer > Rasterize Type)" };
+                self.set_status(message, true);
             }
             return;
         }
@@ -2207,7 +2233,8 @@ impl PhotoRustApp {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
                 {
-                    let selection = self.engine.active.as_ref().and_then(|a| a.selection.clone());
+                    // Type moves as a whole layer; a selection cannot cut pieces out of it.
+                    let selection = self.engine.active.as_ref().filter(|a| a.current_layer().is_none_or(|l| l.text.is_none())).and_then(|a| a.selection.clone());
                     self.moving_selection = selection.clone().map(|s| (s, alt_down));
                     if selection.is_some() {
                         // Only the selected pixels move, within the same layer.
@@ -2503,7 +2530,8 @@ impl PhotoRustApp {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
             ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
-            ToolKind::CloneStamp | ToolKind::Remove | ToolKind::Type => self.handle_retouch(response, painter, canvas_rect, to_canvas),
+            ToolKind::CloneStamp | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
+            ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
         }
     }
 
@@ -2817,10 +2845,16 @@ impl eframe::App for PhotoRustApp {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
         // While a filter is previewed, only its dialog takes input.
-        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some() || self.retouch.has_dialog() || self.preferences.is_some();
+        if !ctx.input(|i| i.pointer.any_down()) {
+            self.type_undo_taken = false;
+        }
+        self.type_keys(ctx);
+        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
-            self.handle_clipboard_keys(ctx);
+            if self.text_session.is_none() {
+                self.handle_clipboard_keys(ctx);
+            }
         }
         if self.style_editor.is_none() && !filtering {
             self.handle_shortcuts(ctx);
@@ -2842,7 +2876,6 @@ impl eframe::App for PhotoRustApp {
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
         self.render_color_picker(ctx);
-        self.render_text_dialog(ctx);
         self.render_preferences(ctx);
         self.render_dialogs(ctx);
     }

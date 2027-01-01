@@ -13,21 +13,39 @@ pub enum Panel {
     Color,
     Swatches,
     Adjustments,
+    Properties,
+    Character,
+    Paragraph,
+    Channels,
+    History,
 }
 
 impl Panel {
     /// The panels the Window menu lists; the canvas is always open.
-    pub const TOOLS: [Panel; 4] = [Panel::Color, Panel::Swatches, Panel::Adjustments, Panel::Layers];
+    pub const TOOLS: [Panel; 9] = [
+        Panel::Color,
+        Panel::Swatches,
+        Panel::Properties,
+        Panel::Adjustments,
+        Panel::Character,
+        Panel::Paragraph,
+        Panel::Layers,
+        Panel::Channels,
+        Panel::History,
+    ];
 
     pub fn label(self) -> &'static str {
-        ["Canvas", "Layers", "Color", "Swatches", "Adjustments"][self as usize]
+        ["Canvas", "Layers", "Color", "Swatches", "Adjustments", "Properties", "Character", "Paragraph", "Channels", "History"][self as usize]
     }
 }
 
 pub fn default_dock() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Canvas]);
     let tree = dock.main_surface_mut();
-    tree.split_right(NodeIndex::root(), 0.76, vec![Panel::Layers]);
+    let [_, color] = tree.split_right(NodeIndex::root(), 0.76, vec![Panel::Color, Panel::Swatches]);
+    let [_, properties] = tree.split_below(color, 0.24, vec![Panel::Properties, Panel::Adjustments]);
+    let [_, character] = tree.split_below(properties, 0.24, vec![Panel::Character, Panel::Paragraph]);
+    tree.split_below(character, 0.48, vec![Panel::Layers, Panel::Channels, Panel::History]);
     dock
 }
 
@@ -89,6 +107,11 @@ impl TabViewer for Viewer<'_> {
             Panel::Color => self.app.render_color_panel(ui),
             Panel::Swatches => self.app.render_swatches_panel(ui),
             Panel::Adjustments => self.app.render_adjustments_tab(ui),
+            Panel::Properties => self.app.render_properties_panel(ui),
+            Panel::Character => self.app.render_character_panel(ui),
+            Panel::Paragraph => self.app.render_paragraph_panel(ui),
+            Panel::Channels => self.app.render_channels_panel(ui),
+            Panel::History => self.app.render_history_panel(ui),
         }
     }
 

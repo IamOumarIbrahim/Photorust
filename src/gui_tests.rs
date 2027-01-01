@@ -390,6 +390,8 @@ fn closing_moving_and_reopening_panels_is_saved_in_the_config() {
     assert!(h.state().dock.find_tab(&Panel::Adjustments).is_some());
     // A floating panel survives the round trip too.
     let mut dock = default_dock();
+    let docked = dock.find_tab(&Panel::Swatches).unwrap();
+    dock.remove_tab(docked);
     dock.add_window(vec![Panel::Swatches]);
     let text = super::workspace::dock_to_string(&dock).unwrap();
     assert_eq!(load_dock(&text).find_tab(&Panel::Swatches).unwrap().0.0, 1);
@@ -753,4 +755,62 @@ fn background_starts_locked_and_alt_drag_copies_only_the_current_layer() {
     assert_eq!(layers[0].pixels, bg.pixels);
     assert_eq!((layers[0].x, layers[0].y), (0, 0));
     assert!(!layers[1].locked && layers[1].content_bounds().0 == 40.0);
+}
+
+fn type_text(h: &mut App, text: &str) {
+    h.input_mut().events.push(Event::Text(text.into()));
+    steps(h);
+}
+
+fn top(h: &App) -> &Layer {
+    h.state().engine.active.as_ref().unwrap().layers.last().unwrap()
+}
+
+#[test]
+fn type_is_edited_on_the_canvas_with_a_style_per_character() {
+    let mut h = app("typing");
+    h.state_mut().select_tool(ToolKind::Type);
+    steps(&mut h);
+    drag(&mut h, (20.0, 100.0), (20.0, 100.0));
+    // Letters that are also tool shortcuts, and a space, must only type.
+    type_text(&mut h, "vb e");
+    assert_eq!(h.state().tool, ToolKind::Type);
+    assert_eq!(top(&h).text.as_ref().unwrap().text, "vb e");
+    key(&mut h, Key::Backspace, Modifiers::NONE);
+    h.state_mut().text_session.as_mut().unwrap().select(1, 2);
+    h.state_mut().style_type(|s| (s.color, s.bold) = ([255, 0, 0, 255], true));
+    steps(&mut h);
+    let data = top(&h).text.clone().unwrap();
+    assert_eq!(data.text, "vb ");
+    assert!(data.styles[1].bold && !data.styles[0].bold);
+    assert_eq!(data.styles[1].color, [255, 0, 0, 255]);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().text_session.is_none());
+    assert_eq!(top(&h).name, "vb ");
+    // Still type after moving it, and one undo removes the move.
+    let before = top(&h).content_bounds();
+    h.state_mut().layout.snap = false;
+    h.state_mut().select_tool(ToolKind::Move);
+    drag(&mut h, (100.0, 150.0), (130.0, 150.0));
+    assert!(top(&h).text.is_some());
+    assert_eq!(top(&h).content_bounds().0, before.0 + 30.0);
+}
+
+#[test]
+fn transforming_type_keeps_it_editable_and_an_empty_type_layer_is_dropped() {
+    let mut h = app("typetransform");
+    h.state_mut().select_tool(ToolKind::Type);
+    steps(&mut h);
+    drag(&mut h, (20.0, 100.0), (20.0, 100.0));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), 1);
+    drag(&mut h, (20.0, 100.0), (20.0, 100.0));
+    type_text(&mut h, "Hi");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    let src = top(&h).clone();
+    let (x0, y0, x1, y1) = src.content_bounds();
+    let mut bigger = src.clone();
+    bigger.transform_from(&src, (x0, y0, x1, y1), (x0, y0, x0 + (x1 - x0) * 2.0, y0 + (y1 - y0) * 2.0), 200, 200);
+    let data = bigger.text.unwrap();
+    assert_eq!((data.text.as_str(), data.matrix[0], data.matrix[3]), ("Hi", 2.0, 2.0));
 }

@@ -78,6 +78,11 @@ impl ActiveProject {
         format!("layer-{}", self.layer_counter)
     }
 
+    /// Undo and redo steps available.
+    pub fn history_len(&self) -> (usize, usize) {
+        (self.undo_stack.len(), self.redo_stack.len())
+    }
+
     pub fn current_layer(&self) -> Option<&Layer> {
         self.layers.get(self.active_layer)
     }
@@ -443,8 +448,7 @@ impl RustEngine {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         (active.meta.width, active.meta.height) = (width, height);
         for layer in &mut active.layers {
-            layer.x -= x0;
-            layer.y -= y0;
+            layer.shift(-x0, -y0);
         }
         active.selection = None;
         active.mark_dirty();
@@ -471,7 +475,24 @@ impl RustEngine {
     fn ensure_paintable(&self) -> Result<()> {
         match self.active.as_ref().and_then(|a| a.current_layer()) {
             Some(l) if l.pixels_locked() => Err(PhotoRustError::LayerLocked),
+            Some(l) if l.text.is_some() => Err(PhotoRustError::TypeLayer),
             _ => Ok(()),
+        }
+    }
+
+    /// Forgets the newest undo step, for an edit that turned out to change nothing.
+    pub fn discard_undo_step(&mut self) {
+        if let Some(active) = self.active.as_mut() {
+            active.undo_stack.pop();
+        }
+    }
+
+    pub fn rasterize_type(&mut self) {
+        if self.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.text.is_some()) {
+            self.push_undo_snapshot();
+            if let Some(layer) = self.active.as_mut().and_then(|a| a.current_layer_mut()) {
+                layer.text = None;
+            }
         }
     }
 
@@ -709,7 +730,7 @@ impl RustEngine {
             return;
         };
         let layer_idx = active.active_layer;
-        if active.layers.get(layer_idx).is_some_and(|l| l.pixels_locked()) {
+        if active.layers.get(layer_idx).is_some_and(|l| l.pixels_locked() || l.text.is_some()) {
             return;
         }
         if let Some((saved_idx, _)) = &active.preview_original

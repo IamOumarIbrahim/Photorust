@@ -67,6 +67,8 @@ pub struct LayoutConfig {
     pub workspace: String,
     pub show_options_bar: bool,
     pub tools_on_right: bool,
+    /// Version of the default panel set the saved workspace started from.
+    pub dock_version: u32,
     /// Workspaces saved by name. Keep last: TOML writes tables after plain values.
     pub saved_workspaces: std::collections::BTreeMap<String, SavedWorkspace>,
 }
@@ -95,6 +97,7 @@ impl Default for LayoutConfig {
             workspace: String::new(),
             show_options_bar: true,
             tools_on_right: false,
+            dock_version: 0,
             saved_workspaces: Default::default(),
         }
     }

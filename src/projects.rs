@@ -38,6 +38,8 @@ struct LayerManifestEntry {
     y: i32,
     #[serde(default)]
     style: LayerStyle,
+    #[serde(default)]
+    text: Option<Box<crate::text::TextData>>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +160,7 @@ impl ProjectsStore {
                 y: entry.y,
                 pixels: img.into_raw(),
                 style: entry.style,
+                text: entry.text,
             });
         }
 
@@ -295,6 +298,7 @@ impl ProjectsStore {
                 x: layer.x,
                 y: layer.y,
                 style: layer.style.clone(),
+                text: layer.text.clone(),
             });
         }
 

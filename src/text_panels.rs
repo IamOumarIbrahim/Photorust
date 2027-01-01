@@ -1,0 +1,195 @@
+//! The Character, Paragraph, Properties, Channels and History panels, and the Type options.
+use eframe::egui::{self, Color32, RichText};
+
+use super::PhotoRustApp;
+use crate::canvas::ToolKind;
+use crate::selection;
+use crate::text;
+
+impl PhotoRustApp {
+    fn family_box(&mut self, ui: &mut egui::Ui, id: &str, width: f32) {
+        let now = self.current_style().family;
+        egui::ComboBox::from_id_salt((id, "family")).width(width).selected_text(&now).height(320.0).show_ui(ui, |ui| {
+            let names = text::families();
+            let row = ui.spacing().interact_size.y;
+            egui::ScrollArea::vertical().show_rows(ui, row, names.len(), |ui, range| {
+                for name in &names[range] {
+                    if ui.selectable_label(*name == now, name).clicked() {
+                        self.style_type(|s| s.family.clone_from(name));
+                    }
+                }
+            });
+        });
+    }
+
+    fn size_and_color(&mut self, ui: &mut egui::Ui) {
+        let style = self.current_style();
+        let mut size = style.size;
+        if ui.add(egui::DragValue::new(&mut size).range(1.0..=1296.0).suffix(" px")).on_hover_text("Size").changed() {
+            self.style_type(|s| s.size = size);
+        }
+        let mut color = style.color;
+        if ui.color_edit_button_srgba_unmultiplied(&mut color).on_hover_text("Color").changed() {
+            self.style_type(|s| s.color = color);
+        }
+    }
+
+    fn face_toggles(&mut self, ui: &mut egui::Ui) {
+        let s = self.current_style();
+        let toggle = |ui: &mut egui::Ui, on: bool, label: RichText, tip: &str| {
+            ui.selectable_label(on, label).on_hover_text(tip).clicked()
+        };
+        if toggle(ui, s.bold, RichText::new(" B ").strong(), "Bold (Ctrl+B)") {
+            self.style_type(|c| c.bold = !s.bold);
+        }
+        if toggle(ui, s.italic, RichText::new(" I ").italics(), "Italic (Ctrl+I)") {
+            self.style_type(|c| c.italic = !s.italic);
+        }
+        if toggle(ui, s.underline, RichText::new(" U ").underline(), "Underline") {
+            self.style_type(|c| c.underline = !s.underline);
+        }
+        if toggle(ui, s.strike, RichText::new(" S ").strikethrough(), "Strikethrough") {
+            self.style_type(|c| c.strike = !s.strike);
+        }
+    }
+
+    pub(super) fn type_options(&mut self, ui: &mut egui::Ui) {
+        self.family_box(ui, "options", 180.0);
+        self.face_toggles(ui);
+        self.size_and_color(ui);
+        self.align_buttons(ui);
+        if self.text_session.is_some() {
+            if ui.button("Done (Esc)").clicked() {
+                self.finish_type();
+            }
+        } else {
+            ui.label(RichText::new("Click the picture to type").weak());
+        }
+    }
+
+    pub(super) fn render_character_panel(&mut self, ui: &mut egui::Ui) {
+        self.family_box(ui, "panel", ui.available_width() - 12.0);
+        ui.horizontal(|ui| self.face_toggles(ui));
+        ui.horizontal(|ui| self.size_and_color(ui));
+        let style = self.current_style();
+        let (align, leading) = self.current_paragraph();
+        egui::Grid::new("character_grid").num_columns(4).show(ui, |ui| {
+            let mut auto = leading.unwrap_or(style.size * 1.2);
+            ui.label("Leading");
+            if ui.add(egui::DragValue::new(&mut auto).range(0.0..=2000.0)).changed() {
+                self.style_paragraph(align, Some(auto));
+            }
+            let mut tracking = style.tracking;
+            ui.label("Tracking");
+            if ui.add(egui::DragValue::new(&mut tracking).range(-500.0..=1000.0)).changed() {
+                self.style_type(|s| s.tracking = tracking);
+            }
+            ui.end_row();
+            let mut tall = style.v_scale * 100.0;
+            ui.label("Height");
+            if ui.add(egui::DragValue::new(&mut tall).range(1.0..=1000.0).suffix("%")).changed() {
+                self.style_type(|s| s.v_scale = tall / 100.0);
+            }
+            let mut wide = style.h_scale * 100.0;
+            ui.label("Width");
+            if ui.add(egui::DragValue::new(&mut wide).range(1.0..=1000.0).suffix("%")).changed() {
+                self.style_type(|s| s.h_scale = wide / 100.0);
+            }
+            ui.end_row();
+            let mut shift = style.baseline_shift;
+            ui.label("Baseline");
+            if ui.add(egui::DragValue::new(&mut shift).range(-1000.0..=1000.0)).changed() {
+                self.style_type(|s| s.baseline_shift = shift);
+            }
+            ui.end_row();
+        });
+    }
+
+    fn align_buttons(&mut self, ui: &mut egui::Ui) {
+        let (align, leading) = self.current_paragraph();
+        for (value, name) in [(0, "Left"), (1, "Center"), (2, "Right")] {
+            if ui.selectable_label(align == value, name).clicked() {
+                self.style_paragraph(value, leading);
+            }
+        }
+    }
+
+    pub(super) fn render_paragraph_panel(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| self.align_buttons(ui));
+        let (align, leading) = self.current_paragraph();
+        let mut auto = leading.is_none();
+        if ui.checkbox(&mut auto, "Auto line spacing").changed() {
+            let size = self.current_style().size;
+            self.style_paragraph(align, (!auto).then_some(size * 1.2));
+        }
+    }
+
+    pub(super) fn render_properties_panel(&mut self, ui: &mut egui::Ui) {
+        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
+            return;
+        };
+        let (x0, y0, x1, y1) = layer.content_bounds();
+        let typed = layer.text.is_some();
+        ui.strong(if typed { "Type Layer" } else if layer.background { "Background" } else { "Pixel Layer" });
+        egui::Grid::new("layer_box").num_columns(4).show(ui, |ui| {
+            for (a, b, c, d) in [("W", x1 - x0, "X", x0), ("H", y1 - y0, "Y", y0)] {
+                ui.label(a);
+                ui.label(format!("{b:.0} px"));
+                ui.label(c);
+                ui.label(format!("{d:.0} px"));
+                ui.end_row();
+            }
+        });
+        if typed {
+            if ui.button("Character settings").clicked() {
+                self.tool = ToolKind::Type;
+                self.show_panel(super::workspace::Panel::Character);
+            }
+            if ui.button("Rasterize Type").clicked() {
+                self.finish_type();
+                self.engine.rasterize_type();
+            }
+        } else if ui.button("Remove Background").clicked() {
+            self.select_subject(true);
+        }
+    }
+
+    /// Clicking a channel loads it as the selection, as Ctrl+click does in Photoshop.
+    pub(super) fn render_channels_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Click a channel to load it as a selection").weak().size(11.0));
+        for (name, channel, color) in
+            [("Red", 0, Color32::from_rgb(255, 120, 120)), ("Green", 1, Color32::from_rgb(120, 230, 120)), ("Blue", 2, Color32::from_rgb(130, 170, 255))]
+        {
+            if ui.add(egui::Button::new(RichText::new(name).color(color)).min_size(egui::vec2(ui.available_width(), 28.0))).clicked()
+                && let Some(active) = self.engine.active.as_mut()
+            {
+                let size = (active.meta.width as usize, active.meta.height as usize);
+                let mask: Vec<u8> = active.composite().chunks_exact(4).map(|p| (u16::from(p[channel]) * u16::from(p[3]) / 255) as u8).collect();
+                active.selection = selection::from_mask(&mask, size.0, size.1);
+            }
+        }
+    }
+
+    pub(super) fn render_history_panel(&mut self, ui: &mut egui::Ui) {
+        let Some((done, undone)) = self.engine.active.as_ref().map(|a| a.history_len()) else {
+            return;
+        };
+        let mut go = None;
+        for step in 0..=done + undone {
+            let name = if step == 0 { "Start".to_string() } else { format!("Edit {step}") };
+            if ui.selectable_label(step == done, name).clicked() {
+                go = Some(step);
+            }
+        }
+        if let Some(step) = go {
+            self.finish_type();
+            for _ in step..done {
+                self.engine.undo();
+            }
+            for _ in done..step {
+                self.engine.redo();
+            }
+            self.force_full_upload = true;
+        }
+    }
+}

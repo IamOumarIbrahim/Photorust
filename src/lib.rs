@@ -8,3 +8,4 @@ pub mod projects;
 pub mod style;
 pub mod selection;
 pub mod retouch;
+pub mod text;

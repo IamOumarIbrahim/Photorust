@@ -33,6 +33,8 @@ pub enum PhotoRustError {
     CannotDeleteLastLayer,
     #[error("The layer is locked")]
     LayerLocked,
+    #[error("Rasterize the type layer first (Layer > Rasterize Type)")]
+    TypeLayer,
 
     #[error("Engine is already stopped")]
     EngineStopped,

@@ -13,15 +13,6 @@ pub(super) struct Retouch {
     stroke: Option<((i32, i32), Layer)>,
     /// Points painted with Remove, in canvas pixels.
     marks: Vec<Pos2>,
-    /// Text being typed and where it goes.
-    text: Option<(Pos2, String)>,
-    size: f32,
-}
-
-impl Retouch {
-    pub(super) fn has_dialog(&self) -> bool {
-        self.text.is_some()
-    }
 }
 
 impl PhotoRustApp {
@@ -33,11 +24,6 @@ impl PhotoRustApp {
         let ended = response.drag_stopped() || response.clicked_by(primary);
         let radius = self.brush_size * 0.5;
         match self.tool {
-            ToolKind::Type => {
-                if let (true, Some(p)) = (response.clicked_by(primary), at) {
-                    self.retouch.text = Some((p, String::new()));
-                }
-            }
             ToolKind::Remove => {
                 if began {
                     self.retouch.marks.clear();
@@ -129,51 +115,9 @@ impl PhotoRustApp {
     }
 
     pub(super) fn retouch_options(&mut self, ui: &mut egui::Ui) {
-        if self.tool == ToolKind::Type {
-            if self.retouch.size == 0.0 {
-                self.retouch.size = 48.0;
-            }
-            ui.label("Source Sans 3   Regular");
-            ui.add(egui::DragValue::new(&mut self.retouch.size).range(6.0..=600.0).suffix(" px"));
-            ui.label("Click the picture to add text");
-            return;
-        }
         ui.label("Size");
         ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=500.0).logarithmic(true));
         ui.label(if self.tool == ToolKind::Remove { "Paint over the object" } else { "Alt+click sets the source" });
-    }
-
-    pub(super) fn render_text_dialog(&mut self, ctx: &egui::Context) {
-        let Some((at, mut text)) = self.retouch.text.take() else {
-            return;
-        };
-        let (mut ok, mut cancel) = ctx.input(|i| (i.modifiers.command && i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
-        egui::Modal::new(egui::Id::new("type_text")).show(ctx, |ui| {
-            ui.strong("Type");
-            ui.add(egui::TextEdit::multiline(&mut text).desired_width(320.0).hint_text("Your text")).request_focus();
-            ui.horizontal(|ui| {
-                ok |= ui.button("OK (Ctrl+Enter)").clicked();
-                cancel |= ui.button("Cancel").clicked();
-            });
-        });
-        if ok && !text.trim().is_empty() {
-            let name: String = text.lines().next().unwrap_or_default().chars().take(30).collect();
-            let size = if self.retouch.size == 0.0 { 48.0 } else { self.retouch.size };
-            match self.engine.add_layer(Some(name)) {
-                Ok(_) => {
-                    if let Some(active) = self.engine.active.as_mut()
-                        && let Some(layer) = active.current_layer_mut()
-                    {
-                        retouch::draw_text(layer, &text, size, self.fg_color, (at.x, at.y));
-                        active.mark_dirty();
-                        self.force_full_upload = true;
-                    }
-                }
-                Err(e) => self.set_status(e.to_string(), true),
-            }
-        } else if !ok && !cancel {
-            self.retouch.text = Some((at, text));
-        }
     }
 
     /// Selects what differs from the colors around the edge; `cut` also clears the rest.

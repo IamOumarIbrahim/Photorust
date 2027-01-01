@@ -24,6 +24,8 @@ thiserror = "2"
 arboard = { version = "3", features = ["wayland-data-control"] }
 winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
 ab_glyph = "=0.2.33"
+ab_glyph_rasterizer = "=0.1.10"
+fontdb = "=0.23.0"
 egui_dock = { version = "=0.16.0", features = ["serde"] }
 
 [dev-dependencies]

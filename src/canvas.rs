@@ -187,6 +187,8 @@ pub struct Layer {
     pub pixels: Vec<u8>,
     /// Blending options and effects.
     pub style: LayerStyle,
+    /// Present on a type layer: the pixels are then only a drawing of this.
+    pub text: Option<Box<crate::text::TextData>>,
 }
 
 impl Layer {
@@ -209,6 +211,7 @@ impl Layer {
             y: 0,
             pixels,
             style: LayerStyle::default(),
+            text: None,
         }
     }
 
@@ -670,6 +673,8 @@ impl Layer {
     }
 
     pub fn flip_horizontal(&mut self) {
+        let middle = self.x as f32 + self.width as f32 * 0.5;
+        self.transform_text([-1.0, 0.0, 0.0, 1.0, 2.0 * middle, 0.0]);
         let w = self.width as usize;
         let h = self.height as usize;
         for y in 0..h {
@@ -684,6 +689,8 @@ impl Layer {
     }
 
     pub fn flip_vertical(&mut self) {
+        let middle = self.y as f32 + self.height as f32 * 0.5;
+        self.transform_text([1.0, 0.0, 0.0, -1.0, 0.0, 2.0 * middle]);
         let w = self.width as usize;
         let h = self.height as usize;
         let row_bytes = w * 4;
@@ -788,9 +795,23 @@ impl Layer {
 
     /// Moves the layer. Pixels pushed off the canvas are kept.
     pub fn translate(&mut self, dx: i32, dy: i32, cw: u32, ch: u32) {
+        self.shift(dx, dy);
+        self.fit_to_canvas(cw, ch);
+    }
+
+    /// Moves the buffer and any type with it, without resizing.
+    pub fn shift(&mut self, dx: i32, dy: i32) {
         self.x += dx;
         self.y += dy;
-        self.fit_to_canvas(cw, ch);
+        self.transform_text([1.0, 0.0, 0.0, 1.0, dx as f32, dy as f32]);
+    }
+
+    /// Applies a canvas-space change to the type's matrix. The caller redraws or
+    /// changes the pixels itself.
+    pub fn transform_text(&mut self, change: crate::text::Matrix) {
+        if let Some(text) = &mut self.text {
+            text.matrix = crate::text::then(text.matrix, change);
+        }
     }
 
     /// Redraws this layer as `src` with its `src_rect` scaled into `dst_rect` (canvas coordinates).
@@ -806,6 +827,15 @@ impl Layer {
         let (dx0, dy0, dx1, dy1) = dst_rect;
         let (sw, sh) = ((sx1 - sx0).max(1.0), (sy1 - sy0).max(1.0));
         let (dw, dh) = ((dx1 - dx0).max(1.0), (dy1 - dy0).max(1.0));
+        if let Some(text) = &src.text {
+            // Type is redrawn from its outlines, so it stays sharp at any size.
+            let (kx, ky) = (dw / sw, dh / sh);
+            let mut text = text.clone();
+            text.matrix = crate::text::then(text.matrix, [kx, 0.0, 0.0, ky, dx0 - kx * sx0, dy0 - ky * sy0]);
+            text.render(self, cw, ch);
+            self.text = Some(text);
+            return;
+        }
         let x0 = (dx0.floor() as i32).min(0);
         let y0 = (dy0.floor() as i32).min(0);
         let w = ((dx1.ceil() as i32).max(cw as i32) - x0) as u32;

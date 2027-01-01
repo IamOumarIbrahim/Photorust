@@ -1,6 +1,4 @@
-//! Clone stamp, object removal and text drawing. No GUI code.
-use ab_glyph::{Font, FontRef, ScaleFont};
-
+//! Clone stamp and object removal. No GUI code.
 use crate::canvas::Layer;
 
 pub const UI_FONT: &[u8] = include_bytes!("../assets/fonts/SourceSans3-Regular.ttf");
@@ -88,38 +86,6 @@ pub fn remove(layer: &mut Layer, hole: &[bool]) {
     }
 }
 
-/// Draws `text` onto `layer` with its top left corner at `(left, top)`.
-pub fn draw_text(layer: &mut Layer, text: &str, size: f32, colour: [u8; 4], (left, top): (f32, f32)) {
-    let Ok(font) = FontRef::try_from_slice(UI_FONT) else {
-        return;
-    };
-    let font = font.as_scaled(size);
-    let (width, height) = (layer.width, layer.height);
-    for (row, line) in text.lines().enumerate() {
-        let mut x = left;
-        let baseline = top + font.ascent() + row as f32 * (font.height() + font.line_gap());
-        let mut previous = None;
-        for ch in line.chars() {
-            let id = font.glyph_id(ch);
-            x += previous.map_or(0.0, |p| font.kern(p, id));
-            previous = Some(id);
-            let glyph = id.with_scale_and_position(size, ab_glyph::point(x, baseline));
-            x += font.h_advance(id);
-            let Some(outline) = font.outline_glyph(glyph) else {
-                continue;
-            };
-            let bounds = outline.px_bounds();
-            outline.draw(|gx, gy, cover| {
-                let (px, py) = (bounds.min.x as i32 + gx as i32, bounds.min.y as i32 + gy as i32);
-                let alpha = (cover.clamp(0.0, 1.0) * f32::from(colour[3])).round() as u8;
-                if px >= 0 && py >= 0 && (px as u32) < width && (py as u32) < height && alpha > layer.get_pixel(px as u32, py as u32)[3] {
-                    layer.set_pixel(px as u32, py as u32, [colour[0], colour[1], colour[2], alpha]);
-                }
-            });
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -139,16 +105,11 @@ mod tests {
     }
 
     #[test]
-    fn clone_and_text_change_only_their_own_pixels() {
+    fn clone_changes_only_their_own_pixels() {
         let mut source = Layer::new_transparent("s".into(), "s".into(), 20, 20);
         source.set_pixel(2, 2, [9, 8, 7, 255]);
         let mut layer = source.clone();
         clone_dab(&mut layer, &source, (10.5, 10.5), (-8, -8), 0.5, 1.0);
         assert_eq!(layer.get_pixel(10, 10), [9, 8, 7, 255]);
-        let mut page = Layer::new_transparent("t".into(), "t".into(), 60, 40);
-        draw_text(&mut page, "I", 30.0, [255, 0, 0, 255], (5.0, 2.0));
-        // Anti-aliasing leaves a thin stroke just short of fully opaque.
-        assert!(page.pixels.chunks_exact(4).any(|p| p[..3] == [255, 0, 0] && p[3] > 200));
-        assert_eq!(page.get_pixel(50, 20), [0; 4]);
     }
 }
