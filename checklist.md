@@ -129,7 +129,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 "verify" means part of it may already exist.
 - [ ] Edit > Fade after a filter or stroke (156)
 - [ ] Filter > Liquify workspace (164)
-- [ ] High Pass and Minimum filters (166, 175)
+- [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [ ] Levels dialog, also on masks (173, verify)

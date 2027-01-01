@@ -29,7 +29,10 @@ impl PhotoRustApp {
                     }
                 });
             }
-            ui.menu_button("Other", |ui| self.filter_item(ui, HighPass(4), ""));
+            ui.menu_button("Other", |ui| {
+                self.filter_item(ui, HighPass(4), "");
+                self.filter_item(ui, Minimum(1), "");
+            });
         });
     }
 

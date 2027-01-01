@@ -377,3 +377,22 @@ fn pass_through_lets_member_modes_reach_below_and_other_modes_isolate() {
         assert_eq!(read["pass_through"], pass);
     }
 }
+
+#[test]
+fn minimum_spreads_dark_pixels_in_a_round_shape() {
+    let dir = temp("minimum");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let background = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"draw_shape","layer":background,"shape":"rect","x0":10,"y0":10,"x1":10,"y1":10,"color":[0,0,0,255],"filled":true}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":background,"filter":{"Minimum":2}}));
+    for (x, y) in [(10, 10), (12, 10), (10, 8), (11, 11)] {
+        assert_eq!(pixel(&mut s, &dir, x, y), [0, 0, 0, 255], "at {x},{y}");
+    }
+    for (x, y) in [(13, 10), (10, 7), (12, 12)] {
+        assert_eq!(pixel(&mut s, &dir, x, y), [255, 255, 255, 255], "at {x},{y}");
+    }
+    for radius in [0, 21] {
+        assert!(err(&mut s, json!({"cmd":"apply_filter","layer":background,"filter":{"Minimum":radius}})).contains("range"));
+    }
+}

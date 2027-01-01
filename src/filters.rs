@@ -7,6 +7,8 @@ pub enum Filter {
     BoxBlur(u32),
     UnsharpMask(u32),
     HighPass(u32),
+    /// Each channel takes the darkest value within this round radius.
+    Minimum(u32),
     Median(u32),
     Mosaic(u32),
     AddNoise(u32),
@@ -49,6 +51,7 @@ impl Filter {
             Filter::BoxBlur(_) => "Box Blur",
             Filter::UnsharpMask(_) => "Unsharp Mask",
             Filter::HighPass(_) => "High Pass",
+            Filter::Minimum(_) => "Minimum",
             Filter::Median(_) => "Median",
             Filter::Mosaic(_) => "Mosaic",
             Filter::AddNoise(_) => "Add Noise",
@@ -97,6 +100,7 @@ impl Filter {
         match self {
             Filter::GaussianBlur(v) | Filter::BoxBlur(v) | Filter::HighPass(v) => Some(("Radius", v, 1, 100)),
             Filter::UnsharpMask(v) => Some(("Amount %", v, 1, 500)),
+            Filter::Minimum(v) => Some(("Radius", v, 1, 20)),
             Filter::Median(v) => Some(("Radius", v, 1, 8)),
             Filter::Mosaic(v) => Some(("Cell size", v, 2, 200)),
             Filter::AddNoise(v) => Some(("Amount", v, 1, 128)),
@@ -111,6 +115,7 @@ impl Filter {
             Filter::UnsharpMask(_) => Filter::UnsharpMask(v),
             Filter::HighPass(_) => Filter::HighPass(v),
             Filter::Median(_) => Filter::Median(v),
+            Filter::Minimum(_) => Filter::Minimum(v),
             Filter::Mosaic(_) => Filter::Mosaic(v),
             Filter::AddNoise(_) => Filter::AddNoise(v),
             other => other,
@@ -137,6 +142,21 @@ impl Filter {
             Filter::HighPass(r) => {
                 let soft = blurred(layer, r);
                 each_rgb(layer, |i, c, v| 128.0 + v - f32::from(soft[i * 4 + c]));
+            }
+            Filter::Minimum(r) => {
+                let src = layer.pixels.clone();
+                let r = r as isize;
+                let disc: Vec<(isize, isize)> = (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))).filter(|(dx, dy)| dx * dx + dy * dy <= r * r).collect();
+                each_rgb(layer, |i, c, v| {
+                    let (x, y) = ((i % w) as isize, (i / w) as isize);
+                    disc.iter().fold(v, |low, (dx, dy)| {
+                        let (xx, yy) = (x + dx, y + dy);
+                        if xx < 0 || yy < 0 || xx >= w as isize || yy >= h as isize {
+                            return low;
+                        }
+                        low.min(f32::from(src[(yy as usize * w + xx as usize) * 4 + c]))
+                    })
+                });
             }
             Filter::Median(r) => {
                 let src = layer.pixels.clone();
