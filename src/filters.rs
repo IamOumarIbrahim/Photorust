@@ -35,6 +35,8 @@ pub enum Filter {
     BlackWhite,
     /// Black & White sliders in percent: reds, yellows, greens, cyans, blues, magentas.
     BlackWhiteMix([i16; 6]),
+    /// Black & White with Tint on: the same sliders, then the tint color.
+    BlackWhiteTint([i16; 6], [u8; 3]),
     /// Photo Filter: filter color, density in percent, preserve luminosity.
     PhotoFilterColor([u8; 3], u8, bool),
     /// Minimum with a radius in tenths of a pixel; true keeps roundness, false squareness.
@@ -52,6 +54,22 @@ pub enum Filter {
     GradientMap([u8; 3], [u8; 3]),
     /// Amount, size and roughness from 0 to 100.
     Grain(i16, i16, i16),
+}
+
+/// `color` moved to the lightness `light` (0 to 255), as the Color blend mode does.
+fn with_lightness(color: [u8; 3], light: f32) -> [u8; 3] {
+    let luma = |c: [f32; 3]| 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
+    let c = color.map(f32::from);
+    let mut out = c.map(|v| v + light - luma(c));
+    // Channels pushed out of range are pulled toward the gray of that lightness.
+    let (low, high) = (out.into_iter().fold(f32::MAX, f32::min), out.into_iter().fold(f32::MIN, f32::max));
+    if low < 0.0 {
+        out = out.map(|v| light + (v - light) * light / (light - low));
+    }
+    if high > 255.0 {
+        out = out.map(|v| light + (v - light) * (255.0 - light) / (high - light));
+    }
+    out.map(|v| v.round().clamp(0.0, 255.0) as u8)
 }
 
 impl Filter {
@@ -77,7 +95,7 @@ impl Filter {
             Filter::BrightnessContrast(..) => "Brightness/Contrast",
             Filter::Exposure(_) => "Exposure",
             Filter::ColorBalance(..) => "Color Balance",
-            Filter::BlackWhite | Filter::BlackWhiteMix(_) => "Black & White",
+            Filter::BlackWhite | Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) => "Black & White",
             Filter::GradientFill(..) => "Gradient Fill",
             Filter::PhotoFilter(_) | Filter::PhotoFilterColor(..) => "Photo Filter",
             Filter::Vibrance(..) => "Color and Vibrance",
@@ -89,6 +107,7 @@ impl Filter {
 
     /// Photoshop's starting values for the adjustments with their own controls.
     pub const BLACK_WHITE: Filter = Filter::BlackWhiteMix([40, 60, 40, 60, 20, 80]);
+    pub const TINT: [u8; 3] = [225, 211, 179];
     pub const PHOTO_FILTER: Filter = Filter::PhotoFilterColor([236, 138, 0], 25, true);
     pub const MINIMUM: Filter = Filter::MinimumShaped(10, true);
 
@@ -111,7 +130,7 @@ impl Filter {
             Filter::Vibrance(t, i, v, s) => vec![full("Temperature", t), full("Tint", i), full("Vibrance", v), full("Saturation", s)],
             Filter::Light(e, c, h, s, w, b) => vec![("Exposure ×100", e, -500, 500), full("Contrast", c), full("Highlights", h), full("Shadows", s), full("Whites", w), full("Blacks", b)],
             Filter::Grain(a, s, r) => vec![("Amount", a, 0, 100), ("Size", s, 0, 100), ("Roughness", r, 0, 100)],
-            Filter::BlackWhiteMix(m) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
+            Filter::BlackWhiteMix(m) | Filter::BlackWhiteTint(m, _) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
             _ => Vec::new(),
         }
     }
@@ -183,6 +202,13 @@ impl Filter {
                         low.min(f32::from(src[(yy as usize * w + xx as usize) * 4 + c]))
                     })
                 });
+            }
+            Filter::BlackWhiteTint(mix, tint) => {
+                Filter::BlackWhiteMix(mix).apply_on(layer, at, canvas);
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let gray = f32::from(p[0]);
+                    p[..3].copy_from_slice(&with_lightness(tint, gray));
+                }
             }
             Filter::BlackWhiteMix(mix) => {
                 for p in layer.pixels.chunks_exact_mut(4) {

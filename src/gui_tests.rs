@@ -1998,6 +1998,18 @@ fn adjustment_dialogs_show_the_reference_controls() {
 }
 
 #[test]
+fn black_and_white_tint_box_shows_the_tint_color() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("bw_tint");
+    h.state_mut().start_filter(crate::filters::Filter::BLACK_WHITE);
+    steps(&mut h);
+    assert!(h.query_by_label("Tint color").is_none());
+    h.get_by_label("Tint").click();
+    steps(&mut h);
+    assert!(h.query_by_label("Tint color").is_some());
+}
+
+#[test]
 fn shift_f5_opens_fill_and_enter_fills_with_the_foreground_colour() {
     let mut h = app("fill_dialog");
     h.state_mut().fg_color = [10, 20, 30, 255];

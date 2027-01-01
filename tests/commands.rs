@@ -502,6 +502,22 @@ fn black_and_white_weighs_each_colour_by_its_slider() {
 }
 
 #[test]
+fn black_and_white_tint_colours_the_gray_and_keeps_its_lightness() {
+    let dir = temp("bwtint");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    // Red turns into gray 102; the tint (lightness 130) is moved down to 102.
+    // White stays white, because no color is that light.
+    for (color, want) in [([255, 0, 0, 255], [172, 72, 72, 255]), ([255, 255, 255, 255], [255, 255, 255, 255])] {
+        ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":10,"y1":10,"color":color,"filled":true}));
+        ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BlackWhiteTint":[[40,60,40,60,20,80],[200,100,100]]}}));
+        assert_eq!(pixel(&mut s, &dir, 5, 5), want);
+    }
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BlackWhiteTint":[[301,0,0,0,0,0],[200,100,100]]}}));
+}
+
+#[test]
 fn minimum_keeps_roundness_or_squareness_and_takes_fractions() {
     let dir = temp("minimum-shaped");
     let mut s = session(&dir);

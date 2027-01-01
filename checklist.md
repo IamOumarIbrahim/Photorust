@@ -133,7 +133,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
-- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing.
+- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done.
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)
 - [x] On-canvas brush size display and color picker (167, 180, verify)

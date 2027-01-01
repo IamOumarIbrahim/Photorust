@@ -44,9 +44,10 @@ const MIX: [(&str, [u8; 3]); 6] = [
 pub(crate) fn controls(ui: &mut egui::Ui, filter: &mut Filter) -> bool {
     let mut started = false;
     let mut seen = |r: egui::Response| started |= r.drag_started() || r.clicked() || (r.changed() && !r.dragged());
+    let mut tint_switched = None;
     match filter {
-        Filter::BlackWhiteMix(mix) => {
-            for ((name, color), value) in MIX.into_iter().zip(mix) {
+        Filter::BlackWhiteMix(mix) | Filter::BlackWhiteTint(mix, _) => {
+            for ((name, color), value) in MIX.into_iter().zip(&mut *mix) {
                 ui.horizontal(|ui| {
                     ui.label(name);
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -54,6 +55,20 @@ pub(crate) fn controls(ui: &mut egui::Ui, filter: &mut Filter) -> bool {
                     });
                 });
                 seen(track(ui, color, value));
+            }
+            let mix = *mix;
+            let mut on = matches!(filter, Filter::BlackWhiteTint(..));
+            let switch = ui.checkbox(&mut on, "Tint");
+            if switch.changed() {
+                tint_switched = Some(if on { Filter::BlackWhiteTint(mix, Filter::TINT) } else { Filter::BlackWhiteMix(mix) });
+            }
+            seen(switch);
+            if let Filter::BlackWhiteTint(_, tint) = filter {
+                seen(ui.horizontal(|ui| {
+                    let r = ui.color_edit_button_srgb(tint);
+                    ui.label("Tint color");
+                    r
+                }).inner);
             }
         }
         Filter::PhotoFilterColor(color, density, preserve) => {
@@ -106,6 +121,9 @@ pub(crate) fn controls(ui: &mut egui::Ui, filter: &mut Filter) -> bool {
             started |= *style != before;
         }
         _ => {}
+    }
+    if let Some(switched) = tint_switched {
+        *filter = switched;
     }
     started
 }
