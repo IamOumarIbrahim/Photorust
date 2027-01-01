@@ -571,6 +571,26 @@ fn brush_stroke_keeps_opacity_flow_tip_and_smoothing() {
 }
 
 #[test]
+fn box_text_wraps_inside_its_width() {
+    let dir = temp("boxtext");
+    let mut s = session(&dir);
+    // Returns whether there is ink right of the box and on a second line.
+    let mut ink = |extra: Value| {
+        ok(&mut s, json!({"cmd":"create","name":"t","width":64,"height":64,"background":[255,255,255,255]}));
+        let mut c = json!({"cmd":"add_text","text":"MM MM","x":0,"y":0,"size":16});
+        c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        ok(&mut s, c);
+        let path = dir.join("text.png");
+        ok(&mut s, json!({"cmd":"preview","path":path,"overwrite":true}));
+        let picture = image::open(path).unwrap().to_luma8();
+        let dark = |x0: u32, y0: u32| (y0..64).any(|y| (x0..64).any(|x| picture.get_pixel(x, y).0[0] < 128));
+        (dark(32, 0), dark(0, 26))
+    };
+    assert_eq!(ink(json!({})), (true, false));
+    assert_eq!(ink(json!({"box":[30,60]})), (false, true));
+}
+
+#[test]
 fn minimum_keeps_roundness_or_squareness_and_takes_fractions() {
     let dir = temp("minimum-shaped");
     let mut s = session(&dir);

@@ -14,8 +14,8 @@ methods directly; only shape drawing was moved out of gui.rs for this.
 Not covered by commands yet: retouch tools other than clone and healing, selections, masks, type, layer styles,
 ungrouping, clipping, transforms, crop and sizes, paste. The socket host is not built.
 
-Limits: Type is point text (no text box
-wrapping). Bold and italic are imitated when a font has no such face.
+Limits: a text box cannot be resized
+after it is drawn. Bold and italic are imitated when a font has no such face.
 
 Parity work: checklist.md holds the list and what is ticked. A box is ticked only with a passing test.
 
@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.34.0. Brush and Eraser have Flow, Smoothing and a square tip; one stroke no longer passes its opacity (src/brush.rs, paint_stroke command). Not checked by eye.
+Latest: 0.35.0. Dragging the Type tool on an empty spot draws a wrapping text box (add_text command). Not checked by eye.
+
+Before that: 0.34.0. Brush and Eraser have Flow, Smoothing and a square tip; one stroke no longer passes its opacity (src/brush.rs, paint_stroke command). Not checked by eye.
 
 Before that: 0.33.0. Healing Brush tool (Shift+J, clone_stroke command). Not checked by eye.
 

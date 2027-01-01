@@ -95,6 +95,9 @@ pub struct TextData {
     /// Line spacing in pixels; `None` follows the font size.
     #[serde(default)]
     pub leading: Option<f32>,
+    /// Width and height of a text box that wraps its lines; `None` is point text.
+    #[serde(default)]
+    pub boxed: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -205,7 +208,7 @@ fn unit(font: &FontRef, size: f32) -> f32 {
 
 impl TextData {
     pub fn new(at: (f32, f32), align: u8) -> Self {
-        Self { text: String::new(), styles: Vec::new(), matrix: [1.0, 0.0, 0.0, 1.0, at.0, at.1], align, leading: None }
+        Self { text: String::new(), styles: Vec::new(), matrix: [1.0, 0.0, 0.0, 1.0, at.0, at.1], align, leading: None, boxed: None }
     }
 
     pub fn len(&self) -> usize {
@@ -231,6 +234,41 @@ impl TextData {
         &self.text[self.byte(from)..self.byte(to)]
     }
 
+    /// Where character `i` starts and where the pen is after it.
+    fn advance<'a>(&'a self, chars: &[char], i: usize, mut pen: f32, previous: &mut Option<(ab_glyph::GlyphId, &'a String)>) -> (f32, f32) {
+        let s = &self.styles[i];
+        let font = face(s).0;
+        let k = unit(&font, s.size) * s.h_scale;
+        let glyph = font.glyph_id(shown(chars[i], s));
+        if let Some((p, family)) = *previous
+            && family == &s.family
+        {
+            pen += font.kern_unscaled(p, glyph) * k;
+        }
+        *previous = Some((glyph, &s.family));
+        (pen, pen + font.h_advance_unscaled(glyph) * k + (s.tracking + s.kerning) * s.size / 1000.0)
+    }
+
+    /// The character that ends the line begun at `start`: the last space that
+    /// fits, or the last character that fits when one word fills the line.
+    fn wrap(&self, chars: &[char], start: usize, end: usize, width: f32) -> usize {
+        let (mut pen, mut previous, mut space) = (0.0, None, None);
+        for i in start..end {
+            pen = self.advance(chars, i, pen, &mut previous).1;
+            if pen > width && chars[i] == ' ' {
+                return i;
+            }
+            if pen > width && i > start {
+                // The line ends on its last character, which is still drawn.
+                return space.unwrap_or_else(|| (i - 1).max(start + 1));
+            }
+            if chars[i] == ' ' {
+                space = Some(i);
+            }
+        }
+        end
+    }
+
     /// `empty` gives the height of lines that hold no characters.
     pub fn layout(&self, empty: &CharStyle) -> Layout {
         let chars: Vec<char> = self.text.chars().collect();
@@ -238,7 +276,10 @@ impl TextData {
         let mut lines: Vec<Line> = Vec::new();
         let (mut start, mut baseline) = (0, 0.0);
         loop {
-            let end = chars[start..].iter().position(|&c| c == '\n').map_or(chars.len(), |p| start + p);
+            let mut end = chars[start..].iter().position(|&c| c == '\n').map_or(chars.len(), |p| start + p);
+            if let Some([width, _]) = self.boxed {
+                end = self.wrap(&chars, start, end, width);
+            }
             let styles: Vec<&CharStyle> =
                 if start == end { vec![self.styles.get(start).unwrap_or(empty)] } else { self.styles[start..end].iter().collect() };
             let (mut up, mut down, mut size) = (0.0f32, 0.0f32, 0.0f32);
@@ -253,21 +294,12 @@ impl TextData {
             let mut pen = 0.0;
             let mut previous = None;
             for i in start..end {
-                let s = &self.styles[i];
-                let font = face(s).0;
-                let k = unit(&font, s.size) * s.h_scale;
-                let glyph = font.glyph_id(shown(chars[i], s));
-                if let Some((p, family)) = previous
-                    && family == &s.family
-                {
-                    pen += font.kern_unscaled(p, glyph) * k;
-                }
-                previous = Some((glyph, &s.family));
-                x[i] = pen;
-                pen += font.h_advance_unscaled(glyph) * k + (s.tracking + s.kerning) * s.size / 1000.0;
+                let (at, next) = self.advance(&chars, i, pen, &mut previous);
+                (x[i], pen) = (at, next);
             }
             x[end] = pen;
-            let shift = pen * f32::from(self.align) * 0.5;
+            // Point text is aligned on its anchor, box text within its width.
+            let shift = (pen - self.boxed.map_or(0.0, |b| b[0])) * f32::from(self.align) * 0.5;
             x[start..=end].iter_mut().for_each(|v| *v -= shift);
             lines.push(Line { start, end, top: baseline - up, baseline, bottom: baseline + down });
             if end == chars.len() {
@@ -282,7 +314,8 @@ impl TextData {
         let layout = self.layout(&CharStyle::default());
         let mut shapes: Vec<(Vec<[(f32, f32); 4]>, [u8; 4], f32)> = Vec::new();
         for (c, (i, line)) in self.text.chars().zip((0..).map(|i| (i, layout.lines[layout.line_of(i)]))) {
-            if c == '\n' {
+            // Lines that do not fit a text box are hidden.
+            if c == '\n' || self.boxed.is_some_and(|b| line.bottom > b[1] + 0.5) {
                 continue;
             }
             let s = &self.styles[i];
@@ -423,6 +456,22 @@ mod tests {
         assert!(l.x[0] < l.x[1] && l.x[1] < l.x[2]);
         assert!(l.lines[1].baseline > l.lines[0].baseline);
         assert_eq!(l.hit((l.x[4], l.lines[1].baseline)), 4);
+    }
+
+    #[test]
+    fn box_text_wraps_at_spaces_and_breaks_long_words() {
+        let ranges = |t: &TextData| t.layout(&CharStyle::default()).lines.iter().map(|l| (l.start, l.end)).collect::<Vec<_>>();
+        let width = |s: &str| *word(s).layout(&CharStyle::default()).x.last().unwrap();
+        let mut t = word("aaa bbb ccc");
+        t.boxed = Some([width("aaa bbb") + 1.0, 500.0]);
+        assert_eq!(ranges(&t), [(0, 7), (8, 11)]);
+        // A word wider than the box breaks inside: the last glyph of a line ends it.
+        let mut long = word("mmmmm");
+        long.boxed = Some([width("mm") + 1.0, 500.0]);
+        assert_eq!(ranges(&long), [(0, 1), (2, 3), (4, 5)]);
+        t.align = 2;
+        let l = t.layout(&CharStyle::default());
+        assert!((l.x[7] - (width("aaa bbb") + 1.0)).abs() < 0.01);
     }
 
     #[test]

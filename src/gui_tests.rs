@@ -2146,3 +2146,24 @@ fn one_brush_drag_over_the_same_place_stays_at_its_opacity() {
     steps(&mut h);
     assert_eq!(px(&mut h, 120, 100), [255, 128, 128]);
 }
+
+#[test]
+fn dragging_the_type_tool_makes_a_text_box_and_a_click_makes_point_text() {
+    for (to, boxed) in [((300.0, 220.0), Some([200.0, 120.0])), ((100.0, 100.0), None)] {
+        let mut h = app("type_box");
+        h.state_mut().tool = ToolKind::Type;
+        let (from, to) = (at(&h, 100.0, 100.0), at(&h, to.0, to.1));
+        move_to(&mut h, from);
+        h.input_mut().events.push(Event::PointerButton { pos: from, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+        h.step();
+        move_to(&mut h, to);
+        h.input_mut().events.push(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        steps(&mut h);
+        let active = h.state().engine.active.as_ref().unwrap();
+        let data = active.current_layer().unwrap().text.as_deref().unwrap();
+        assert_eq!(data.boxed.map(|b| b.map(f32::round)), boxed);
+        if boxed.is_some() {
+            assert_eq!([data.matrix[4].round(), data.matrix[5].round()], [100.0, 100.0]);
+        }
+    }
+}

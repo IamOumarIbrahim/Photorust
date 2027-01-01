@@ -53,7 +53,7 @@ A box is ticked only when a test passes for it.
 - [x] Brush tips, flow, smoothing: round and square tips; no preset picker
 - [x] History panel steps are clickable, with named steps
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
-- [ ] Type: wrapping text boxes (rotation works through Free Transform)
+- [x] Type: wrapping text boxes, drawn by dragging the Type tool (rotation works through Free Transform); no resize handles yet
 - [ ] Pen and Paths
 - [ ] Warp
 - [x] Channels panel shows real channels (view with Ctrl+2 to 5)

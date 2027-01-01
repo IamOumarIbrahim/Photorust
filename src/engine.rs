@@ -658,6 +658,19 @@ impl RustEngine {
         }
     }
 
+    /// A new type layer holding `data`.
+    pub fn add_text(&mut self, data: crate::text::TextData) -> Result<usize> {
+        let index = self.add_layer(Some(data.text.lines().next().unwrap_or("Text").chars().take(30).collect()))?;
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        if let Some(layer) = active.layers.get_mut(index) {
+            data.render(layer, cw, ch);
+            layer.text = Some(Box::new(data));
+        }
+        active.mark_dirty();
+        Ok(index)
+    }
+
     /// One whole brush or eraser stroke through canvas points.
     pub fn paint_stroke(&mut self, points: &[Pos2], brush: crate::brush::Brush) -> bool {
         let Some((&start, rest)) = points.split_first() else { return false };

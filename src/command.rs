@@ -17,6 +17,10 @@ pub enum Shape {
     Ellipse,
 }
 
+fn black() -> [u8; 4] {
+    [0, 0, 0, 255]
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
@@ -67,6 +71,18 @@ pub enum Command {
         any_color: bool,
         #[serde(default)]
         transparency: bool,
+    },
+    /// A type layer with its top left corner at `x`, `y`. With `box` (width and
+    /// height) the lines wrap inside it.
+    AddText {
+        text: String,
+        x: f32,
+        y: f32,
+        size: f32,
+        #[serde(default = "black")]
+        color: [u8; 4],
+        #[serde(default, rename = "box")]
+        boxed: Option<[f32; 2]>,
     },
     /// A brush or eraser stroke through canvas points on the active layer.
     PaintStroke {
@@ -262,6 +278,22 @@ impl Session {
                 if !self.engine.paint_gradient(from.into(), to.into(), Default::default(), &gradient, 1.0, false) {
                     return Err("The two points are too close".to_string());
                 }
+            }
+            Command::AddText { text, x, y, size, color, boxed } => {
+                self.document()?;
+                if text.is_empty() {
+                    return Err("The text is empty".to_string());
+                }
+                if !(1.0..=1296.0).contains(&size) {
+                    return Err("The type size is 1 to 1296".to_string());
+                }
+                if boxed.is_some_and(|b| b.iter().any(|side| *side < 1.0)) {
+                    return Err("The text box needs a width and a height".to_string());
+                }
+                let mut data = crate::text::TextData::new((x, y), 0);
+                data.boxed = boxed;
+                data.replace(0, 0, &text, &crate::text::CharStyle { size, color, ..Default::default() });
+                self.engine.add_text(data).map_err(|e| e.to_string())?;
             }
             Command::PaintStroke { points, size, color, hardness, opacity, flow, smoothing, square, erase } => {
                 self.document()?;

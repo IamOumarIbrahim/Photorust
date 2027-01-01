@@ -181,6 +181,7 @@ impl PhotoRustApp {
             let inside = layout.lines.iter().any(|line| {
                 local.1 >= line.top && local.1 < line.bottom && local.0 >= layout.x[line.start] - 6.0 && local.0 <= layout.x[line.end] + 6.0
             });
+            let inside = inside || data.boxed.is_some_and(|b| (0.0..b[0]).contains(&local.0) && (0.0..b[1]).contains(&local.1));
             inside.then(|| (i, layout.hit(local)))
         })
     }
@@ -230,6 +231,7 @@ impl PhotoRustApp {
         let near = layout.lines.iter().any(|l| {
             local.1 >= l.top - 8.0 && local.1 < l.bottom + 8.0 && local.0 >= layout.x[l.start] - 12.0 && local.0 <= layout.x[l.end] + 12.0
         });
+        let near = near || data.boxed.is_some_and(|b| (0.0..b[0]).contains(&local.0) && (0.0..b[1]).contains(&local.1));
         (anywhere || near).then(|| layout.hit(local))
     }
 
@@ -261,6 +263,20 @@ impl PhotoRustApp {
                 }
             }
         } else if let (true, Some(p)) = (response.dragged_by(egui::PointerButton::Primary), point)
+            && let Some(origin) = response.ctx.input(|i| i.pointer.press_origin()).map(to_canvas)
+            && self.text_session.as_ref().is_some_and(|s| s.before.is_none())
+            && self.session_data().is_some_and(TextData::is_empty)
+        {
+            // Dragging out from a new, empty layer draws its text box.
+            let size = (p - origin).abs();
+            if size.x * self.zoom > 8.0 && size.y * self.zoom > 8.0 {
+                let corner = origin.min(p);
+                self.change_type(|d| {
+                    d.matrix = [1.0, 0.0, 0.0, 1.0, corner.x, corner.y];
+                    d.boxed = Some([size.x, size.y]);
+                });
+            }
+        } else if let (true, Some(p)) = (response.dragged_by(egui::PointerButton::Primary), point)
             && let Some(caret) = self.caret_at(p, true)
             && let Some(s) = &mut self.text_session
         {
@@ -288,6 +304,10 @@ impl PhotoRustApp {
             Turned::flipped(canvas.center(), self.view_angle, self.view_flip).on(canvas.min + egui::vec2(cx, cy) * self.zoom)
         };
         let (from, to) = s.range();
+        if let Some([w, h]) = data.boxed {
+            let corners = vec![screen(0.0, 0.0), screen(w, 0.0), screen(w, h), screen(0.0, h)];
+            painter.add(Shape::closed_line(corners, Stroke::new(1.0_f32, Color32::from_rgb(56, 189, 248))));
+        }
         for line in &layout.lines {
             let (a, b) = (from.max(line.start), to.min(line.end));
             if a < b {
