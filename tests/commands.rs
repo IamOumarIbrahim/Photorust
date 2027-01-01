@@ -812,3 +812,24 @@ fn recording_a_frame_leaves_the_canvas_still_to_be_redrawn() {
     ok(&mut s, json!({"cmd":"timelapse_pause"}));
     assert!(s.engine.active.as_mut().unwrap().sync_composite().is_some());
 }
+
+#[test]
+fn camera_raw_changes_light_and_color_and_refuses_values_out_of_range() {
+    let dir = temp("camera_raw");
+    let mut s = session(&dir);
+    // [temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation]
+    let raw = |layer: &str, v: [i16; 10]| json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRaw":v}});
+    doc_on(&mut s, [50, 50, 50, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, raw(&bg, [0; 10]));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [50, 50, 50, 255]);
+    ok(&mut s, raw(&bg, [0, 0, 100, 0, 0, 0, 0, 0, 0, 0]));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [100, 100, 100, 255], "one stop doubles");
+    ok(&mut s, raw(&bg, [100, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [140, 100, 60, 255], "warmer");
+    ok(&mut s, raw(&bg, [0, 0, 0, 0, 0, 0, 0, 0, 0, -100]));
+    let [r, g, b, _] = pixel(&mut s, &dir, 1, 1);
+    assert!(r == g && g == b, "no saturation leaves gray");
+    assert!(err(&mut s, raw(&bg, [101, 0, 0, 0, 0, 0, 0, 0, 0, 0])).contains("out of range"));
+    assert!(err(&mut s, raw(&bg, [0, 0, 501, 0, 0, 0, 0, 0, 0, 0])).contains("out of range"));
+}

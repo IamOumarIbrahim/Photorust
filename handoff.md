@@ -1,4 +1,4 @@
-# Handoff (2027-01-01)
+# Handoff (2027-01-02)
 
 Goal: match the reference screens in docs/UI (offline features only), with a movable, saveable workspace.
 
@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.39.0. Window > Timelapse (src/timelapse.rs, src/timelapse_ui.rs, three commands). Frames are held in memory; capture runs on the UI thread (about 0.2 s for a 12 MP frame in release, not counting compositing), so a background thread is the next improvement. Window checked in an offscreen render, not by hand.
+Latest: 0.40.0. Filter > Camera Raw, basic sliders only (Filter::CameraRaw in src/filters.rs, reuses Vibrance and Light). It changes the layer pixels, so it cannot be re-edited. Dialog checked in an offscreen render, not by hand.
+
+Before that: 0.39.0. Window > Timelapse (src/timelapse.rs, src/timelapse_ui.rs, three commands). Frames are held in memory; capture runs on the UI thread (about 0.2 s for a 12 MP frame in release, not counting compositing), so a background thread is the next improvement. Window checked in an offscreen render, not by hand.
 
 Before that: 0.38.0. Pen tool (P): src/path.rs, src/pen_ui.rs, set_path, path_to_selection and clear_path commands. The path is not saved, not undone and does not follow crop or resize; no Paths panel. Checked in an offscreen render, not by hand.
 

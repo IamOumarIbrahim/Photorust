@@ -54,6 +54,9 @@ pub enum Filter {
     GradientMap([u8; 3], [u8; 3]),
     /// Amount, size and roughness from 0 to 100.
     Grain(i16, i16, i16),
+    /// Temperature, tint, exposure, contrast, highlights, shadows, whites,
+    /// blacks, vibrance and saturation, as in Vibrance and Light.
+    CameraRaw([i16; 10]),
 }
 
 /// `color` moved to the lightness `light` (0 to 255), as the Color blend mode does.
@@ -102,6 +105,7 @@ impl Filter {
             Filter::Light(..) => "Light",
             Filter::GradientMap(..) => "Gradient Map",
             Filter::Grain(..) => "Grain",
+            Filter::CameraRaw(_) => "Camera Raw",
         }
     }
 
@@ -130,6 +134,10 @@ impl Filter {
             Filter::Vibrance(t, i, v, s) => vec![full("Temperature", t), full("Tint", i), full("Vibrance", v), full("Saturation", s)],
             Filter::Light(e, c, h, s, w, b) => vec![("Exposure ×100", e, -500, 500), full("Contrast", c), full("Highlights", h), full("Shadows", s), full("Whites", w), full("Blacks", b)],
             Filter::Grain(a, s, r) => vec![("Amount", a, 0, 100), ("Size", s, 0, 100), ("Roughness", r, 0, 100)],
+            Filter::CameraRaw(v) => {
+                let names = ["Temperature", "Tint", "Exposure ×100", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Vibrance", "Saturation"];
+                names.into_iter().zip(v.iter_mut()).enumerate().map(|(i, (n, v))| if i == 2 { (n, v, -500, 500) } else { full(n, v) }).collect()
+            }
             Filter::BlackWhiteMix(m) | Filter::BlackWhiteTint(m, _) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
             _ => Vec::new(),
         }
@@ -444,6 +452,12 @@ impl Filter {
                     let n = noise(x / cell, y / cell) * (1.0 - rough) + noise(x, y) * rough;
                     v + n * f32::from(amount) * 0.6
                 });
+            }
+            // White balance first, then the tones, then the strength of the colors.
+            Filter::CameraRaw([temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation]) => {
+                Filter::Vibrance(temperature, tint, 0, 0).apply(layer);
+                Filter::Light(exposure, contrast, highlights, shadows, whites, blacks).apply(layer);
+                Filter::Vibrance(0, 0, vibrance, saturation).apply(layer);
             }
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {

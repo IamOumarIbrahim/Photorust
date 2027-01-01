@@ -31,6 +31,8 @@ impl PhotoRustApp {
     pub(super) fn filter_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
+            self.filter_item(ui, CameraRaw([0; 10]), "");
+            ui.separator();
             let groups: [(&str, &[Filter]); 5] = [
                 ("Blur", &[GaussianBlur(4), BoxBlur(4)]),
                 ("Sharpen", &[UnsharpMask(100)]),

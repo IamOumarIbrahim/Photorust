@@ -1441,7 +1441,7 @@ fn blur_sharpen_and_smudge_change_an_edge_and_undo() {
 #[test]
 fn new_adjustments_change_the_picture_below() {
     use crate::filters::Filter;
-    for f in [Filter::BrightnessContrast(50, 0), Filter::Exposure(100), Filter::ColorBalance(40, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(50), Filter::Vibrance(50, 0, 0, 0)] {
+    for f in [Filter::BrightnessContrast(50, 0), Filter::Exposure(100), Filter::ColorBalance(40, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(50), Filter::Vibrance(50, 0, 0, 0), Filter::CameraRaw([50, 0, 0, 0, 0, 0, 0, 0, 0, 0])] {
         let mut layer = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 200]);
         f.apply(&mut layer);
         assert_ne!(layer.pixels[..3], [100, 80, 60], "{}", f.label());
