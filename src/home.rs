@@ -475,7 +475,7 @@ impl PhotoRustApp {
         let size = texture.size_vec2();
         let size = size * (space.width() / size.x).min(space.height() / size.y);
         let at = Rect::from_center_size(space.center(), size);
-        draw_checkerboard(ui.painter(), at, 6.0);
+        draw_checkerboard(ui.painter(), at, 6.0, super::Turned::new(at.center(), 0.0));
         ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
     }
 

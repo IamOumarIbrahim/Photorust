@@ -1,5 +1,6 @@
 //! The marquee selection tools and the crop tool.
 
+use super::Turned;
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::{PhotoRustApp, draw_group_chevron, draw_tool_button_bg, draw_tool_icon};
@@ -282,7 +283,8 @@ impl PhotoRustApp {
     }
 
     fn draw_lasso(&self, painter: &egui::Painter, canvas: Rect) {
-        let mut line: Vec<Pos2> = self.selecting.points.iter().map(|p| canvas.min + Vec2::new(p.0, p.1) * self.zoom).collect();
+        let view = Turned::new(canvas.center(), self.view_angle);
+        let mut line: Vec<Pos2> = self.selecting.points.iter().map(|p| view.on(canvas.min + Vec2::new(p.0, p.1) * self.zoom)).collect();
         if self.tool == ToolKind::PolygonLasso
             && !line.is_empty()
             && let Some(p) = painter.ctx().pointer_hover_pos()
@@ -496,6 +498,7 @@ impl PhotoRustApp {
         let Some(s) = shown else {
             return;
         };
+        let view = Turned::new(canvas.center(), self.view_angle);
         let to_screen = |x: f32, y: f32| canvas.min + Vec2::new(x, y) * self.zoom;
         let r = Rect::from_min_max(to_screen(s.x0 as f32, s.y0 as f32), to_screen(s.x1 as f32, s.y1 as f32));
         if let Some(mask) = &s.mask {
@@ -506,7 +509,7 @@ impl PhotoRustApp {
             }
             let phase = painter.ctx().input(|i| i.time) * 12.0;
             for &[a, b] in &cache.1 {
-                let ends = [to_screen(a.0 as f32, a.1 as f32), to_screen(b.0 as f32, b.1 as f32)];
+                let ends = [view.on(to_screen(a.0 as f32, a.1 as f32)), view.on(to_screen(b.0 as f32, b.1 as f32))];
                 painter.line_segment(ends, Stroke::new(1.0_f32, Color32::BLACK));
                 painter.extend(egui::Shape::dashed_line_with_offset(&ends, Stroke::new(1.0_f32, Color32::WHITE), &[4.0], &[4.0], phase as f32 % 8.0));
             }
@@ -527,6 +530,7 @@ impl PhotoRustApp {
         }
         let offset = (painter.ctx().input(|i| i.time) * 12.0) as f32 % 8.0;
         for points in outlines {
+            let points: Vec<Pos2> = points.into_iter().map(|p| view.on(p)).collect();
             painter.add(egui::Shape::line(points.clone(), Stroke::new(1.0_f32, Color32::BLACK)));
             painter.extend(egui::Shape::dashed_line_with_offset(&points, Stroke::new(1.0_f32, Color32::WHITE), &[4.0], &[4.0], offset));
         }
@@ -585,12 +589,13 @@ impl PhotoRustApp {
     /// Drags the crop box and draws it with its thirds grid and corner brackets.
     pub(super) fn handle_crop(&mut self, response: &egui::Response, painter: &egui::Painter, canvas: Rect, size: (f32, f32)) {
         let zoom = self.zoom;
-        let to_canvas = |p: Pos2| ((p - canvas.min) / zoom).to_pos2();
+        let view = Turned::new(canvas.center(), self.view_angle);
+        let to_canvas = |p: Pos2| ((view.off(p) - canvas.min) / zoom).to_pos2();
         let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(size.0, size.1));
         let rect = self.crop.rect.unwrap_or(full);
         let screen = |r: Rect| Rect::from_min_max(canvas.min + r.min.to_vec2() * zoom, canvas.min + r.max.to_vec2() * zoom);
         let grab_at = |p: Pos2| {
-            let r = screen(rect);
+            let (r, p) = (screen(rect), view.off(p));
             if !r.expand(GRAB).contains(p) {
                 return Grab::New;
             }
@@ -637,28 +642,32 @@ impl PhotoRustApp {
             Rect::from_min_max(Pos2::new(r.max.x, r.min.y), Pos2::new(canvas.max.x, r.max.y)),
         ] {
             if part.is_positive() {
-                painter.rect_filled(part, 0.0, shade);
+                view.fill(painter, part, shade);
             }
         }
         let thin = Stroke::new(1.0_f32, Color32::from_white_alpha(200));
         // A dark edge under each line keeps it visible on white pictures.
         let dark = Stroke::new(3.0_f32, Color32::from_black_alpha(90));
         for pen in [dark, thin] {
-            painter.rect_stroke(r, 0.0, pen, egui::StrokeKind::Middle);
+            view.outline(painter, r, pen);
             for f in [1.0 / 3.0, 2.0 / 3.0] {
-                painter.vline(r.min.x + r.width() * f, r.y_range(), pen);
-                painter.hline(r.x_range(), r.min.y + r.height() * f, pen);
+                let (x, y) = (r.min.x + r.width() * f, r.min.y + r.height() * f);
+                view.line(painter, Pos2::new(x, r.min.y), Pos2::new(x, r.max.y), pen);
+                view.line(painter, Pos2::new(r.min.x, y), Pos2::new(r.max.x, y), pen);
             }
         }
         let bar = Stroke::new(4.0_f32, Color32::WHITE);
         let len = 18.0_f32.min(r.width() / 3.0).min(r.height() / 3.0);
         for (corner, dx, dy) in [(r.left_top(), 1.0, 1.0), (r.right_top(), -1.0, 1.0), (r.left_bottom(), 1.0, -1.0), (r.right_bottom(), -1.0, -1.0)] {
-            painter.line_segment([corner, corner + Vec2::new(len * dx, 0.0)], bar);
-            painter.line_segment([corner, corner + Vec2::new(0.0, len * dy)], bar);
+            view.line(painter, corner, corner + Vec2::new(len * dx, 0.0), bar);
+            view.line(painter, corner, corner + Vec2::new(0.0, len * dy), bar);
         }
-        painter.hline((r.center().x - len / 2.0)..=(r.center().x + len / 2.0), r.min.y, bar);
-        painter.hline((r.center().x - len / 2.0)..=(r.center().x + len / 2.0), r.max.y, bar);
-        painter.vline(r.min.x, (r.center().y - len / 2.0)..=(r.center().y + len / 2.0), bar);
-        painter.vline(r.max.x, (r.center().y - len / 2.0)..=(r.center().y + len / 2.0), bar);
+        let (c, half) = (r.center(), len / 2.0);
+        for y in [r.min.y, r.max.y] {
+            view.line(painter, Pos2::new(c.x - half, y), Pos2::new(c.x + half, y), bar);
+        }
+        for x in [r.min.x, r.max.x] {
+            view.line(painter, Pos2::new(x, c.y - half), Pos2::new(x, c.y + half), bar);
+        }
     }
 }

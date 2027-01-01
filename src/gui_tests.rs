@@ -1509,3 +1509,66 @@ fn added_blend_modes_follow_their_formulas() {
     }
     assert_eq!(crate::style::BlendMode::ALL.len(), 26);
 }
+
+/// Screen position of a canvas pixel once the view is turned a quarter clockwise.
+fn quarter(h: &App, x: f32, y: f32) -> Pos2 {
+    let (pivot, p) = (h.state().canvas_rect.center(), at(h, x, y));
+    pivot + Vec2::new(-(p.y - pivot.y), p.x - pivot.x)
+}
+
+#[test]
+fn r_picks_rotate_view_and_dragging_turns_without_editing() {
+    let mut h = app("rotate_drag");
+    key(&mut h, Key::R, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::RotateView);
+    // From the right of the middle to below it is a quarter turn clockwise.
+    let (a, b) = (at(&h, 180.0, 100.0), at(&h, 100.0, 180.0));
+    move_to(&mut h, a);
+    button(&mut h, a, true);
+    move_to(&mut h, a.lerp(b, 0.5));
+    move_to(&mut h, b);
+    button(&mut h, b, false);
+    steps(&mut h);
+    let degrees = h.state().view_angle.to_degrees();
+    assert!((degrees - 90.0).abs() < 1.0, "{degrees}");
+    assert_eq!(h.state().engine.active.as_ref().unwrap().history_len(), (0, 0));
+}
+
+#[test]
+fn painting_in_a_turned_view_lands_under_the_pointer() {
+    let mut h = app("rotate_paint");
+    key(&mut h, Key::B, Modifiers::NONE);
+    h.state_mut().view_angle = std::f32::consts::FRAC_PI_2;
+    h.state_mut().fg_color = [0, 0, 0, 255];
+    steps(&mut h);
+    let p = quarter(&h, 50.0, 100.0);
+    move_to(&mut h, p);
+    button(&mut h, p, true);
+    button(&mut h, p, false);
+    steps(&mut h);
+    assert_eq!(px(&mut h, 50, 100), BLACK);
+    assert_eq!(px(&mut h, 100, 50), WHITE);
+}
+
+#[test]
+fn cropping_in_a_turned_view_follows_the_pointer_and_reset_view_turns_back() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("rotate_crop");
+    key(&mut h, Key::C, Modifiers::NONE);
+    h.state_mut().view_angle = std::f32::consts::FRAC_PI_2;
+    steps(&mut h);
+    let (a, b) = (quarter(&h, 200.0, 200.0), quarter(&h, 150.0, 120.0));
+    move_to(&mut h, a);
+    button(&mut h, a, true);
+    move_to(&mut h, a.lerp(b, 0.5));
+    move_to(&mut h, b);
+    button(&mut h, b, false);
+    steps(&mut h);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let meta = &h.state().engine.active.as_ref().unwrap().meta;
+    assert_eq!((meta.width, meta.height), (150, 120));
+    key(&mut h, Key::R, Modifiers::NONE);
+    h.get_by_label("Reset View").click();
+    steps(&mut h);
+    assert_eq!(h.state().view_angle, 0.0);
+}

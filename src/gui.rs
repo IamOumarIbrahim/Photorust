@@ -50,6 +50,10 @@ use tone_tools::GradientStyle;
 #[path = "export_as.rs"]
 mod export_as;
 
+#[path = "view_turn.rs"]
+mod view_turn;
+use view_turn::Turned;
+
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
 
@@ -357,7 +361,13 @@ pub struct PhotoRustApp {
     last_fill_tool: ToolKind,
     last_tone_tool: ToolKind,
     /// Zoom and pan of each document that is not showing.
-    views: std::collections::HashMap<String, (f32, Vec2)>,
+    views: std::collections::HashMap<String, (f32, Vec2, f32)>,
+    /// Rotate View angle in radians, clockwise.
+    view_angle: f32,
+    /// View angle and pointer direction when a turning drag began.
+    view_turning: Option<(f32, f32)>,
+    /// Screen point the view turns about.
+    view_pivot: Pos2,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -486,6 +496,9 @@ impl PhotoRustApp {
             last_fill_tool: ToolKind::Gradient,
             last_tone_tool: ToolKind::Dodge,
             views: Default::default(),
+            view_angle: 0.0,
+            view_turning: None,
+            view_pivot: Pos2::ZERO,
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -848,15 +861,15 @@ impl PhotoRustApp {
         self.blur_radius = 0;
         self.mask_edit = None;
         if let Some(a) = &self.engine.active {
-            self.views.insert(a.meta.id.clone(), (self.zoom, self.pan));
+            self.views.insert(a.meta.id.clone(), (self.zoom, self.pan, self.view_angle));
         }
     }
 
     fn restore_view(&mut self) {
         let Some(a) = &self.engine.active else { return };
         match self.views.get(&a.meta.id) {
-            Some(&(zoom, pan)) => (self.zoom, self.pan) = (zoom, pan),
-            None => (self.zoom, self.pan) = (self.fit_zoom_for_default(), Vec2::ZERO),
+            Some(&(zoom, pan, angle)) => (self.zoom, self.pan, self.view_angle) = (zoom, pan, angle),
+            None => (self.zoom, self.pan, self.view_angle) = (self.fit_zoom_for_default(), Vec2::ZERO, 0.0),
         }
         self.canvas_texture = None;
         self.force_full_upload = true;
@@ -1441,6 +1454,8 @@ impl PhotoRustApp {
                 self.select_tool(self.last_shape_tool);
             } else if pressed(egui::Key::O) {
                 self.select_tool(self.last_tone_tool);
+            } else if !ctrl && pressed(egui::Key::R) {
+                self.select_tool(ToolKind::RotateView);
             } else if pressed(egui::Key::H) {
                 self.select_tool(ToolKind::Hand);
             } else if pressed(egui::Key::Z) {
@@ -1818,6 +1833,16 @@ impl PhotoRustApp {
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
                         }
+                        ToolKind::RotateView => {
+                            let mut degrees = self.view_angle.to_degrees();
+                            ui.label("Angle:");
+                            if ui.add(egui::DragValue::new(&mut degrees).range(-180.0..=180.0).suffix("°").max_decimals(1)).changed() {
+                                self.view_angle = degrees.to_radians();
+                            }
+                            if ui.button("Reset View").clicked() {
+                                self.view_angle = 0.0;
+                            }
+                        }
                         ToolKind::Zoom => {
                             ui.label(
                                 RichText::new("Click to zoom in  •  Alt+Click to zoom out")
@@ -1915,6 +1940,7 @@ impl PhotoRustApp {
             self.tool_icon_btn(ui, size, ToolKind::Zoom, false, "Zoom (Z)");
             later_button(ui, size, Glyph::More, "More tools");
         });
+        self.tool_icon_btn(ui, size, ToolKind::RotateView, false, "Rotate View (R)");
         ui.add_space(12.0);
         self.rail_swatches(ui);
     }
@@ -1925,7 +1951,7 @@ impl PhotoRustApp {
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let resp = resp
             .on_hover_cursor(CursorIcon::PointingHand)
-            .on_hover_text("Shapes: Rectangle (R) / Ellipse (O)");
+            .on_hover_text("Shapes: Rectangle / Ellipse (U)");
         draw_tool_button_bg(ui, rect, active, resp.hovered());
         draw_tool_icon(ui.painter(), rect, self.last_shape_tool, active);
         draw_group_chevron(ui.painter(), rect);
@@ -1943,7 +1969,7 @@ impl PhotoRustApp {
             .order(egui::Order::Foreground)
             .show(ui.ctx(), |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
-                    for (tool, label) in [(ToolKind::Rect, "Rectangle (R)"), (ToolKind::Ellipse, "Ellipse (O)")] {
+                    for (tool, label) in [(ToolKind::Rect, "Rectangle (U)"), (ToolKind::Ellipse, "Ellipse (U)")] {
                         if ui.selectable_label(self.tool == tool, label).clicked() {
                             self.select_tool(tool);
                             self.shapes_menu_open = false;
@@ -2157,6 +2183,26 @@ impl PhotoRustApp {
             None => return,
         };
 
+        let pivot = viewport_rect.center() + self.pan;
+        let turning = self.tool == ToolKind::RotateView && !pan_mode;
+        if turning && response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(p) = ui.input(|i| i.pointer.press_origin())
+        {
+            self.view_turning = Some((self.view_angle, (p - pivot).angle()));
+        }
+        if turning && response.dragged_by(egui::PointerButton::Primary)
+            && let (Some((from, grabbed)), Some(p)) = (self.view_turning, response.interact_pointer_pos())
+        {
+            let mut angle = from + (p - pivot).angle() - grabbed;
+            if ui.input(|i| i.modifiers.shift) {
+                let step = 15.0_f32.to_radians();
+                angle = (angle / step).round() * step;
+            }
+            self.view_angle = egui::emath::normalized_angle(angle);
+        }
+        let turn = Turned::new(pivot, self.view_angle);
+        self.view_pivot = pivot;
+
         let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
         let canvas_rect = Rect::from_center_size(viewport_rect.center() + self.pan, display_size);
 
@@ -2169,15 +2215,16 @@ impl PhotoRustApp {
         let clipped_painter = ui.painter().with_clip_rect(viewport_rect);
 
         // Transparency checkerboard
-        draw_checkerboard(&clipped_painter, canvas_rect, 12.0);
+        draw_checkerboard(&clipped_painter, canvas_rect, 12.0, turn);
 
         if let Some(tex) = &self.canvas_texture {
-            clipped_painter.image(
-                tex.id(),
-                canvas_rect,
-                Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)),
-                Color32::WHITE,
-            );
+            let mut mesh = egui::Mesh::with_texture(tex.id());
+            let uv = [Pos2::ZERO, Pos2::new(1.0, 0.0), Pos2::new(1.0, 1.0), Pos2::new(0.0, 1.0)];
+            for (pos, uv) in turn.corners(canvas_rect).into_iter().zip(uv) {
+                mesh.vertices.push(egui::epaint::Vertex { pos, uv, color: Color32::WHITE });
+            }
+            mesh.indices = vec![0, 1, 2, 0, 2, 3];
+            clipped_painter.add(mesh);
         }
 
         // Adaptive grid overlay
@@ -2194,37 +2241,21 @@ impl PhotoRustApp {
 
             let mut x = canvas_rect.left() + screen_step;
             while x < canvas_rect.right() - 0.5 {
-                clipped_painter.line_segment(
-                    [
-                        Pos2::new(x, canvas_rect.top()),
-                        Pos2::new(x, canvas_rect.bottom()),
-                    ],
-                    grid_stroke,
-                );
+                turn.line(&clipped_painter, Pos2::new(x, canvas_rect.top()), Pos2::new(x, canvas_rect.bottom()), grid_stroke);
                 x += screen_step;
             }
             let mut y = canvas_rect.top() + screen_step;
             while y < canvas_rect.bottom() - 0.5 {
-                clipped_painter.line_segment(
-                    [
-                        Pos2::new(canvas_rect.left(), y),
-                        Pos2::new(canvas_rect.right(), y),
-                    ],
-                    grid_stroke,
-                );
+                turn.line(&clipped_painter, Pos2::new(canvas_rect.left(), y), Pos2::new(canvas_rect.right(), y), grid_stroke);
                 y += screen_step;
             }
         }
 
-        clipped_painter.rect_stroke(
-            canvas_rect,
-            0.0,
-            Stroke::new(1.0_f32, Color32::from_gray(110)),
-            egui::StrokeKind::Outside,
-        );
+        turn.outline(&clipped_painter, canvas_rect.expand(0.5), Stroke::new(1.0_f32, Color32::from_gray(110)));
 
         let zoom = self.zoom;
         let to_canvas = |screen_pos: Pos2| -> Pos2 {
+            let screen_pos = turn.off(screen_pos);
             Pos2::new(
                 (screen_pos.x - canvas_rect.left()) / zoom,
                 (screen_pos.y - canvas_rect.top()) / zoom,
@@ -2235,7 +2266,7 @@ impl PhotoRustApp {
         };
 
         // Handle Free Transform (Ctrl+T) dashed box & corner handles
-        if pan_mode || resizing {
+        if pan_mode || resizing || turning {
             // The drag belongs to the view or to the brush settings.
         } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
@@ -2260,12 +2291,15 @@ impl PhotoRustApp {
         {
             let (x0, y0, x1, y1) = layer.content_bounds();
             let br = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
-            draw_dashed_rect(&clipped_painter, br, Color32::from_rgb(56, 189, 248));
+            let [a, b, c, d] = turn.corners(br);
+            for (from, to) in [(a, b), (b, c), (c, d), (d, a)] {
+                draw_dashed_line(&clipped_painter, from, to, 6.0, 4.0, Stroke::new(1.5_f32, Color32::from_rgb(56, 189, 248)));
+            }
             let corners = [br.left_top(), br.right_top(), br.left_bottom(), br.right_bottom()];
             for c in corners {
-                clipped_painter.rect_filled(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE);
+                clipped_painter.rect_filled(Rect::from_center_size(turn.on(c), Vec2::splat(9.0)), 1.0, Color32::WHITE);
             }
-            if let Some(p) = response.hover_pos() {
+            if let Some(p) = response.hover_pos().map(|p| turn.off(p)) {
                 let on_corner = corners.iter().any(|c| p.distance(*c) <= 10.0);
                 if on_corner || on_outline(br, p) {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
@@ -2289,7 +2323,7 @@ impl PhotoRustApp {
             && self.transform.is_none()
             && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser)
             && let Some(hover) = response.hover_pos()
-            && canvas_rect.contains(hover)
+            && canvas_rect.contains(turn.off(hover))
         {
             let radius = (self.brush_size * 0.5 * self.zoom).max(2.0);
             clipped_painter.circle_stroke(
@@ -2300,7 +2334,7 @@ impl PhotoRustApp {
         }
 
         // Photoshop Pixel Rulers (Ctrl+R)
-        if self.layout.show_rulers {
+        if self.layout.show_rulers && self.view_angle == 0.0 {
             draw_rulers(ui.painter(), full_rect, ruler_thickness, canvas_rect, self.zoom);
         }
     }
@@ -2381,9 +2415,10 @@ impl PhotoRustApp {
         let (x0, y0, x1, y1) = tr.dst_rect;
         let box_rect = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
         let middle = box_rect.center();
+        let view = Turned::new(self.view_pivot, self.view_angle);
         let turn = egui::emath::Rot2::from_angle(tr.angle);
         let outline: Vec<Pos2> = [box_rect.left_top(), box_rect.right_top(), box_rect.right_bottom(), box_rect.left_bottom(), box_rect.left_top()]
-            .map(|p| middle + turn * (p - middle))
+            .map(|p| view.on(middle + turn * (p - middle)))
             .into();
         painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(1.5_f32, Color32::from_rgb(56, 189, 248)), 6.0, 4.0));
 
@@ -2395,7 +2430,7 @@ impl PhotoRustApp {
         ];
 
         for &(_, pos) in &corners {
-            let hr = Rect::from_center_size(middle + turn * (pos - middle), Vec2::splat(9.0));
+            let hr = Rect::from_center_size(view.on(middle + turn * (pos - middle)), Vec2::splat(9.0));
             painter.rect_filled(hr, 1.0, Color32::WHITE);
             painter.rect_stroke(
                 hr,
@@ -2428,7 +2463,7 @@ impl PhotoRustApp {
         }
 
         // Hit tests happen in the box's own unturned frame.
-        let unturned = |p: Pos2| middle + egui::emath::Rot2::from_angle(-tr.angle) * (p - middle);
+        let unturned = |p: Pos2| middle + egui::emath::Rot2::from_angle(-tr.angle) * (view.off(p) - middle);
         if let Some(p) = response.hover_pos().map(unturned) {
             if corners.iter().any(|c| p.distance(c.1) <= 10.0) || on_outline(box_rect, p) {
                 response.ctx.set_cursor_icon(CursorIcon::PointingHand);
@@ -2576,7 +2611,7 @@ impl PhotoRustApp {
             }
             return;
         }
-        let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_selector());
+        let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::RotateView | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_selector());
         // Alt+drag with the Move tool copies the layer, which leaves a locked one untouched.
         let copying = self.tool == ToolKind::Move && alt_down;
         let stays = matches!(self.tool, ToolKind::Move);
@@ -2655,10 +2690,12 @@ impl PhotoRustApp {
                         let pink = Stroke::new(1.0_f32, Color32::from_rgb(255, 0, 200));
                         let (dx, dy) = (dx as f32, dy as f32);
                         for x in guide_lines(x0 + dx, x1 + dx, cw) {
-                            painter.vline(canvas_rect.min.x + x * self.zoom, canvas_rect.y_range(), pink);
+                            let x = canvas_rect.min.x + x * self.zoom;
+                            Turned::new(self.view_pivot, self.view_angle).line(painter, Pos2::new(x, canvas_rect.top()), Pos2::new(x, canvas_rect.bottom()), pink);
                         }
                         for y in guide_lines(y0 + dy, y1 + dy, ch) {
-                            painter.hline(canvas_rect.x_range(), canvas_rect.min.y + y * self.zoom, pink);
+                            let y = canvas_rect.min.y + y * self.zoom;
+                            Turned::new(self.view_pivot, self.view_angle).line(painter, Pos2::new(canvas_rect.left(), y), Pos2::new(canvas_rect.right(), y), pink);
                         }
                     }
                 }
@@ -2833,19 +2870,15 @@ impl PhotoRustApp {
                         self.fg_color[2],
                         180,
                     );
+                    let view = Turned::new(self.view_pivot, self.view_angle);
+                    let pen = Stroke::new(2.0_f32, preview_color);
                     if self.tool == ToolKind::Rect {
-                        painter.rect_stroke(
-                            sr,
-                            0.0,
-                            Stroke::new(2.0_f32, preview_color),
-                            egui::StrokeKind::Middle,
-                        );
+                        view.outline(painter, sr, pen);
                     } else {
-                        painter.add(egui::epaint::EllipseShape::stroke(
-                            sr.center(),
-                            sr.size() * 0.5,
-                            Stroke::new(2.0_f32, preview_color),
-                        ));
+                        let points = (0..96)
+                            .map(|i| view.on(sr.center() + Vec2::angled(i as f32 / 96.0 * std::f32::consts::TAU) * sr.size() * 0.5))
+                            .collect();
+                        painter.add(egui::Shape::closed_line(points, pen));
                     }
                 }
                 if response.drag_stopped()
@@ -2874,7 +2907,7 @@ impl PhotoRustApp {
                     }
                 }
             }
-            ToolKind::Hand | ToolKind::Crop => {}
+            ToolKind::Hand | ToolKind::RotateView | ToolKind::Crop => {}
             ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
@@ -3463,6 +3496,13 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
             painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(5.0, -5.0)], s);
             painter.circle_filled(c + Vec2::new(6.0, -6.0), 3.0, col);
         }
+        ToolKind::RotateView => {
+            let arc: Vec<Pos2> = (0..=18).map(|i| c + Vec2::angled(i as f32 * 0.28) * 7.0).collect();
+            let end = arc[0];
+            painter.add(egui::Shape::line(arc, s));
+            painter.line_segment([end, end + Vec2::new(3.0, -3.0)], s);
+            painter.line_segment([end, end + Vec2::new(-3.0, -3.0)], s);
+        }
         ToolKind::Rect => {
             let r = Rect::from_center_size(c, Vec2::new(15.0, 11.0));
             painter.rect_stroke(r, 1.0, s, egui::StrokeKind::Inside);
@@ -3510,16 +3550,6 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
             );
         }
     }
-}
-
-fn draw_dashed_rect(painter: &egui::Painter, rect: Rect, color: Color32) {
-    let s = Stroke::new(1.5_f32, color);
-    let dash = 6.0_f32;
-    let gap = 4.0_f32;
-    draw_dashed_line(painter, rect.left_top(), rect.right_top(), dash, gap, s);
-    draw_dashed_line(painter, rect.right_top(), rect.right_bottom(), dash, gap, s);
-    draw_dashed_line(painter, rect.right_bottom(), rect.left_bottom(), dash, gap, s);
-    draw_dashed_line(painter, rect.left_bottom(), rect.left_top(), dash, gap, s);
 }
 
 fn draw_dashed_line(
@@ -3624,10 +3654,10 @@ fn draw_rulers(
     painter.line_segment([left_bar.right_top(), left_bar.right_bottom()], border);
 }
 
-fn draw_checkerboard(painter: &egui::Painter, rect: Rect, tile: f32) {
+fn draw_checkerboard(painter: &egui::Painter, rect: Rect, tile: f32, turn: Turned) {
     let light = Color32::from_gray(205);
     let dark = Color32::from_gray(165);
-    painter.rect_filled(rect, 0.0, light);
+    turn.fill(painter, rect, light);
 
     let cols = (rect.width() / tile).ceil() as i32;
     let rows = (rect.height() / tile).ceil() as i32;
@@ -3639,7 +3669,7 @@ fn draw_checkerboard(painter: &egui::Painter, rect: Rect, tile: f32) {
                     (min.x + tile).min(rect.right()),
                     (min.y + tile).min(rect.bottom()),
                 );
-                painter.rect_filled(Rect::from_min_max(min, max), 0.0, dark);
+                turn.fill(painter, Rect::from_min_max(min, max), dark);
             }
         }
     }

@@ -46,7 +46,7 @@ A box is ticked only when a test passes for it.
 - [x] Layer groups (Ctrl+G), one level deep
 - [x] Gradient tool: linear, foreground to background
 - [x] Rotate in Free Transform (drag outside the box, Shift snaps to 15°)
-- [ ] Rotate View (R), which then takes R from the rectangle tool
+- [x] Rotate View (R), which then takes R from the rectangle tool
 - [x] Dodge, Burn, Sponge (O); shapes are on U
 - [x] Blur, Sharpen, Smudge
 - [ ] Healing brush
@@ -108,7 +108,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Alt+click between two layers to clip (133)
 - [ ] Smart filters (133; needs Smart Objects)
 - [x] Alt+click a mask to view it on the canvas (135)
-- [ ] Rotate View angle field and Reset View (136; extends Rotate View)
+- [x] Rotate View angle field and Reset View (136; extends Rotate View)
 - [ ] Brush preset picker (137; extends Brush tips)
 - [x] Grain adjustment layer: amount, size, roughness (138)
 - [ ] Font picker with search and classes (139)
