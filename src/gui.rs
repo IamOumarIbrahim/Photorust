@@ -16,6 +16,8 @@ use crate::projects::ProjectMeta;
 
 #[path = "layers_panel.rs"]
 mod layers_panel;
+#[path = "fade_dialog.rs"]
+mod fade_dialog;
 #[path = "filter_menu.rs"]
 mod filter_menu;
 #[path = "color_picker.rs"]
@@ -298,6 +300,7 @@ pub struct PhotoRustApp {
     workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
+    fade_dialog: Option<fade_dialog::FadeDialog>,
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
@@ -448,6 +451,7 @@ impl PhotoRustApp {
             workspace_name: String::new(),
             color_picker: None,
             filter_dialog: None,
+            fade_dialog: None,
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
@@ -1557,6 +1561,10 @@ impl PhotoRustApp {
                             if self.engine.redo() {
                                 self.force_full_upload = true;
                             }
+                        }
+                        if ui.button("Fade…\tCtrl+Shift+F").clicked() {
+                            ui.close_menu();
+                            self.start_fade();
                         }
                         ui.separator();
                         if ui.button("Fill with Foreground\tAlt+Backspace").clicked() {
@@ -3233,7 +3241,7 @@ impl eframe::App for PhotoRustApp {
             self.type_undo_taken = false;
         }
         self.type_keys(ctx);
-        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
+        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             if self.text_session.is_none() {
@@ -3259,6 +3267,7 @@ impl eframe::App for PhotoRustApp {
 
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
+        self.render_fade_dialog(ctx);
         self.render_color_picker(ctx);
         self.render_preferences(ctx);
         self.render_size_dialog(ctx);

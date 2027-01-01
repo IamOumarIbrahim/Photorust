@@ -93,6 +93,6 @@ line and answers each with `{"ok":true,"result":...}` or `{"ok":false,"error":".
 ```
 
 Commands: create, open, save, export, state, preview, add_layer, delete_layer, move_layer,
-set_locked, set_opacity, set_blend_mode, set_pass_through, group_layer, draw_shape, apply_filter, add_adjustment, undo, redo, begin_group, end_group.
+set_locked, set_opacity, set_blend_mode, set_pass_through, group_layer, fade, draw_shape, apply_filter, add_adjustment, undo, redo, begin_group, end_group.
 The fields are defined in `src/command.rs`. Replacing an existing file or saved project needs
 `"overwrite":true`.

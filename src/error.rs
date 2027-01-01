@@ -31,6 +31,8 @@ pub enum PhotoRustError {
 
     #[error("Cannot delete the last remaining layer")]
     CannotDeleteLastLayer,
+    #[error("Nothing to fade: change the pixels of a layer first")]
+    NothingToFade,
     #[error("The layer is locked")]
     LayerLocked,
     #[error("Rasterize the type layer first (Layer > Rasterize Type)")]

@@ -958,6 +958,31 @@ impl RustEngine {
     }
 
     /// Applies a filter to the active layer, inside the selection if there is one.
+    /// The active layer's size and its pixels before and after the last edit,
+    /// if that edit changed nothing but those pixels.
+    pub fn fade_source(&self) -> Option<((u32, u32), Vec<u8>, Vec<u8>)> {
+        let active = self.active.as_ref()?;
+        let step = active.undo_stack.last()?;
+        let now = active.layers.get(active.active_layer)?;
+        let old = step.layers.get(active.active_layer)?;
+        let same = step.layers.len() == active.layers.len()
+            && (&old.id, old.width, old.height, old.x, old.y) == (&now.id, now.width, now.height, now.x, now.y);
+        (same && !now.pixels_locked() && old.pixels != now.pixels)
+            .then(|| ((now.width, now.height), old.pixels.clone(), now.pixels.clone()))
+    }
+
+    pub fn fade(&mut self, opacity: f32, mode: crate::style::BlendMode) -> Result<()> {
+        let (size, before, after) = self.fade_source().ok_or(PhotoRustError::NothingToFade)?;
+        let pixels = crate::fade::faded(size, &before, &after, opacity, mode);
+        self.push_undo_snapshot("Fade");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.pixels = pixels;
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     pub fn apply_filter(&mut self, filter: crate::filters::Filter) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Filter");

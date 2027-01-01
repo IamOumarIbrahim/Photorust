@@ -396,3 +396,25 @@ fn minimum_spreads_dark_pixels_in_a_round_shape() {
         assert!(err(&mut s, json!({"cmd":"apply_filter","layer":background,"filter":{"Minimum":radius}})).contains("range"));
     }
 }
+
+#[test]
+fn fade_weakens_the_last_pixel_edit_and_is_one_undo_step() {
+    let dir = temp("fade");
+    let mut s = session(&dir);
+    doc_on(&mut s, [200, 200, 200, 255]);
+    let bg = ids(&mut s)[0].clone();
+    assert!(err(&mut s, json!({"cmd":"fade","opacity":0.5})).contains("Nothing to fade"));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"Invert"}));
+    ok(&mut s, json!({"cmd":"fade","opacity":0.5}));
+    // Half way from 200 to its inverse, 55.
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [128, 128, 128, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [55, 55, 55, 255]);
+    // 200 multiplied by 55 is 43.
+    ok(&mut s, json!({"cmd":"fade","opacity":1.0,"mode":"Multiply"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [43, 43, 43, 255]);
+    assert!(err(&mut s, json!({"cmd":"fade","opacity":1.5})).contains("from 0 to 1"));
+    // Adding a layer is not a pixel edit.
+    add(&mut s);
+    assert!(err(&mut s, json!({"cmd":"fade","opacity":0.5})).contains("Nothing to fade"));
+}

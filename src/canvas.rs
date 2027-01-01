@@ -1272,7 +1272,7 @@ pub fn composite_layers_rect(
 }
 
 /// Moves `old` the fraction `k` of the way to `new`, weighting colors by their alpha.
-fn mix(old: &mut [u8], new: &[u8], k: f32) {
+pub(crate) fn mix(old: &mut [u8], new: &[u8], k: f32) {
     let (a, b) = (f32::from(old[3]) * (1.0 - k), f32::from(new[3]) * k);
     if a + b <= 0.0 {
         old.fill(0);

@@ -895,6 +895,20 @@ fn number_keys_set_layer_or_brush_opacity() {
 }
 
 #[test]
+fn ctrl_shift_f_opens_fade_and_ok_fades_the_filter() {
+    let mut h = app("fade");
+    h.state_mut().engine.apply_filter(crate::filters::Filter::Invert).unwrap();
+    key(&mut h, Key::F, Modifiers::CTRL | Modifiers::SHIFT);
+    assert!(h.state().fade_dialog.is_some());
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().fade_dialog.is_none());
+    // At 100% the picture stays inverted, and Fade is its own undo step.
+    let layer = &h.state().engine.active.as_ref().unwrap().layers[0];
+    assert_eq!(&layer.pixels[..4], [0, 0, 0, 255]);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().history_names().last(), Some(&"Fade"));
+}
+
+#[test]
 fn tab_hides_and_restores_the_panels_without_saving_that() {
     let mut h = app("tab");
     key(&mut h, Key::Tab, Modifiers::NONE);

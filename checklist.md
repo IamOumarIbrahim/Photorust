@@ -127,7 +127,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 
 ## Batch 9: screens 156 to 196 (100 tricks video)
 "verify" means part of it may already exist.
-- [ ] Edit > Fade after a filter or stroke (156)
+- [x] Edit > Fade after a filter or stroke (156)
 - [ ] Filter > Liquify workspace (164)
 - [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks
 - [ ] Blur Gallery (179)

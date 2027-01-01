@@ -36,6 +36,8 @@ pub enum Command {
     /// `opacity` from 0 to 1.
     SetOpacity { layer: String, opacity: f32 },
     SetBlendMode { layer: String, mode: BlendMode },
+    /// Weakens the last pixel edit of the active layer; `opacity` from 0 to 1.
+    Fade { opacity: f32, #[serde(default)] mode: BlendMode },
     /// Returns a group to Pass Through.
     SetPassThrough { layer: String },
     /// Puts the layer into a new group.
@@ -167,6 +169,12 @@ impl Session {
                 let mut style = self.document()?.layers[idx].style.clone();
                 style.blend = mode;
                 self.engine.set_layer_style(idx, style).map_err(text)?;
+            }
+            Command::Fade { opacity, mode } => {
+                if !(0.0..=1.0).contains(&opacity) {
+                    return Err("opacity must be from 0 to 1".to_string());
+                }
+                self.engine.fade(opacity, mode).map_err(text)?;
             }
             Command::SetPassThrough { layer } => {
                 let idx = self.index(&layer)?;

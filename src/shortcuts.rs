@@ -64,6 +64,8 @@ impl PhotoRustApp {
         let copy = ctx.input(|i| i.events.contains(&Event::Copy));
         if ctrl && alt && shift && pressed(Key::W) {
             self.open_export_dialog();
+        } else if ctrl && shift && pressed(Key::F) {
+            self.start_fade();
         } else if ctrl && alt && pressed(Key::I) {
             self.open_size_dialog(false);
         } else if ctrl && alt && (pressed(Key::C) || copy) {
