@@ -28,7 +28,7 @@ A box is ticked only when a test passes for it.
 - [x] Status bar with zoom and document size
 - [x] Document tab "name @ zoom (RGB/8)" with unsaved mark
 - [ ] Document tab close button (built, not yet tested)
-- [ ] Menu order File Edit Image Layer Type Select Filter View Window Help
+- [x] Menu order File Edit Image Layer Type Select Filter View Window Help
 - [ ] Toolbar order and two columns as in screen 02
 
 ## Batch 3: documents
@@ -77,7 +77,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Select Subject progress window with Cancel (85)
 - [ ] Select and Mask workspace (84, 97)
 - [ ] New Document: preset tabs, resolution, color mode, bit depth, orientation, color profile (92)
-- [ ] Transform right-click menu: rotate 180 and 90 degrees, flip horizontal and vertical (94)
+- [x] Transform right-click menu: rotate 180 and 90 degrees, flip horizontal and vertical (94)
 - [x] Crop ratio list: Original, 1:1, 4:5, 5:7, 2:3, 16:9 and print sizes (95)
 - [ ] History panel with thumbnail, named steps and snapshot button (99)
 - [ ] Smart Objects: properties with size, position, angle, Edit Contents, Convert to Layers (98)

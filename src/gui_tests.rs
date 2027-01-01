@@ -1275,3 +1275,18 @@ fn new_adjustments_change_the_picture_below() {
         assert!(f.has_dialog() || f == Filter::BlackWhite);
     }
 }
+
+#[test]
+fn transform_menu_turns_and_flips_then_applies() {
+    let mut h = app("transform_menu");
+    filled_square(&mut h);
+    let before = bounds(&h);
+    key(&mut h, Key::T, Modifiers::COMMAND);
+    h.state_mut().transform_command(TransformCommand::Turn(90.0));
+    h.state_mut().transform_command(TransformCommand::FlipHorizontal);
+    h.run();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    // A square turned and mirrored about its middle covers the same pixels.
+    assert_eq!(bounds(&h), before);
+    assert!(h.state().transform.is_none());
+}

@@ -213,6 +213,14 @@ enum Dialog {
     RenameProject { id: String, name: String },
 }
 
+#[derive(Debug, Clone, Copy)]
+enum TransformCommand {
+    /// Degrees clockwise.
+    Turn(f32),
+    FlipHorizontal,
+    FlipVertical,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TransformHandle {
     Move,
@@ -235,6 +243,7 @@ struct TransformState {
     /// Radians clockwise about the middle of `dst_rect`.
     angle: f32,
     drag_start_angle: f32,
+    flipped: bool,
 }
 
 pub struct PhotoRustApp {
@@ -536,6 +545,7 @@ impl PhotoRustApp {
             drag_start_dst: bounds,
             angle: 0.0,
             drag_start_angle: 0.0,
+            flipped: false,
         });
         self.set_status("Free Transform — drag corners/body, Enter to apply, Esc to cancel", false);
     }
@@ -550,13 +560,13 @@ impl PhotoRustApp {
         {
             *layer = tr.src.clone();
         }
-        if tr.dst_rect != tr.src_rect || tr.angle != 0.0 {
+        if tr.dst_rect != tr.src_rect || tr.angle != 0.0 || tr.flipped {
             self.engine.push_undo_snapshot();
         }
         if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.layers.get_mut(tr.layer_idx)
         {
-            if tr.dst_rect != tr.src_rect || tr.angle != 0.0 {
+            if tr.dst_rect != tr.src_rect || tr.angle != 0.0 || tr.flipped {
                 let (cw, ch) = (active.meta.width, active.meta.height);
                 layer.transform_rotated(&tr.src, tr.src_rect, tr.dst_rect, tr.angle, cw, ch);
             }
@@ -1532,6 +1542,19 @@ impl PhotoRustApp {
                         }
                     });
 
+                    ui.menu_button("Type", |ui| {
+                        if ui.add(egui::Button::new("Type Tool").shortcut_text("T")).clicked() {
+                            ui.close_menu();
+                            self.select_tool(ToolKind::Type);
+                        }
+                        let typed = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.text.is_some());
+                        if ui.add_enabled(typed, egui::Button::new("Rasterize Type")).clicked() {
+                            self.finish_type();
+                            self.engine.rasterize_type();
+                            self.force_full_upload = true;
+                            ui.close_menu();
+                        }
+                    });
                     self.select_menu(ui);
                     self.filter_menu(ui);
 
@@ -1578,6 +1601,18 @@ impl PhotoRustApp {
                     });
 
                     self.window_menu(ui);
+                    ui.menu_button("Help", |ui| {
+                        ui.menu_button("Keyboard Shortcuts", |ui| {
+                            egui::Grid::new("help_keys").striped(true).show(ui, |ui| {
+                                for (keys, action) in HELP_KEYS {
+                                    ui.monospace(keys);
+                                    ui.label(action);
+                                    ui.end_row();
+                                }
+                            });
+                        });
+                        ui.label(format!("PhotoRust {}", env!("CARGO_PKG_VERSION")));
+                    });
                 });
             });
 
@@ -2279,6 +2314,28 @@ impl PhotoRustApp {
             );
         }
 
+        let mut command = None;
+        let typed = tr.src.text.is_some();
+        response.context_menu(|ui| {
+            for (label, turn) in [("Rotate 180°", TransformCommand::Turn(180.0)), ("Rotate 90° Clockwise", TransformCommand::Turn(90.0)), ("Rotate 90° Counter Clockwise", TransformCommand::Turn(-90.0))] {
+                if ui.button(label).clicked() {
+                    command = Some(turn);
+                    ui.close_menu();
+                }
+            }
+            ui.separator();
+            for (label, flip) in [("Flip Horizontal", TransformCommand::FlipHorizontal), ("Flip Vertical", TransformCommand::FlipVertical)] {
+                if ui.add_enabled(!typed, egui::Button::new(label)).clicked() {
+                    command = Some(flip);
+                    ui.close_menu();
+                }
+            }
+        });
+        if let Some(command) = command {
+            self.transform_command(command);
+            return;
+        }
+
         // Hit tests happen in the box's own unturned frame.
         let unturned = |p: Pos2| middle + egui::emath::Rot2::from_angle(-tr.angle) * (p - middle);
         if let Some(p) = response.hover_pos().map(unturned) {
@@ -2361,6 +2418,33 @@ impl PhotoRustApp {
         }
         if response.drag_stopped() {
             tr.dragging = None;
+        }
+    }
+
+    /// An entry of the right-click menu of Free Transform.
+    fn transform_command(&mut self, command: TransformCommand) {
+        let Some(tr) = self.transform.as_mut() else { return };
+        let (x0, y0, x1, y1) = tr.src_rect;
+        match command {
+            TransformCommand::Turn(degrees) => tr.angle += degrees.to_radians(),
+            TransformCommand::FlipHorizontal => {
+                tr.src.flip_horizontal();
+                tr.src.x = (x0 + x1).round() as i32 - tr.src.x - tr.src.width as i32;
+                tr.flipped = !tr.flipped;
+            }
+            TransformCommand::FlipVertical => {
+                tr.src.flip_vertical();
+                tr.src.y = (y0 + y1).round() as i32 - tr.src.y - tr.src.height as i32;
+                tr.flipped = !tr.flipped;
+            }
+        }
+        if let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.layers.get_mut(tr.layer_idx)
+        {
+            let (cw, ch) = (active.meta.width, active.meta.height);
+            layer.transform_rotated(&tr.src, tr.src_rect, tr.dst_rect, tr.angle, cw, ch);
+            active.composite_dirty = true;
+            self.force_full_upload = true;
         }
     }
 
@@ -3145,7 +3229,6 @@ enum RailItem {
 enum Glyph {
     Healing,
     Stamp,
-    Smudge,
     Mixer,
     Pen,
     Type,
@@ -3177,7 +3260,6 @@ fn draw_glyph(p: &egui::Painter, c: Pos2, glyph: Glyph, col: Color32) {
             line(&[(-8.0, 5.0), (-8.0, 1.0), (-2.0, 1.0), (-3.0, -5.0), (0.0, -8.0), (3.0, -5.0), (2.0, 1.0), (8.0, 1.0), (8.0, 5.0), (-8.0, 5.0)]);
             line(&[(-8.0, 8.0), (8.0, 8.0)]);
         }
-        Glyph::Smudge => line(&[(-7.0, 8.0), (-7.0, 1.0), (-2.0, 1.0), (4.0, -8.0), (7.0, -6.0), (2.0, 3.0), (2.0, 8.0)]),
         Glyph::Mixer => {
             line(&[(-2.0, 2.0), (7.0, -7.0)]);
             dot(-4.0, 4.0, 3.0);
@@ -3569,3 +3651,18 @@ fn run_save_dialog(start_path: &PathBuf) -> Option<PathBuf> {
 #[cfg(test)]
 #[path = "gui_tests.rs"]
 mod tests;
+
+const HELP_KEYS: [(&str, &str); 12] = [
+    ("Ctrl+N / Ctrl+O", "New / Open"),
+    ("Ctrl+T", "Free Transform"),
+    ("Ctrl+J", "Duplicate layer"),
+    ("Ctrl+E", "Merge down"),
+    ("Ctrl+Z", "Undo"),
+    ("V M L W C", "Move, Marquee, Lasso, Wand, Crop"),
+    ("B E S G O", "Brush, Eraser, Clone, Gradient, Dodge"),
+    ("[ ]", "Brush size"),
+    ("X / D", "Swap / reset colors"),
+    ("Alt+wheel", "Zoom"),
+    ("Space+drag", "Pan"),
+    ("Tab", "Hide panels"),
+];

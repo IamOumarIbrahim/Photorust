@@ -6,7 +6,7 @@ Done: New Document (floating 1280x720 window), filters and adjustments, selectio
 workspaces, clone stamp with Healing option, Remove, editable type layers with per-character styles,
 panel groups (Color, Swatches, Properties, Adjustments, Character, Paragraph, Layers, Channels,
 History), layer masks, adjustment layers, layer groups, gradient, dodge/burn/sponge, several
-documents in tabs, rotation in Free Transform, Export As, PSD open and save (src/psd.rs), floating action bar, Select Subject, Remove Background, smart guides, Preferences.
+documents in tabs, rotation in Free Transform, Export As, PSD open and save (src/psd.rs), Blur/Sharpen/Smudge, more adjustments, Type and Help menus, floating action bar, Select Subject, Remove Background, smart guides, Preferences.
 
 Limits: Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.
