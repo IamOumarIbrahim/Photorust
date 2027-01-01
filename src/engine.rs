@@ -276,6 +276,18 @@ impl RustEngine {
         Ok(cfg)
     }
 
+    /// Starts a project the size of an image file, with the image as its background layer.
+    pub fn open_image(&mut self, path: &Path) -> Result<()> {
+        let picture = image::open(path)?.to_rgba8();
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+        let (width, height) = picture.dimensions();
+        self.run_project(CanvasSpec { name, width, height, background: [0; 4] })?;
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.layers[0].pixels = picture.into_raw();
+        active.mark_dirty();
+        Ok(())
+    }
+
     /// Opens an existing persisted project from the Projects store.
     pub fn open_project(&mut self, project_id: &str) -> Result<EngineConfig> {
         self.ensure_running()?;

@@ -18,6 +18,8 @@ use crate::projects::ProjectMeta;
 mod layers_panel;
 #[path = "workspace.rs"]
 mod workspace;
+#[path = "home.rs"]
+mod home;
 #[path = "select_crop.rs"]
 mod select_crop;
 #[path = "style_dialog.rs"]
@@ -159,6 +161,8 @@ enum Screen {
 enum FileDialogKind {
     Import,
     Export,
+    /// An image file opened as a new project.
+    Open,
 }
 
 #[derive(Debug)]
@@ -209,6 +213,7 @@ pub struct PhotoRustApp {
     screen: Screen,
     layout: LayoutConfig,
     projects_cache: Vec<ProjectMeta>,
+    home: home::HomeState,
     search_query: String,
 
     // Status feedback
@@ -320,6 +325,7 @@ impl PhotoRustApp {
             screen: Screen::Projects,
             layout,
             projects_cache,
+            home: Default::default(),
             search_query: String::new(),
             status_message: "Ready".to_string(),
             status_is_error: false,
@@ -627,32 +633,47 @@ impl PhotoRustApp {
         // UML: GUI -> Eng : runProject() -> Config::readConfig() -> projectRunning
         match self.engine.run_project(spec) {
             Ok(_engine_cfg) => {
-                // UML: GUI -> Config : readLayoutConfig() -> show saved layout
-                match self.engine.config_store.read_layout_config() {
-                    Ok(layout) => {
-                        self.layout = layout;
-                        apply_photoshop_theme(ctx, self.layout.dark_mode);
-                    }
-                    Err(e) => {
-                        self.set_status(format!("Layout config warning: {e}"), true);
-                    }
-                }
-                self.canvas_error = None;
-                self.canvas_texture = None;
-                self.force_full_upload = true;
-                self.pan = Vec2::ZERO;
-                self.zoom = self.fit_zoom_for_default();
-                self.last_saved_label = None;
-                self.adjustments = Adjustments::default();
-                self.blur_radius = 0;
-                self.transform = None;
-                self.screen = Screen::Editor;
+                self.enter_new_project(ctx);
                 self.set_status("Project created — ready to edit", false);
             }
             Err(e) => {
                 self.canvas_error = Some(e.to_string());
             }
         }
+    }
+
+    fn open_image_file(&mut self, path: &std::path::Path, ctx: &egui::Context) {
+        match self.engine.open_image(path) {
+            Ok(()) => {
+                self.enter_new_project(ctx);
+                self.set_status(format!("Opened {}", path.display()), false);
+            }
+            Err(e) => self.set_status(format!("Could not open the image: {e}"), true),
+        }
+    }
+
+    /// Resets the editor for the project the engine has just created.
+    fn enter_new_project(&mut self, ctx: &egui::Context) {
+        // UML: GUI -> Config : readLayoutConfig() -> show saved layout
+        match self.engine.config_store.read_layout_config() {
+            Ok(layout) => {
+                self.layout = layout;
+                apply_photoshop_theme(ctx, self.layout.dark_mode);
+            }
+            Err(e) => {
+                self.set_status(format!("Layout config warning: {e}"), true);
+            }
+        }
+        self.canvas_error = None;
+        self.canvas_texture = None;
+        self.force_full_upload = true;
+        self.pan = Vec2::ZERO;
+        self.zoom = self.fit_zoom_for_default();
+        self.last_saved_label = None;
+        self.adjustments = Adjustments::default();
+        self.blur_radius = 0;
+        self.transform = None;
+        self.screen = Screen::Editor;
     }
 
     fn open_existing_project(&mut self, id: &str, ctx: &egui::Context) {
@@ -791,7 +812,7 @@ impl PhotoRustApp {
 
         thread::spawn(move || {
             let path = match kind {
-                FileDialogKind::Import => run_open_dialog(),
+                FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
                 FileDialogKind::Export => {
                     let start = dirs::picture_dir()
                         .or_else(dirs::home_dir)
@@ -826,6 +847,7 @@ impl PhotoRustApp {
             && let Some(path) = res.path
         {
             match res.kind {
+                FileDialogKind::Open => self.open_image_file(&path, ctx),
                 FileDialogKind::Import => match self.engine.import_image_as_layer(&path) {
                     Ok(_) => {
                         self.force_full_upload = true;
@@ -1137,184 +1159,6 @@ impl PhotoRustApp {
                 self.set_status(format!("Brush size: {:.0}px", self.brush_size), false);
             }
         }
-    }
-
-    fn render_projects_screen(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("projects_header").show(ctx, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                ui.heading(RichText::new("Photorust").strong().size(22.0));
-                ui.label(
-                    RichText::new("Layered Photo & Canvas Studio")
-                        .weak()
-                        .size(13.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if ui
-                        .button(RichText::new("+ New Project").strong())
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.canvas_error = None;
-                        self.new_name = format!("Project {}", self.projects_cache.len() + 1);
-                        self.screen = Screen::CanvasPicker;
-                    }
-                    let theme_label = if self.layout.dark_mode {
-                        "Light"
-                    } else {
-                        "Dark"
-                    };
-                    if ui.button(theme_label).clicked() {
-                        self.layout.dark_mode = !self.layout.dark_mode;
-                        apply_photoshop_theme(ctx, self.layout.dark_mode);
-                        let _ = self.engine.config_store.save_layout_config(&self.layout);
-                    }
-                    if ui.button("Refresh").clicked() {
-                        self.refresh_projects();
-                    }
-                    if ui.button("Quit").clicked() {
-                        self.dialog = Dialog::ConfirmCloseApp;
-                    }
-                });
-            });
-            ui.add_space(6.0);
-        });
-
-        if self.layout.show_status_bar {
-            self.render_status_bar(ctx);
-        }
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.add_space(10.0);
-            ui.horizontal(|ui| {
-                ui.label("Search:");
-                ui.add(
-                    egui::TextEdit::singleline(&mut self.search_query)
-                        .hint_text("Filter projects by name...")
-                        .desired_width(280.0),
-                );
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(
-                        RichText::new(format!("{} project(s)", self.projects_cache.len())).weak(),
-                    );
-                });
-            });
-            ui.add_space(12.0);
-            ui.separator();
-            ui.add_space(12.0);
-
-            let query = self.search_query.trim().to_lowercase();
-            let filtered: Vec<ProjectMeta> = self
-                .projects_cache
-                .iter()
-                .filter(|p| query.is_empty() || p.name.to_lowercase().contains(&query))
-                .cloned()
-                .collect();
-
-            if filtered.is_empty() {
-                ui.vertical_centered(|ui| {
-                    ui.add_space(80.0);
-                    ui.heading("No projects yet");
-                    ui.add_space(6.0);
-                    ui.label(
-                        RichText::new("Create a new canvas to start painting or editing images.")
-                            .weak(),
-                    );
-                    ui.add_space(16.0);
-                    if ui
-                        .button(RichText::new("  + Create Your First Project  ").size(16.0))
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.canvas_error = None;
-                        self.new_name = "Untitled Project".to_string();
-                        self.screen = Screen::CanvasPicker;
-                    }
-                });
-                return;
-            }
-
-            let mut open_id: Option<String> = None;
-            let mut rename_req: Option<(String, String)> = None;
-            let mut delete_req: Option<(String, String)> = None;
-
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                for proj in &filtered {
-                    egui::Frame::group(ui.style())
-                        .inner_margin(egui::Margin::same(12))
-                        .show(ui, |ui| {
-                            ui.horizontal(|ui| {
-                                let (swatch_rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(56.0, 40.0),
-                                    Sense::hover(),
-                                );
-                                if proj.background[3] == 0 {
-                                    draw_checkerboard(ui.painter(), swatch_rect, 8.0);
-                                } else {
-                                    ui.painter().rect_filled(
-                                        swatch_rect,
-                                        4.0,
-                                        Color32::from_rgb(
-                                            proj.background[0],
-                                            proj.background[1],
-                                            proj.background[2],
-                                        ),
-                                    );
-                                }
-                                ui.painter().rect_stroke(
-                                    swatch_rect,
-                                    4.0,
-                                    Stroke::new(1.0_f32, Color32::from_gray(120)),
-                                    egui::StrokeKind::Inside,
-                                );
-
-                                ui.add_space(8.0);
-                                ui.vertical(|ui| {
-                                    ui.label(RichText::new(&proj.name).strong().size(16.0));
-                                    let updated_local = proj
-                                        .updated_at
-                                        .with_timezone(&Local)
-                                        .format("%Y-%m-%d %H:%M:%S");
-                                    ui.label(
-                                        RichText::new(format!(
-                                            "{} × {} px  •  {} layer(s)  •  Updated {}",
-                                            proj.width, proj.height, proj.layer_count, updated_local
-                                        ))
-                                        .weak()
-                                        .size(12.0),
-                                    );
-                                });
-
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if ui.button("Delete").clicked() {
-                                            delete_req = Some((proj.id.clone(), proj.name.clone()));
-                                        }
-                                        if ui.button("Rename").clicked() {
-                                            rename_req = Some((proj.id.clone(), proj.name.clone()));
-                                        }
-                                        if ui.button(RichText::new("Open").strong()).clicked() {
-                                            open_id = Some(proj.id.clone());
-                                        }
-                                    },
-                                );
-                            });
-                        });
-                    ui.add_space(8.0);
-                }
-            });
-
-            if let Some(id) = open_id {
-                self.open_existing_project(&id, ctx);
-            }
-            if let Some((id, name)) = rename_req {
-                self.dialog = Dialog::RenameProject { id, name };
-            }
-            if let Some((id, name)) = delete_req {
-                self.dialog = Dialog::DeleteProject { id, name };
-            }
-        });
     }
 
     fn render_canvas_picker(&mut self, ctx: &egui::Context) {

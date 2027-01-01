@@ -636,3 +636,33 @@ fn move_tool_moves_or_copies_only_the_selected_pixels() {
         assert_eq!(selection(&h), Some((120, 20, 140, 60)));
     }
 }
+
+#[test]
+fn ago_words_the_age_of_a_file() {
+    let now = chrono::Utc::now();
+    for (seconds, words) in [
+        (-5, "just now"),
+        (59, "just now"),
+        (60, "1 minute ago"),
+        (3599, "59 minutes ago"),
+        (3600, "1 hour ago"),
+        (86399, "23 hours ago"),
+        (172800, "2 days ago"),
+    ] {
+        assert_eq!(super::home::ago(now - chrono::Duration::seconds(seconds), now), words);
+    }
+}
+
+#[test]
+fn opening_an_image_makes_a_project_of_its_size() {
+    let mut h = app("open_image");
+    let dir = std::env::temp_dir().join(format!("photorust_open_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("red box.png");
+    image::RgbaImage::from_pixel(40, 30, image::Rgba([255, 0, 0, 255])).save(&path).unwrap();
+    h.state_mut().engine.open_image(&path).unwrap();
+    let a = h.state().engine.active.as_ref().unwrap();
+    assert_eq!((a.meta.name.as_str(), a.meta.width, a.meta.height, a.layers.len()), ("red box", 40, 30, 1));
+    assert_eq!(a.layers[0].get_pixel(39, 29), [255, 0, 0, 255]);
+    assert!(h.state_mut().engine.open_image(&dir.join("missing.png")).is_err());
+}
