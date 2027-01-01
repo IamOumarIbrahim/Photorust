@@ -2835,14 +2835,15 @@ fn apply_photoshop_theme(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(visuals);
 }
 
-/// Inter is the closest installed match for the reference font; egui's own font is the fallback.
+/// Source Sans 3 (SIL OFL, see assets/fonts) is the closest open match for the reference
+/// font; egui's own fonts remain the fallback.
 fn load_ui_font(ctx: &egui::Context) {
-    let Ok(bytes) = std::fs::read("/usr/share/fonts/inter/InterVariable.ttf") else {
-        return;
-    };
+    let bytes = include_bytes!("../assets/fonts/SourceSans3-Regular.ttf");
+    // Source Sans draws small for its size, so it is scaled to match the reference text.
+    let tweak = egui::FontTweak { scale: 1.08, ..Default::default() };
     let mut fonts = egui::FontDefinitions::default();
-    fonts.font_data.insert("inter".into(), egui::FontData::from_owned(bytes).into());
-    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "inter".into());
+    fonts.font_data.insert("source-sans".into(), egui::FontData::from_static(bytes).tweak(tweak).into());
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "source-sans".into());
     ctx.set_fonts(fonts);
 }
 
