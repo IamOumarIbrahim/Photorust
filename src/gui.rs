@@ -18,6 +18,8 @@ use crate::projects::ProjectMeta;
 mod layers_panel;
 #[path = "workspace.rs"]
 mod workspace;
+#[path = "select_crop.rs"]
+mod select_crop;
 #[path = "style_dialog.rs"]
 mod style_dialog;
 
@@ -68,7 +70,6 @@ enum Icon {
     Lock(bool),
     Plus,
     Trash,
-    Clear,
     /// (vertical axis, 0 = start, 0.5 = center, 1 = end)
     Align(bool, f32),
 }
@@ -118,10 +119,6 @@ fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(at(-7.0, -5.0), at(7.0, -5.0));
             line(at(-2.5, -8.0), at(2.5, -8.0));
             boxed(at(-5.0, -5.0), at(5.0, 8.0));
-        }
-        Icon::Clear => {
-            boxed(at(-7.0, -7.0), at(7.0, 7.0));
-            line(at(-7.0, 7.0), at(7.0, -7.0));
         }
         Icon::Align(vertical, f) => {
             // `u` runs along the aligned axis, `v` across it.
@@ -238,6 +235,11 @@ pub struct PhotoRustApp {
     brush_hardness: f32,
     /// Alt+drag in progress: start point, size and hardness.
     brush_resize: Option<(Pos2, f32, f32)>,
+    last_marquee_tool: ToolKind,
+    marquee_menu_open: bool,
+    /// Where a marquee drag started, in canvas pixels.
+    marquee_start: Option<Pos2>,
+    crop: select_crop::CropState,
     fill_tolerance: u8,
     shape_filled: bool,
     show_transform_controls: bool,
@@ -335,6 +337,10 @@ impl PhotoRustApp {
             brush_opacity: 1.0,
             brush_hardness: 0.7,
             brush_resize: None,
+            last_marquee_tool: ToolKind::MarqueeRect,
+            marquee_menu_open: false,
+            marquee_start: None,
+            crop: Default::default(),
             fill_tolerance: 18,
             shape_filled: false,
             show_transform_controls: false,
@@ -382,6 +388,7 @@ impl PhotoRustApp {
         self.tool = tool;
         match tool {
             ToolKind::Rect | ToolKind::Ellipse => self.last_shape_tool = tool,
+            t if t.is_marquee() => self.last_marquee_tool = tool,
             _ => {}
         }
     }
@@ -490,8 +497,17 @@ impl PhotoRustApp {
             self.set_status("Nothing to copy: the layer is empty", true);
             return;
         }
-        let (x0, y0, x1, y1) = layer.content_bounds();
-        let mut crop = layer.clone();
+        let mut source = layer.clone();
+        if let Some(sel) = self.engine.active.as_ref().and_then(|a| a.selection) {
+            let blank = crate::canvas::Layer::new_transparent(String::new(), String::new(), 1, 1);
+            sel.keep_outside(&mut source, &blank, (i32::MIN, i32::MIN, i32::MAX, i32::MAX));
+            if source.pixels.chunks_exact(4).all(|p| p[3] == 0) {
+                self.set_status("Nothing to copy: the selection is empty", true);
+                return;
+            }
+        }
+        let (x0, y0, x1, y1) = source.content_bounds();
+        let mut crop = source;
         crop.reframe(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
         let image = arboard::ImageData {
             width: crop.width as usize,
@@ -1052,6 +1068,16 @@ impl PhotoRustApp {
             return;
         }
 
+        // With a selection, Delete and Backspace clear what is selected.
+        let selected = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+        if selected && (pressed(egui::Key::Delete) || pressed(egui::Key::Backspace)) {
+            match self.engine.clear_active_layer() {
+                Ok(()) => self.force_full_upload = true,
+                Err(e) => self.set_status(e.to_string(), true),
+            }
+            return;
+        }
+
         // Delete key deletes active layer
         if pressed(egui::Key::Delete) {
             match self.engine.delete_active_layer() {
@@ -1064,12 +1090,20 @@ impl PhotoRustApp {
             return;
         }
 
+        if self.handle_selection_keys(ctx) {
+            return;
+        }
+
         // Single-key Photoshop tool & color shortcuts
         if !ctrl && !alt {
             if pressed(egui::Key::X) {
                 self.swap_fg_bg();
             } else if pressed(egui::Key::D) {
                 self.reset_fg_bg();
+            } else if pressed(egui::Key::M) {
+                self.select_tool(self.last_marquee_tool);
+            } else if pressed(egui::Key::C) {
+                self.select_tool(ToolKind::Crop);
             } else if pressed(egui::Key::V) {
                 self.select_tool(ToolKind::Move);
             } else if pressed(egui::Key::B) {
@@ -1656,6 +1690,8 @@ impl PhotoRustApp {
                         }
                     });
 
+                    self.select_menu(ui);
+
                     ui.menu_button("View", |ui| {
                         if ui.button("Zoom In\tCtrl++").clicked() {
                             self.zoom = (self.zoom * 1.25).min(16.0);
@@ -1790,6 +1826,10 @@ impl PhotoRustApp {
                                     .size(11.5),
                             );
                         }
+                        ToolKind::Crop => self.crop_options(ui),
+                        ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
+                            self.marquee_options(ui);
+                        }
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
                         }
@@ -1855,11 +1895,11 @@ impl PhotoRustApp {
     }
 
     fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
-        use RailItem::{Later, Shapes, Tool};
+        use RailItem::{Later, Marquee, Shapes, Tool};
         const ROWS: [[RailItem; 2]; 9] = [
-            [Tool(ToolKind::Move, "Move (V)"), Later(Glyph::Marquee, "Marquee")],
+            [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Later(Glyph::Lasso, "Lasso"), Later(Glyph::QuickSelect, "Quick Selection")],
-            [Later(Glyph::Crop, "Crop"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
+            [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Later(Glyph::Healing, "Healing"), Tool(ToolKind::Brush, "Brush (B)")],
             [Later(Glyph::Stamp, "Clone Stamp"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Tool(ToolKind::Fill, "Fill Bucket (G)"), Later(Glyph::Smudge, "Smudge")],
@@ -1876,6 +1916,7 @@ impl PhotoRustApp {
                         Tool(tool, tip) => self.tool_icon_btn(ui, size, tool, false, tip),
                         Later(glyph, name) => later_button(ui, size, glyph, name),
                         Shapes => self.shapes_button(ui, size),
+                        Marquee => self.marquee_button(ui, size),
                     }
                 }
             });
@@ -2219,6 +2260,8 @@ impl PhotoRustApp {
             // The drag belongs to the view or to the brush settings.
         } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
+        } else if self.tool == ToolKind::Crop {
+            self.handle_crop(&response, &clipped_painter, canvas_rect, (cw, ch));
         } else {
             self.handle_canvas_tool_interaction(
                 &response,
@@ -2255,6 +2298,8 @@ impl PhotoRustApp {
                 }
             }
         }
+
+        self.draw_selection(&clipped_painter, canvas_rect);
 
         if let Some((at, ..)) = self.brush_resize {
             self.draw_brush_resize(&clipped_painter, at);
@@ -2465,7 +2510,7 @@ impl PhotoRustApp {
                 self.engine.set_active_layer(idx);
             }
         }
-        let edits = !matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper);
+        let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_marquee());
         if edits && self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) {
             if begins {
                 self.set_status("The layer is locked", true);
@@ -2548,6 +2593,7 @@ impl PhotoRustApp {
                             )
                         {
                             if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.clip_to_selection(Some(r));
                                 active.mark_dirty_rect(r);
                             }
                         }
@@ -2575,6 +2621,7 @@ impl PhotoRustApp {
                         )
                     {
                         if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.clip_to_selection(Some(r));
                                 active.mark_dirty_rect(r);
                             }
                     }
@@ -2598,6 +2645,7 @@ impl PhotoRustApp {
                             )
                         {
                             if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.clip_to_selection(Some(r));
                                 active.mark_dirty_rect(r);
                             }
                         }
@@ -2627,6 +2675,7 @@ impl PhotoRustApp {
                                 ch as u32,
                             );
                             if count > 0 {
+                                active.clip_to_selection(None);
                                 active.mark_dirty();
                                 self.force_full_upload = true;
                             }
@@ -2728,6 +2777,7 @@ impl PhotoRustApp {
                                 stroke_w,
                             );
                         }
+                        active.clip_to_selection(None);
                         active.mark_dirty();
                         self.force_full_upload = true;
                     }
@@ -2742,7 +2792,10 @@ impl PhotoRustApp {
                     }
                 }
             }
-            ToolKind::Hand => {}
+            ToolKind::Hand | ToolKind::Crop => {}
+            ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
+                self.handle_marquee(response, cw, ch, to_canvas);
+            }
         }
     }
 
@@ -3137,16 +3190,15 @@ fn draw_tool_button_bg(ui: &egui::Ui, rect: Rect, active: bool, hovered: bool) {
 enum RailItem {
     Tool(ToolKind, &'static str),
     Shapes,
+    Marquee,
     /// A tool from the reference screens that is not built yet.
     Later(Glyph, &'static str),
 }
 
 #[derive(Clone, Copy)]
 enum Glyph {
-    Marquee,
     Lasso,
     QuickSelect,
-    Crop,
     Healing,
     Stamp,
     Smudge,
@@ -3172,24 +3224,10 @@ fn later_button(ui: &mut egui::Ui, size: Vec2, glyph: Glyph, name: &str) {
         p.circle_filled(c + Vec2::new(x, y), r, col);
     };
     match glyph {
-        Glyph::Marquee => {
-            for x in [-8.0, -2.0, 4.0] {
-                line(&[(x, -6.0), (x + 4.0, -6.0)]);
-                line(&[(x, 6.0), (x + 4.0, 6.0)]);
-            }
-            for y in [-6.0, 2.0] {
-                line(&[(-8.0, y), (-8.0, y + 4.0)]);
-                line(&[(8.0, y), (8.0, y + 4.0)]);
-            }
-        }
         Glyph::Lasso => line(&[(-5.0, 8.0), (-3.0, 3.0), (-8.0, -3.0), (-1.0, -7.0), (8.0, -5.0), (5.0, 2.0), (-3.0, 3.0)]),
         Glyph::QuickSelect => {
             p.circle_stroke(c + Vec2::new(-3.0, 3.0), 5.0, pen);
             line(&[(1.0, -1.0), (8.0, -8.0)]);
-        }
-        Glyph::Crop => {
-            line(&[(-5.0, -9.0), (-5.0, 5.0), (9.0, 5.0)]);
-            line(&[(-9.0, -5.0), (5.0, -5.0), (5.0, 9.0)]);
         }
         Glyph::Healing => {
             line(&[(-8.0, 3.0), (3.0, -8.0), (8.0, -3.0), (-3.0, 8.0), (-8.0, 3.0)]);
@@ -3303,6 +3341,14 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
             painter.line_segment([c + Vec2::new(-4.0, -3.0), c + Vec2::new(-4.0, -8.0)], s);
             painter.line_segment([c + Vec2::new(0.0, -3.0), c + Vec2::new(0.0, -9.0)], s);
             painter.line_segment([c + Vec2::new(4.0, -3.0), c + Vec2::new(4.0, -7.0)], s);
+        }
+        ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
+            select_crop::draw_marquee_icon(painter, c, tool, col);
+        }
+        ToolKind::Crop => {
+            for pts in [[(-5.0, -9.0), (-5.0, 5.0), (9.0, 5.0)], [(-9.0, -5.0), (5.0, -5.0), (5.0, 9.0)]] {
+                painter.add(egui::Shape::line(pts.map(|(x, y)| c + Vec2::new(x, y)).to_vec(), s));
+            }
         }
         ToolKind::Zoom => {
             painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.5, s);

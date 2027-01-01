@@ -19,9 +19,19 @@ pub enum ToolKind {
     Ellipse,
     Hand,
     Zoom,
+    MarqueeRect,
+    MarqueeEllipse,
+    MarqueeRow,
+    MarqueeColumn,
+    Crop,
 }
 
 impl ToolKind {
+    pub fn is_marquee(self) -> bool {
+        use ToolKind::*;
+        matches!(self, MarqueeRect | MarqueeEllipse | MarqueeRow | MarqueeColumn)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ToolKind::Move => "Move (V)",
@@ -33,6 +43,58 @@ impl ToolKind {
             ToolKind::Ellipse => "Ellipse (O)",
             ToolKind::Hand => "Hand (H)",
             ToolKind::Zoom => "Zoom (Z)",
+            ToolKind::MarqueeRect => "Rectangular Marquee (M)",
+            ToolKind::MarqueeEllipse => "Elliptical Marquee (M)",
+            ToolKind::MarqueeRow => "Single Row Marquee",
+            ToolKind::MarqueeColumn => "Single Column Marquee",
+            ToolKind::Crop => "Crop (C)",
+        }
+    }
+}
+
+/// The selected part of the canvas: a box or the ellipse inside it, possibly inverted.
+/// `x1` and `y1` are exclusive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Selection {
+    pub x0: i32,
+    pub y0: i32,
+    pub x1: i32,
+    pub y1: i32,
+    pub ellipse: bool,
+    pub inverted: bool,
+}
+
+impl Selection {
+    /// Whether the canvas pixel is selected, judged at its centre.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        let mut inside = x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1;
+        if inside && self.ellipse {
+            let (rx, ry) = ((self.x1 - self.x0) as f32 / 2.0, (self.y1 - self.y0) as f32 / 2.0);
+            let dx = (x as f32 + 0.5 - self.x0 as f32 - rx) / rx;
+            let dy = (y as f32 + 0.5 - self.y0 as f32 - ry) / ry;
+            inside = dx * dx + dy * dy <= 1.0;
+        }
+        inside != self.inverted
+    }
+
+    /// Puts back every unselected pixel of `layer` inside `area` (canvas coordinates)
+    /// as it was in `before`.
+    pub fn keep_outside(&self, layer: &mut Layer, before: &Layer, area: (i32, i32, i32, i32)) {
+        let (left, right) = (area.0.max(layer.x), area.2.min(layer.x + layer.width as i32));
+        let (top, bottom) = (area.1.max(layer.y), area.3.min(layer.y + layer.height as i32));
+        for cy in top..bottom {
+            for cx in left..right {
+                if self.contains(cx, cy) {
+                    continue;
+                }
+                let (bx, by) = (cx - before.x, cy - before.y);
+                let old = if bx >= 0 && by >= 0 && (bx as u32) < before.width && (by as u32) < before.height {
+                    before.get_pixel(bx as u32, by as u32)
+                } else {
+                    [0; 4]
+                };
+                layer.set_pixel((cx - layer.x) as u32, (cy - layer.y) as u32, old);
+            }
         }
     }
 }

@@ -485,3 +485,116 @@ fn alt_right_drag_left_and_up_shrinks_and_softens_within_limits() {
         assert!((h.state().brush_hardness - hardness).abs() < 0.001);
     }
 }
+
+fn selection(h: &App) -> Option<(i32, i32, i32, i32)> {
+    h.state().engine.active.as_ref().unwrap().selection.map(|s| (s.x0, s.y0, s.x1, s.y1))
+}
+
+fn size(h: &App) -> (u32, u32) {
+    let meta = &h.state().engine.active.as_ref().unwrap().meta;
+    (meta.width, meta.height)
+}
+
+#[test]
+fn marquee_limits_fill_brush_and_delete_to_the_selection() {
+    let mut h = app("marquee");
+    key(&mut h, Key::M, Modifiers::NONE);
+    drag(&mut h, (50.0, 50.0), (100.0, 100.0));
+    assert_eq!(selection(&h), Some((50, 50, 100, 100)));
+
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    assert_eq!((px(&mut h, 75, 75), px(&mut h, 25, 25), px(&mut h, 100, 100)), (BLACK, WHITE, WHITE));
+    assert!(h.state_mut().engine.undo());
+
+    key(&mut h, Key::B, Modifiers::NONE);
+    h.state_mut().brush_size = 10.0;
+    drag(&mut h, (20.0, 75.0), (180.0, 75.0));
+    assert_eq!((px(&mut h, 75, 75), px(&mut h, 25, 75), px(&mut h, 150, 75)), (BLACK, WHITE, WHITE));
+
+    key(&mut h, Key::Delete, Modifiers::NONE);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers[0].get_pixel(75, 75)[3], 0);
+    assert_eq!(px(&mut h, 25, 25), WHITE);
+
+    key(&mut h, Key::D, Modifiers::CTRL);
+    assert_eq!(selection(&h), None);
+}
+
+#[test]
+fn elliptical_and_inverted_selections_leave_the_right_pixels() {
+    let mut h = app("ellipse_select");
+    h.state_mut().tool = ToolKind::MarqueeEllipse;
+    steps(&mut h);
+    drag(&mut h, (50.0, 50.0), (150.0, 150.0));
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    // The centre is inside the circle, the box corner is not.
+    assert_eq!((px(&mut h, 100, 100), px(&mut h, 53, 53)), (BLACK, WHITE));
+    assert!(h.state_mut().engine.undo());
+    key(&mut h, Key::I, Modifiers::CTRL | Modifiers::SHIFT);
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    assert_eq!((px(&mut h, 100, 100), px(&mut h, 53, 53), px(&mut h, 5, 5)), (WHITE, BLACK, BLACK));
+}
+
+#[test]
+fn a_click_deselects_and_row_and_column_select_one_pixel_line() {
+    let mut h = app("line_select");
+    key(&mut h, Key::A, Modifiers::CTRL);
+    assert_eq!(selection(&h), Some((0, 0, 200, 200)));
+    h.state_mut().tool = ToolKind::MarqueeRect;
+    steps(&mut h);
+    let p = at(&h, 30.0, 30.0);
+    move_to(&mut h, p);
+    button(&mut h, p, true);
+    button(&mut h, p, false);
+    steps(&mut h);
+    assert_eq!(selection(&h), None);
+    h.state_mut().tool = ToolKind::MarqueeRow;
+    drag(&mut h, (20.0, 20.0), (60.0, 60.5));
+    assert_eq!(selection(&h), Some((0, 60, 200, 61)));
+    h.state_mut().tool = ToolKind::MarqueeColumn;
+    drag(&mut h, (20.0, 20.0), (60.5, 60.0));
+    assert_eq!(selection(&h), Some((60, 0, 61, 200)));
+}
+
+/// Like `px`, for a canvas of any width.
+fn pixel(h: &mut App, x: usize, y: usize) -> [u8; 3] {
+    let width = size(h).0 as usize;
+    let c = h.state_mut().engine.active.as_mut().unwrap().composite();
+    <[u8; 3]>::try_from(&c[(y * width + x) * 4..][..3]).unwrap()
+}
+
+#[test]
+fn crop_drag_and_enter_cuts_the_canvas_and_undo_restores_it() {
+    let mut h = app("crop");
+    h.state_mut().engine.active.as_mut().unwrap().layers[0].set_pixel(60, 70, [0, 0, 0, 255]);
+    key(&mut h, Key::C, Modifiers::NONE);
+    drag(&mut h, (0.0, 0.0), (50.0, 60.0));
+    drag(&mut h, (200.0, 200.0), (150.0, 160.0));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(size(&h), (100, 100));
+    assert_eq!(pixel(&mut h, 10, 10), BLACK);
+    assert!(h.state_mut().engine.undo());
+    assert_eq!(size(&h), (200, 200));
+    assert_eq!(pixel(&mut h, 60, 70), BLACK);
+    assert!(h.state_mut().engine.redo());
+    assert_eq!(size(&h), (100, 100));
+
+    // A saved, cropped project reopens at its new size with the same picture.
+    h.state_mut().engine.save_project().unwrap();
+    let id = h.state().engine.active.as_ref().unwrap().meta.id.clone();
+    h.state_mut().engine.open_project(&id).unwrap();
+    assert_eq!(size(&h), (100, 100));
+    assert_eq!(pixel(&mut h, 10, 10), BLACK);
+}
+
+#[test]
+fn crop_too_small_is_refused_and_escape_resets_the_box() {
+    let mut h = app("crop_small");
+    assert!(h.state_mut().engine.crop(0, 0, 15, 100).is_err());
+    assert!(h.state_mut().engine.crop(0, 0, 16, 16).is_ok());
+    assert!(h.state_mut().engine.undo());
+    key(&mut h, Key::C, Modifiers::NONE);
+    drag(&mut h, (0.0, 0.0), (80.0, 80.0));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(size(&h), (200, 200));
+}
