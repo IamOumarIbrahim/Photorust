@@ -132,6 +132,35 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Moves the active layer's content to `x`, `y` and scales it to `w` by `h`.
+    /// A type layer only moves.
+    pub fn set_layer_box(&mut self, x: i32, y: i32, w: u32, h: u32) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        let layer = active.current_layer().ok_or(PhotoRustError::NoActiveProject)?;
+        if layer.locked {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        let (x0, y0, x1, y1) = layer.content_bounds();
+        if layer.is_empty_kind() || x1 <= x0 || y1 <= y0 {
+            return Err(PhotoRustError::NoPixels);
+        }
+        let (old_w, old_h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        let (w, h) = if layer.text.is_some() { (old_w, old_h) } else { (w.clamp(1, 30_000), h.clamp(1, 30_000)) };
+        self.edit_layer("Transform", |a| {
+            let layer = a.current_layer_mut().ok_or(PhotoRustError::NoActiveProject)?;
+            if (w, h) != (old_w, old_h) {
+                layer.reframe(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
+                let picture = image::RgbaImage::from_raw(old_w, old_h, std::mem::take(&mut layer.pixels)).ok_or(PhotoRustError::NoPixels)?;
+                layer.pixels = image::imageops::resize(&picture, w, h, image::imageops::FilterType::Triangle).into_raw();
+                (layer.width, layer.height) = (w, h);
+            }
+            let (bx, by, ..) = layer.content_bounds();
+            layer.translate(x - bx as i32, y - by as i32, cw, ch);
+            Ok(())
+        })
+    }
+
     /// Makes or releases the active layer's clipping mask.
     pub fn toggle_clipping(&mut self) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;

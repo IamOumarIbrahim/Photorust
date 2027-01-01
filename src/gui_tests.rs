@@ -1436,3 +1436,57 @@ fn clipping_mask_shows_a_layer_only_where_the_one_below_has_pixels() {
     key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::ALT);
     assert_eq!(px(&mut h, 150, 150), [0, 0, 255]);
 }
+
+#[test]
+fn mask_density_and_feather_soften_without_changing_the_painted_mask() {
+    let mut mask = crate::mask::Mask::filled(20, 1, 0);
+    (10..20).for_each(|x| mask.set(x, 0, 255));
+    assert_eq!((mask.coverage(0, 0), mask.coverage(19, 0)), (0, 255));
+    mask.density = 60;
+    assert_eq!((mask.coverage(0, 0), mask.coverage(19, 0)), (102, 255));
+    mask.density = 100;
+    mask.set_feather(2.0);
+    assert!(mask.coverage(9, 0) > 0 && mask.coverage(10, 0) < 255);
+    assert_eq!((mask.value(9, 0), mask.value(10, 0)), (0, 255));
+    mask.set_feather(0.0);
+    assert_eq!(mask.coverage(9, 0), 0);
+}
+
+#[test]
+fn layer_properties_move_and_resize_the_layer() {
+    let mut h = app("layer_box");
+    filled_square(&mut h);
+    h.state_mut().engine.set_layer_box(10, 20, 80, 20).unwrap();
+    assert_eq!(bounds(&h), (10.0, 20.0, 90.0, 40.0));
+    assert!(h.state_mut().engine.undo());
+    assert_ne!(bounds(&h), (10.0, 20.0, 90.0, 40.0));
+}
+
+#[test]
+fn clicking_a_history_step_goes_back_to_it() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("history_click");
+    filled_square(&mut h);
+    h.state_mut().show_panel(super::workspace::Panel::History);
+    steps(&mut h);
+    h.get_by_label("Open").click();
+    steps(&mut h);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().history_len(), (0, 2));
+}
+
+#[test]
+fn alt_click_on_the_line_between_layers_clips_the_upper_one() {
+    let mut h = app("alt_clip");
+    filled_square(&mut h);
+    let (_, row) = *h.state().layer_rows.iter().find(|(i, _)| *i == 1).unwrap();
+    let pos = Pos2::new(row.center().x, row.bottom() - 2.0);
+    h.input_mut().modifiers = Modifiers::ALT;
+    move_to(&mut h, pos);
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT });
+        h.step();
+    }
+    h.input_mut().modifiers = Modifiers::NONE;
+    steps(&mut h);
+    assert!(h.state().engine.active.as_ref().unwrap().layers[1].clipped);
+}

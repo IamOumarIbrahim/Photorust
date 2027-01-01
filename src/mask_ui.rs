@@ -72,7 +72,7 @@ impl PhotoRustApp {
         // The brush engine paints pictures, so lend it the touched patch of the mask as gray.
         let mut patch = Layer::new_transparent(String::new(), String::new(), (x1 - x0) as u32, (y1 - y0) as u32);
         for (i, px) in patch.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let v = mask.coverage(x0 + i as i32 % (x1 - x0), y0 + i as i32 / (x1 - x0));
+            let v = mask.value(x0 + i as i32 % (x1 - x0), y0 + i as i32 / (x1 - x0));
             *px = [v, v, v, 255];
         }
         patch.draw_stroke(
@@ -113,6 +113,38 @@ impl PhotoRustApp {
         }
         self.picking_white_balance = false;
         self.force_full_upload = true;
+    }
+
+    /// Density, feather and invert for the active layer's mask.
+    pub(super) fn mask_properties(&mut self, ui: &mut egui::Ui) {
+        let Some(mask) = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|l| l.mask.as_ref()) else {
+            return;
+        };
+        let (mut density, mut feather) = (mask.density, mask.feather());
+        ui.strong("Layer Mask");
+        let d = ui.add(egui::Slider::new(&mut density, 0..=100).suffix("%").text("Density"));
+        let f = ui.add(egui::Slider::new(&mut feather, 0.0..=100.0).suffix(" px").logarithmic(true).text("Feather"));
+        let started = [&d, &f].iter().any(|r| r.drag_started() || (r.changed() && !r.dragged()));
+        if started {
+            self.engine.push_undo_snapshot("Mask Properties");
+        }
+        if (d.changed() || f.changed())
+            && let Some(active) = self.engine.active.as_mut()
+            && let Some(mask) = active.current_layer_mut().and_then(|l| l.mask.as_mut())
+        {
+            mask.density = density;
+            mask.set_feather(feather);
+            active.mark_dirty();
+            self.force_full_upload = true;
+        }
+        if ui.button("Invert Mask").clicked() {
+            let done = self.engine.invert_mask();
+            if let Err(e) = done {
+                self.set_status(e.to_string(), true);
+            }
+            self.force_full_upload = true;
+        }
+        ui.separator();
     }
 
     /// Properties of an adjustment layer. Returns false for other layers.

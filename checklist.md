@@ -51,7 +51,7 @@ A box is ticked only when a test passes for it.
 - [x] Blur, Sharpen, Smudge
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing
-- [ ] History panel steps are clickable (named steps; clicking not yet tested)
+- [x] History panel steps are clickable, with named steps
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
 - [ ] Type: wrapping text boxes (rotation works through Free Transform)
 - [ ] Pen and Paths
@@ -71,7 +71,8 @@ A box is ticked only when a test passes for it.
 Where an item extends one above, it adds what the new screen shows.
 - [x] Adjustment layer menu at the foot of Layers: Brightness/Contrast, Levels, Curves, Exposure, Hue/Saturation, Color Balance, Black & White, Photo Filter (82)
 - [x] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
-- [ ] Layer mask properties: density, feather, Select and Mask, Color Range, Invert (97)
+- [x] Layer mask properties: density, feather, Invert (97)
+- [ ] Layer mask: Select and Mask and Color Range buttons (97)
 - [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84)
 - [ ] Select Subject button in the selection options bar (84)
 - [ ] Select Subject progress window with Cancel (85)
@@ -93,7 +94,8 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Adjust colors popup on the floating bar (116)
 - [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
 - [ ] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
-- [ ] Layer properties: W, H, X, Y, angle, flip, align and quick actions (123)
+- [x] Layer properties: W, H, X, Y, flip and align (123)
+- [ ] Layer properties: angle field and quick actions (123)
 
 ## Batch 8: screens 127 to 155 (GTA poster and 2027 videos)
 Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
@@ -103,7 +105,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
 - [ ] Filter Gallery (132)
 - [x] Clipping masks with Ctrl+Alt+G and the layer menu (133)
-- [ ] Alt+click between two layers to clip (133)
+- [x] Alt+click between two layers to clip (133)
 - [ ] Smart filters (133; needs Smart Objects)
 - [x] Alt+click a mask to view it on the canvas (135)
 - [ ] Rotate View angle field and Reset View (136; extends Rotate View)

@@ -14,11 +14,24 @@ pub struct Mask {
     /// Coverage outside the buffer.
     pub outside: u8,
     pub disabled: bool,
+    /// Percent; below 100 the hidden parts show through.
+    #[serde(default = "full")]
+    pub density: u8,
+    /// Blur radius of the edges in pixels.
+    #[serde(default)]
+    feather: f32,
+    /// The blurred copy of `data`, made when first needed.
+    #[serde(skip)]
+    soft: std::sync::OnceLock<Vec<u8>>,
+}
+
+fn full() -> u8 {
+    100
 }
 
 impl Mask {
     pub fn filled(width: u32, height: u32, value: u8) -> Self {
-        Self { x: 0, y: 0, width, height, data: vec![value; width as usize * height as usize], outside: value, disabled: false }
+        Self { x: 0, y: 0, width, height, data: vec![value; width as usize * height as usize], outside: value, disabled: false, density: 100, feather: 0.0, soft: Default::default() }
     }
 
     fn index(&self, cx: i32, cy: i32) -> Option<usize> {
@@ -27,20 +40,45 @@ impl Mask {
             .then(|| y as usize * self.width as usize + x as usize)
     }
 
-    pub fn coverage(&self, cx: i32, cy: i32) -> u8 {
+    /// The mask as painted.
+    pub fn value(&self, cx: i32, cy: i32) -> u8 {
         self.index(cx, cy).map_or(self.outside, |i| self.data[i])
+    }
+
+    /// How much shows, with feather and density applied.
+    pub fn coverage(&self, cx: i32, cy: i32) -> u8 {
+        let value = self.index(cx, cy).map_or(self.outside, |i| if self.feather > 0.0 { self.soft()[i] } else { self.data[i] });
+        255 - (u32::from(255 - value) * u32::from(self.density) / 100) as u8
+    }
+
+    fn soft(&self) -> &[u8] {
+        self.soft.get_or_init(|| {
+            image::GrayImage::from_raw(self.width, self.height, self.data.clone())
+                .map_or_else(|| self.data.clone(), |picture| image::imageops::blur(&picture, self.feather).into_raw())
+        })
+    }
+
+    pub fn feather(&self) -> f32 {
+        self.feather
+    }
+
+    pub fn set_feather(&mut self, radius: f32) {
+        self.feather = radius.max(0.0);
+        self.soft.take();
     }
 
     /// Writes one canvas pixel; pixels outside the buffer are left alone.
     pub fn set(&mut self, cx: i32, cy: i32, value: u8) {
         if let Some(i) = self.index(cx, cy) {
             self.data[i] = value;
+            self.soft.take();
         }
     }
 
     pub fn invert(&mut self) {
         self.data.iter_mut().for_each(|v| *v = 255 - *v);
         self.outside = 255 - self.outside;
+        self.soft.take();
     }
 
     pub fn resample(&mut self, kx: f32, ky: f32) {
@@ -51,6 +89,7 @@ impl Mask {
         };
         self.data = image::imageops::resize(&source, w, h, image::imageops::FilterType::Triangle).into_raw();
         (self.width, self.height) = (w, h);
+        self.soft.take();
         (self.x, self.y) = ((self.x as f32 * kx).round() as i32, (self.y as f32 * ky).round() as i32);
     }
 }

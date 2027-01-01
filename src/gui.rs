@@ -284,6 +284,8 @@ pub struct PhotoRustApp {
     type_style: crate::text::CharStyle,
     type_align: u8,
     type_undo_taken: bool,
+    /// Where each Layers row was drawn.
+    layer_rows: Vec<(usize, Rect)>,
     /// What the canvas shows: the picture, one channel or the active mask.
     view: View,
     /// The next canvas click sets the white balance.
@@ -429,6 +431,7 @@ impl PhotoRustApp {
             type_style: Default::default(),
             type_align: 0,
             type_undo_taken: false,
+            layer_rows: Vec::new(),
             view: View::default(),
             picking_white_balance: false,
             preferences: None,
@@ -1112,7 +1115,7 @@ impl PhotoRustApp {
             View::Mask => {
                 let Some(mask) = active.current_layer().and_then(|l| l.mask.as_ref()) else { return };
                 for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
-                    let v = mask.coverage((i % width) as i32, (i / width) as i32);
+                    let v = mask.value((i % width) as i32, (i / width) as i32);
                     p.copy_from_slice(&[v, v, v, 255]);
                 }
             }

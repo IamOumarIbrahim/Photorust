@@ -201,10 +201,10 @@ pub fn read(data: &[u8]) -> Result<(u32, u32, Vec<Layer>)> {
                     if id == -2 {
                         if let Some((rect, outside, flags)) = rec.mask {
                             let (mw, mh) = extent(rect);
-                            mask = Some(Mask {
-                                x: rect[1], y: rect[0], width: mw as u32, height: mh as u32,
-                                data: body.planes(mw, mh, 1)?, outside, disabled: flags & 2 != 0,
-                            });
+                            let mut read = Mask::filled(mw as u32, mh as u32, outside);
+                            (read.x, read.y, read.disabled) = (rect[1], rect[0], flags & 2 != 0);
+                            read.data = body.planes(mw, mh, 1)?;
+                            mask = Some(read);
                         }
                     } else if id >= -1 && w * h > 0 {
                         put(&mut rgba, id, gray, &body.planes(w, h, 1)?);
@@ -285,7 +285,9 @@ fn write_record(records: &mut Vec<u8>, pixels: &mut Vec<u8>, layer: Option<&Laye
         channel(records, id, plane);
     }
     if let Some(m) = mask {
-        channel(records, -2, m.data.clone());
+        // PSD is given the mask as it looks, so density and feather are kept in the result.
+        let shown = (0..m.data.len() as u32).map(|i| m.coverage(m.x + (i % m.width) as i32, m.y + (i / m.width) as i32));
+        channel(records, -2, shown.collect());
     }
     let key = layer.map_or(b"norm", |l| KEYS.iter().find(|(m, _)| *m == l.style.blend).map_or(b"norm", |(_, k)| *k));
     records.extend(b"8BIM");

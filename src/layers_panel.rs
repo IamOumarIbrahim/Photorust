@@ -56,6 +56,7 @@ impl PhotoRustApp {
         let mut action = None;
         let mut rename = None;
         let mut rows = Vec::with_capacity(count);
+        self.layer_rows.clear();
         egui::ScrollArea::vertical()
             .id_salt("layer_rows")
             .max_height((ui.available_height() - 30.0).max(40.0))
@@ -195,7 +196,18 @@ impl PhotoRustApp {
                             );
                         }
                     }
-                    if row.clicked() || row.secondary_clicked() {
+                    self.layer_rows.push((idx, rect));
+                    // Alt+click on the line between two layers clips the upper one.
+                    let line = row.interact_pointer_pos().filter(|_| row.clicked() && ui.input(|i| i.modifiers.alt));
+                    if let Some(at) = line {
+                        if at.y > rect.bottom() - 8.0 {
+                            action = Some(Action::Clip(idx));
+                        } else if at.y < rect.top() + 8.0 && idx + 1 < self.engine.active.as_ref().map_or(0, |a| a.layers.len()) {
+                            action = Some(Action::Clip(idx + 1));
+                        }
+                    }
+                    if row.clicked() && line.is_some() {
+                    } else if row.clicked() || row.secondary_clicked() {
                         select = Some(idx);
                         // Clicking the picture or name goes back to painting pixels.
                         if !on_mask && row.clicked() {

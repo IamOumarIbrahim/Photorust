@@ -149,7 +149,7 @@ impl PhotoRustApp {
                     let cover = f32::from(selection.as_ref().map_or(255, |s| s.coverage(x, y))) / 255.0 * opacity;
                     let [r, g, b] = at(x, y);
                     let gray = 0.299 * r + 0.587 * g + 0.114 * b;
-                    let old = f32::from(mask.coverage(x, y));
+                    let old = f32::from(mask.value(x, y));
                     mask.set(x, y, (old + (gray - old) * cover).round() as u8);
                 }
             }

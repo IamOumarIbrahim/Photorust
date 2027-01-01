@@ -146,7 +146,7 @@ impl ActiveProject {
 
     pub fn mark_dirty_rect(&mut self, rect: DirtyRect) {
         self.dirty = true;
-        if self.layers.iter().any(|l| l.style != Default::default()) {
+        if self.layers.iter().any(|l| l.style != Default::default() || l.mask.as_ref().is_some_and(|m| m.feather() > 0.0)) {
             self.mark_dirty();
         } else if !self.composite_dirty {
             DirtyRect::merge_into(&mut self.dirty_rect, rect);

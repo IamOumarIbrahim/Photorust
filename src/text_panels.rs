@@ -125,6 +125,7 @@ impl PhotoRustApp {
     }
 
     pub(super) fn render_properties_panel(&mut self, ui: &mut egui::Ui) {
+        self.mask_properties(ui);
         if self.adjustment_properties(ui) {
             return;
         }
@@ -134,15 +135,53 @@ impl PhotoRustApp {
         let (x0, y0, x1, y1) = layer.content_bounds();
         let typed = layer.text.is_some();
         ui.strong(if typed { "Type Layer" } else if layer.background { "Background" } else { "Pixel Layer" });
+        let (mut x, mut y) = (x0 as i32, y0 as i32);
+        let (mut w, mut h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        let mut changed = false;
+        // Applied when the drag or typing ends, so one change is one History step.
+        let mut field = |ui: &mut egui::Ui, value: egui::DragValue<'_>| {
+            changed |= ui.add(value.suffix(" px").update_while_editing(false)).changed();
+        };
         egui::Grid::new("layer_box").num_columns(4).show(ui, |ui| {
-            for (a, b, c, d) in [("W", x1 - x0, "X", x0), ("H", y1 - y0, "Y", y0)] {
-                ui.label(a);
-                ui.label(format!("{b:.0} px"));
-                ui.label(c);
-                ui.label(format!("{d:.0} px"));
-                ui.end_row();
+            ui.label("W");
+            field(ui, egui::DragValue::new(&mut w).range(1..=30_000));
+            ui.label("X");
+            field(ui, egui::DragValue::new(&mut x));
+            ui.end_row();
+            ui.label("H");
+            field(ui, egui::DragValue::new(&mut h).range(1..=30_000));
+            ui.label("Y");
+            field(ui, egui::DragValue::new(&mut y));
+            ui.end_row();
+        });
+        let mut done = Ok(());
+        if changed {
+            done = self.engine.set_layer_box(x, y, w, h);
+            self.force_full_upload = true;
+        }
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Flip Horizontal").clicked() {
+                done = self.engine.flip_active_layer_horizontal();
+                self.force_full_upload = true;
+            }
+            if ui.button("Flip Vertical").clicked() {
+                done = self.engine.flip_active_layer_vertical();
+                self.force_full_upload = true;
             }
         });
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Align");
+            let sides = [("Left", Some(0.0), None), ("Center", Some(0.5), None), ("Right", Some(1.0), None), ("Top", None, Some(0.0)), ("Middle", None, Some(0.5)), ("Bottom", None, Some(1.0))];
+            for (name, across, down) in sides {
+                if ui.button(name).clicked() {
+                    done = self.engine.align_active_layer(across, down);
+                    self.force_full_upload = true;
+                }
+            }
+        });
+        if let Err(e) = done {
+            self.set_status(e.to_string(), true);
+        }
         if typed {
             if ui.button("Character settings").clicked() {
                 self.tool = ToolKind::Type;
