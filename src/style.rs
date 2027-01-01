@@ -27,14 +27,21 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    DarkerColor,
+    LighterColor,
+    VividLight,
+    LinearLight,
+    PinLight,
+    HardMix,
 }
 
 impl BlendMode {
-    pub const ALL: [BlendMode; 20] = {
+    pub const ALL: [BlendMode; 26] = {
         use BlendMode::*;
         [
-            Normal, Darken, Multiply, ColorBurn, LinearBurn, Lighten, Screen, ColorDodge,
-            LinearDodge, Overlay, SoftLight, HardLight, Difference, Exclusion, Subtract, Divide,
+            Normal, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Lighten, Screen, ColorDodge,
+            LinearDodge, LighterColor, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix,
+            Difference, Exclusion, Subtract, Divide,
             Hue, Saturation, Color, Luminosity,
         ]
     };
@@ -62,6 +69,12 @@ impl BlendMode {
             Saturation => "Saturation",
             Color => "Color",
             Luminosity => "Luminosity",
+            DarkerColor => "Darker Color",
+            LighterColor => "Lighter Color",
+            VividLight => "Vivid Light",
+            LinearLight => "Linear Light",
+            PinLight => "Pin Light",
+            HardMix => "Hard Mix",
         }
     }
 
@@ -113,6 +126,23 @@ impl BlendMode {
             Saturation => set_lum(set_sat(b, sat(s)), lum(b)),
             Color => set_lum(s, lum(b)),
             Luminosity => set_lum(b, lum(s)),
+            DarkerColor => if lum(s) < lum(b) { s } else { b },
+            LighterColor => if lum(s) > lum(b) { s } else { b },
+            VividLight => each(|b, s| {
+                // Color burn below the middle, color dodge above it.
+                if s <= 0.5 {
+                    if b >= 1.0 { 1.0 } else if s <= 0.0 { 0.0 } else { 1.0 - ((1.0 - b) / (2.0 * s)).min(1.0) }
+                } else if b <= 0.0 {
+                    0.0
+                } else if s >= 1.0 {
+                    1.0
+                } else {
+                    (b / (2.0 - 2.0 * s)).min(1.0)
+                }
+            }),
+            LinearLight => each(|b, s| (b + 2.0 * s - 1.0).clamp(0.0, 1.0)),
+            PinLight => each(|b, s| if s <= 0.5 { b.min(2.0 * s) } else { b.max(2.0 * s - 1.0) }),
+            HardMix => each(|b, s| if b + s >= 1.0 { 1.0 } else { 0.0 }),
         }
     }
 }

@@ -62,7 +62,7 @@ A box is ticked only when a test passes for it.
 - [ ] Icon strip beside the panels
 - [ ] Top-right icons and search
 - [ ] Layers right-click menu matches screen 71
-- [ ] Blend mode list matches screen 74
+- [ ] Blend mode list matches screen 74 (all but Dissolve)
 - [ ] Quick compare
 - [ ] Timelapse
 - [ ] Camera Raw

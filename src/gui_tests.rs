@@ -1490,3 +1490,22 @@ fn alt_click_on_the_line_between_layers_clips_the_upper_one() {
     steps(&mut h);
     assert!(h.state().engine.active.as_ref().unwrap().layers[1].clipped);
 }
+
+#[test]
+fn added_blend_modes_follow_their_formulas() {
+    use crate::style::BlendMode::*;
+    let gray = |v: f32| [v; 3];
+    for (mode, b, s, expected) in [
+        (VividLight, 0.4, 0.75, 0.8),
+        (LinearLight, 0.4, 0.75, 0.9),
+        (PinLight, 0.4, 0.75, 0.5),
+        (HardMix, 0.4, 0.75, 1.0),
+        (HardMix, 0.2, 0.7, 0.0),
+        (DarkerColor, 0.4, 0.75, 0.4),
+        (LighterColor, 0.4, 0.75, 0.75),
+    ] {
+        let got = mode.apply(gray(b), gray(s))[0];
+        assert!((got - expected).abs() < 1e-5, "{mode:?} {got}");
+    }
+    assert_eq!(crate::style::BlendMode::ALL.len(), 26);
+}
