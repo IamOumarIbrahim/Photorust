@@ -5,9 +5,10 @@ Goal: match the reference screens in docs/UI (offline features only), with a mov
 Done: New Document (floating 1280x720 window), filters and adjustments, selections, color picker,
 workspaces, clone stamp with Healing option, Remove, editable type layers with per-character styles,
 panel groups (Color, Swatches, Properties, Adjustments, Character, Paragraph, Layers, Channels,
-History), floating action bar, Select Subject, Remove Background, smart guides, Preferences.
+History), layer masks, adjustment layers, layer groups, gradient, dodge/burn/sponge, several
+documents in tabs, rotation in Free Transform, floating action bar, Select Subject, Remove Background, smart guides, Preferences.
 
-Limits: Free Transform scales and moves type but does not rotate it. Type is point text (no text box
+Limits: Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.
 
 Parity work: checklist.md holds the list and what is ticked. A box is ticked only with a passing test.
@@ -18,6 +19,6 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Next step: user testing, then layer masks (checklist batch 4).
+Next step: user testing, then Rotate View (R), PSD open/save, Pen and Paths (checklist).
 
 Run: `cargo run --release`. Test: `cargo test`.
