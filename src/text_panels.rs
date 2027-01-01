@@ -159,11 +159,22 @@ impl PhotoRustApp {
 
     /// Clicking a channel loads it as the selection, as Ctrl+click does in Photoshop.
     pub(super) fn render_channels_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Click a channel to load it as a selection").weak().size(11.0));
-        for (name, channel, color) in
-            [("Red", 0, Color32::from_rgb(255, 120, 120)), ("Green", 1, Color32::from_rgb(120, 230, 120)), ("Blue", 2, Color32::from_rgb(130, 170, 255))]
-        {
-            if ui.add(egui::Button::new(RichText::new(name).color(color)).min_size(egui::vec2(ui.available_width(), 28.0))).clicked()
+        ui.label(RichText::new("Click to view, Ctrl+click to select").weak().size(11.0));
+        let rows = [
+            ("RGB  Ctrl+2", None, Color32::from_gray(220)),
+            ("Red  Ctrl+3", Some(0), Color32::from_rgb(255, 120, 120)),
+            ("Green  Ctrl+4", Some(1), Color32::from_rgb(120, 230, 120)),
+            ("Blue  Ctrl+5", Some(2), Color32::from_rgb(130, 170, 255)),
+        ];
+        for (name, channel, color) in rows {
+            let view = channel.map_or(super::View::Picture, super::View::Channel);
+            let button = egui::Button::new(RichText::new(name).color(color)).selected(self.view == view).min_size(egui::vec2(ui.available_width(), 28.0));
+            if !ui.add(button).clicked() {
+                continue;
+            }
+            if !ui.input(|i| i.modifiers.command) {
+                self.show_view(view);
+            } else if let Some(channel) = channel
                 && let Some(active) = self.engine.active.as_mut()
             {
                 let size = (active.meta.width as usize, active.meta.height as usize);

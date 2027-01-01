@@ -46,6 +46,7 @@ mod image_size;
 mod mask_ui;
 #[path = "tone_tools.rs"]
 mod tone_tools;
+use tone_tools::GradientStyle;
 #[path = "export_as.rs"]
 mod export_as;
 
@@ -174,6 +175,15 @@ fn on_outline(r: Rect, p: Pos2) -> bool {
     r.expand(6.0).contains(p) && !r.shrink(6.0).contains(p)
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum View {
+    #[default]
+    Picture,
+    /// 0 red, 1 green, 2 blue.
+    Channel(usize),
+    Mask,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Projects,
@@ -274,6 +284,8 @@ pub struct PhotoRustApp {
     type_style: crate::text::CharStyle,
     type_align: u8,
     type_undo_taken: bool,
+    /// What the canvas shows: the picture, one channel or the active mask.
+    view: View,
     /// The next canvas click sets the white balance.
     picking_white_balance: bool,
     preferences: Option<crate::config::EngineConfig>,
@@ -417,6 +429,7 @@ impl PhotoRustApp {
             type_style: Default::default(),
             type_align: 0,
             type_undo_taken: false,
+            view: View::default(),
             picking_white_balance: false,
             preferences: None,
             workspace_name: String::new(),
@@ -785,6 +798,7 @@ impl PhotoRustApp {
         self.adjustments = Adjustments::default();
         self.blur_radius = 0;
         self.transform = None;
+        self.view = View::Picture;
         self.screen = Screen::Editor;
     }
 
@@ -1080,6 +1094,31 @@ impl PhotoRustApp {
         }
     }
 
+    fn show_view(&mut self, view: View) {
+        self.view = view;
+        self.force_full_upload = true;
+    }
+
+    /// Turns composited pixels into what the current view shows.
+    fn apply_view(&self, pixels: &mut [u8]) {
+        let Some(active) = self.engine.active.as_ref() else { return };
+        let width = active.meta.width as usize;
+        match self.view {
+            View::Picture => {}
+            View::Channel(c) => pixels.chunks_exact_mut(4).for_each(|p| {
+                let v = p[c];
+                p[..3].fill(v);
+            }),
+            View::Mask => {
+                let Some(mask) = active.current_layer().and_then(|l| l.mask.as_ref()) else { return };
+                for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
+                    let v = mask.coverage((i % width) as i32, (i / width) as i32);
+                    p.copy_from_slice(&[v, v, v, 255]);
+                }
+            }
+        }
+    }
+
     fn ensure_canvas_texture(&mut self, ctx: &egui::Context) {
         let Some(active) = self.engine.active.as_mut() else {
             return;
@@ -1092,9 +1131,13 @@ impl PhotoRustApp {
             self.thumbs_stale = true;
         }
 
-        if self.force_full_upload || self.canvas_texture.is_none() {
-            let pixels = active.composite();
-            let image = ColorImage::from_rgba_unmultiplied([w, h], pixels);
+        // A channel or mask view cannot be patched in part.
+        let repaint = self.view != View::Picture && active.dirty_rect.is_some();
+        if self.force_full_upload || self.canvas_texture.is_none() || repaint {
+            let mut pixels = active.composite().to_vec();
+            active.dirty_rect = None;
+            self.apply_view(&mut pixels);
+            let image = ColorImage::from_rgba_unmultiplied([w, h], &pixels);
             match &mut self.canvas_texture {
                 Some(tex) => tex.set(image, TextureOptions::NEAREST),
                 None => {
@@ -1191,6 +1234,14 @@ impl PhotoRustApp {
         }
         if self.handle_parity_keys(ctx) {
             return;
+        }
+        // Ctrl+2 shows the picture again; Ctrl+3, 4 and 5 show one channel.
+        let views = [(egui::Key::Num2, View::Picture), (egui::Key::Num3, View::Channel(0)), (egui::Key::Num4, View::Channel(1)), (egui::Key::Num5, View::Channel(2))];
+        for (key, view) in views {
+            if ctrl && !shift && pressed(key) {
+                self.show_view(view);
+                return;
+            }
         }
         let direct = [
             (egui::Key::I, false, crate::filters::Filter::Invert),
@@ -1691,7 +1742,10 @@ impl PhotoRustApp {
                         ToolKind::Gradient => {
                             ui.label("Opacity:");
                             ui.add(percent_slider(&mut self.brush_opacity));
-                            ui.label("Foreground to background");
+                            for (style, name) in GradientStyle::ALL {
+                                ui.selectable_value(&mut self.tone.style, style, name);
+                            }
+                            ui.checkbox(&mut self.tone.reverse, "Reverse");
                         }
                         ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => {
                             ui.label("Size:");

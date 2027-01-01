@@ -1382,3 +1382,34 @@ fn white_balance_click_makes_the_clicked_color_neutral() {
     assert!(r.abs_diff(g) <= 2 && g.abs_diff(b) <= 2, "{r} {g} {b}");
     assert!(!h.state().picking_white_balance);
 }
+
+#[test]
+fn gradient_styles_place_the_colors_as_named() {
+    use GradientStyle::*;
+    let (from, to) = (Pos2::new(50.0, 50.0), Pos2::new(90.0, 50.0));
+    let t = |s: GradientStyle, x: f32, y: f32| s.position(from, to, Pos2::new(x, y));
+    assert_eq!((t(Linear, 70.0, 10.0), t(Linear, 10.0, 50.0)), (0.5, 0.0));
+    assert_eq!((t(Radial, 50.0, 70.0), t(Radial, 10.0, 50.0)), (0.5, 1.0));
+    assert_eq!((t(Reflected, 30.0, 50.0), t(Reflected, 70.0, 50.0)), (0.5, 0.5));
+    assert_eq!((t(Diamond, 60.0, 60.0), t(Diamond, 50.0, 90.0)), (0.5, 1.0));
+    assert_eq!((t(Angle, 90.0, 50.0), t(Angle, 10.0, 50.0)), (0.0, 0.5));
+}
+
+#[test]
+fn channel_and_mask_views_show_gray_without_changing_the_picture() {
+    let mut h = app("views");
+    h.state_mut().engine.fill_active_layer([200, 100, 50, 255]).unwrap();
+    let shown = |h: &mut App| {
+        let mut pixels = h.state_mut().engine.active.as_mut().unwrap().composite()[..4].to_vec();
+        h.state().apply_view(&mut pixels);
+        pixels
+    };
+    key(&mut h, Key::Num4, Modifiers::COMMAND);
+    assert_eq!(shown(&mut h), [100, 100, 100, 255]);
+    key(&mut h, Key::Num2, Modifiers::COMMAND);
+    assert_eq!(shown(&mut h), [200, 100, 50, 255]);
+    h.state_mut().engine.add_mask().unwrap();
+    h.state_mut().view = View::Mask;
+    assert_eq!(shown(&mut h), [255, 255, 255, 255]);
+    assert_eq!(px(&mut h, 0, 0), [200, 100, 50]);
+}

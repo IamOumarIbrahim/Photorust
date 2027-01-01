@@ -38,6 +38,8 @@ enum Action {
     InvertMask,
     ToggleMask,
     EditMask(usize, bool),
+    /// Shows the mask itself on the canvas, or the picture again.
+    ViewMask(usize),
     Adjust(crate::filters::Filter),
 }
 
@@ -162,7 +164,12 @@ impl PhotoRustApp {
                         }
                         if mask.clicked() {
                             on_mask = true;
-                            action = Some(if ui.input(|i| i.modifiers.shift) { Action::ToggleMask } else { Action::EditMask(idx, true) });
+                            let (shift, alt) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt));
+                            action = Some(match (shift, alt) {
+                                (true, _) => Action::ToggleMask,
+                                (_, true) => Action::ViewMask(idx),
+                                _ => Action::EditMask(idx, true),
+                            });
                             select = Some(idx);
                         }
                     }
@@ -451,6 +458,15 @@ impl PhotoRustApp {
             EditMask(idx, on) => {
                 let id = self.engine.active.as_ref().and_then(|a| a.layers.get(idx)).map(|l| l.id.clone());
                 self.mask_edit = id.filter(|_| on);
+                if !on && self.view == super::View::Mask {
+                    self.view = super::View::Picture;
+                }
+                Ok(())
+            }
+            ViewMask(idx) => {
+                self.engine.set_active_layer(idx);
+                self.mask_edit = self.engine.active.as_ref().and_then(|a| a.current_layer()).map(|l| l.id.clone());
+                self.view = if self.view == super::View::Mask { super::View::Picture } else { super::View::Mask };
                 Ok(())
             }
             Adjust(filter) => {

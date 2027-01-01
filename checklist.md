@@ -56,7 +56,7 @@ A box is ticked only when a test passes for it.
 - [ ] Type: wrapping text boxes (rotation works through Free Transform)
 - [ ] Pen and Paths
 - [ ] Warp
-- [ ] Channels panel shows real channels (verify)
+- [x] Channels panel shows real channels (view with Ctrl+2 to 5)
 
 ## Batch 5: rest of the reference
 - [ ] Icon strip beside the panels
@@ -100,11 +100,11 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Gradient Map adjustment layer (127, 134)
 - [ ] Gradient editor: stops, opacity, presets, smoothness (128)
 - [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134)
-- [ ] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
+- [x] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
 - [ ] Filter Gallery (132)
 - [ ] Clipping masks, Ctrl+Alt+G and Alt+click between layers (133)
 - [ ] Smart filters (133; needs Smart Objects)
-- [ ] Alt+click a mask to view it on the canvas (135)
+- [x] Alt+click a mask to view it on the canvas (135)
 - [ ] Rotate View angle field and Reset View (136; extends Rotate View)
 - [ ] Brush preset picker (137; extends Brush tips)
 - [x] Grain adjustment layer: amount, size, roughness (138)

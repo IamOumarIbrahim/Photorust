@@ -5,8 +5,40 @@ use super::PhotoRustApp;
 use crate::canvas::{DirtyRect, Layer, ToolKind};
 use crate::mask::Mask;
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) enum GradientStyle {
+    #[default]
+    Linear,
+    Radial,
+    Angle,
+    Reflected,
+    Diamond,
+}
+
+impl GradientStyle {
+    pub(super) const ALL: [(Self, &'static str); 5] =
+        [(Self::Linear, "Linear"), (Self::Radial, "Radial"), (Self::Angle, "Angle"), (Self::Reflected, "Reflected"), (Self::Diamond, "Diamond")];
+
+    /// How far `p` is from the first color (0) to the second (1) for a drag from `from` to `to`.
+    pub(super) fn position(self, from: Pos2, to: Pos2, p: Pos2) -> f32 {
+        let (along, d) = (to - from, p - from);
+        let length = along.length_sq();
+        let across = egui::Vec2::new(-along.y, along.x);
+        match self {
+            Self::Linear => d.dot(along) / length,
+            Self::Reflected => (d.dot(along) / length).abs(),
+            Self::Radial => (d.length_sq() / length).sqrt(),
+            Self::Diamond => (d.dot(along).abs() + d.dot(across).abs()) / length,
+            Self::Angle => (d.dot(across).atan2(d.dot(along)) / std::f32::consts::TAU).rem_euclid(1.0),
+        }
+        .clamp(0.0, 1.0)
+    }
+}
+
 #[derive(Default)]
 pub(super) struct ToneState {
+    pub(super) style: GradientStyle,
+    pub(super) reverse: bool,
     gradient_start: Option<Pos2>,
     /// How strongly the current stroke has touched each pixel.
     stroke: Option<Mask>,
@@ -96,13 +128,17 @@ impl PhotoRustApp {
         if along.length_sq() < 1.0 {
             return;
         }
-        let (fg, bg, opacity) = (self.fg_color, self.bg_color, self.brush_opacity);
+        let (mut fg, mut bg, opacity) = (self.fg_color, self.bg_color, self.brush_opacity);
+        if self.tone.reverse {
+            std::mem::swap(&mut fg, &mut bg);
+        }
+        let style = self.tone.style;
         let masking = self.mask_target();
         self.engine.push_undo_snapshot("Gradient");
         let Some(active) = self.engine.active.as_mut() else { return };
         let (cw, ch) = (active.meta.width, active.meta.height);
         let at = |x: i32, y: i32| {
-            let t = ((Pos2::new(x as f32 + 0.5, y as f32 + 0.5) - from).dot(along) / along.length_sq()).clamp(0.0, 1.0);
+            let t = style.position(from, to, Pos2::new(x as f32 + 0.5, y as f32 + 0.5));
             std::array::from_fn::<f32, 3, _>(|c| f32::from(fg[c]) + (f32::from(bg[c]) - f32::from(fg[c])) * t)
         };
         let selection = active.selection.clone();
