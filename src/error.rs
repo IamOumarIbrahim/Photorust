@@ -33,6 +33,10 @@ pub enum PhotoRustError {
     CannotDeleteLastLayer,
     #[error("Nothing to fade: change the pixels of a layer first")]
     NothingToFade,
+    #[error("Make a selection first")]
+    NoSelection,
+    #[error("A channel with that name exists")]
+    ChannelExists,
     #[error("The layer is locked")]
     LayerLocked,
     #[error("Rasterize the type layer first (Layer > Rasterize Type)")]

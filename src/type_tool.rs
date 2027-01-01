@@ -285,7 +285,7 @@ impl PhotoRustApp {
         let layout = data.layout(&s.next);
         let screen = |x: f32, y: f32| {
             let (cx, cy) = text::apply(data.matrix, (x, y));
-            Turned::new(canvas.center(), self.view_angle).on(canvas.min + egui::vec2(cx, cy) * self.zoom)
+            Turned::flipped(canvas.center(), self.view_angle, self.view_flip).on(canvas.min + egui::vec2(cx, cy) * self.zoom)
         };
         let (from, to) = s.range();
         for line in &layout.lines {

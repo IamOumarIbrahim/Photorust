@@ -86,14 +86,14 @@ Where an item extends one above, it adds what the new screen shows.
 
 ## Batch 7: screens 100 to 126 (2025 videos)
 - [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103)
-- [ ] Documents tiled side by side (106)
+- [x] Documents tiled side by side (106)
 - [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
-- [ ] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
+- [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
 - [ ] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
 - [x] Floating bar menu: hide, reset position, pin (115)
 - [ ] Adjust colors popup on the floating bar (116)
 - [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
-- [ ] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
+- [x] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
 - [x] Layer properties: W, H, X, Y, flip and align (123)
 - [ ] Layer properties: angle field and quick actions (123)
 
@@ -123,7 +123,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Camera Raw info panel and histogram readout (148)
 - [ ] Camera Raw floating histogram and scope menu (150, 151)
 - [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152)
-- [ ] Alpha channels: view, and save selection as channel (155)
+- [x] Alpha channels: view, and save selection as channel (155)
 
 ## Batch 9: screens 156 to 196 (100 tricks video)
 "verify" means part of it may already exist.
@@ -147,11 +147,11 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Layer Style submenu and Drop Shadow settings (183, 194, verify)
 - [x] Layers panel options: thumbnail size and contents (192)
 - [x] Search panel for tools and commands (184)
-- [ ] Character panel menu: faux bold, italic, caps (182, verify)
+- [x] Character panel menu: faux bold, italic, caps (182, verify)
 - [ ] Match Font, local fonts only (188)
-- [ ] Window > Arrange (160; extends tiled documents)
+- [ ] Window > Arrange (160; extends tiled documents): vertical tiles and tabs done; other layouts and Match Zoom/Location missing
 - [ ] Keyboard shortcuts editor (163, verify)
-- [ ] View menu, including Flip Horizontal view (178, verify)
+- [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal done; 200%, Print Size, proof, guides and screen mode entries missing
 - [ ] Preferences: export and file handling (186, 191)
 - [ ] Image > Mode: bit depth and color mode (193)
 - [ ] PDF export, PDF presentation and batch Image Processor (157, 158, 162)

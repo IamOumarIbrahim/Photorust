@@ -11,6 +11,11 @@ use crate::retouch::UI_FONT;
 
 pub const DEFAULT_FAMILY: &str = "Source Sans 3";
 
+/// The character that is drawn for `c` in this style.
+fn shown(c: char, style: &CharStyle) -> char {
+    if style.all_caps { c.to_uppercase().next().unwrap_or(c) } else { c }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CharStyle {
@@ -28,6 +33,12 @@ pub struct CharStyle {
     /// 1.0 is the font's own width and height.
     pub h_scale: f32,
     pub v_scale: f32,
+    /// Extra space after this character alone, in thousandths of an em.
+    pub kerning: f32,
+    /// Bold and italic made from the regular outline.
+    pub faux_bold: bool,
+    pub faux_italic: bool,
+    pub all_caps: bool,
 }
 
 impl Default for CharStyle {
@@ -44,6 +55,10 @@ impl Default for CharStyle {
             baseline_shift: 0.0,
             h_scale: 1.0,
             v_scale: 1.0,
+            kerning: 0.0,
+            faux_bold: false,
+            faux_italic: false,
+            all_caps: false,
         }
     }
 }
@@ -224,7 +239,7 @@ impl TextData {
                 let s = &self.styles[i];
                 let font = face(s).0;
                 let k = unit(&font, s.size) * s.h_scale;
-                let glyph = font.glyph_id(chars[i]);
+                let glyph = font.glyph_id(shown(chars[i], s));
                 if let Some((p, family)) = previous
                     && family == &s.family
                 {
@@ -232,7 +247,7 @@ impl TextData {
                 }
                 previous = Some((glyph, &s.family));
                 x[i] = pen;
-                pen += font.h_advance_unscaled(glyph) * k + s.tracking * s.size / 1000.0;
+                pen += font.h_advance_unscaled(glyph) * k + (s.tracking + s.kerning) * s.size / 1000.0;
             }
             x[end] = pen;
             let shift = pen * f32::from(self.align) * 0.5;
@@ -255,6 +270,8 @@ impl TextData {
             }
             let s = &self.styles[i];
             let (font, fake_bold, fake_italic) = face(s);
+            let (fake_bold, fake_italic) = (fake_bold || s.faux_bold, fake_italic || s.faux_italic);
+            let c = shown(c, s);
             let k = unit(&font, s.size);
             let (left, base) = (layout.x[i], line.baseline - s.baseline_shift);
             let shear = if fake_italic { 0.21 } else { 0.0 };
@@ -366,6 +383,19 @@ mod tests {
         assert!(has(&layer, [255, 0, 0]) && has(&layer, [0, 0, 255]));
         t.replace(1, 2, "é!", &t.styles[0].clone());
         assert_eq!((t.text.as_str(), t.len()), ("Hé!", 3));
+    }
+
+    #[test]
+    fn all_caps_measures_as_capitals_and_kerning_adds_thousandths_of_an_em() {
+        let end = |t: &TextData| t.layout(&CharStyle::default()).x[t.len()] - t.layout(&CharStyle::default()).x[0];
+        let mut small = word("ab");
+        small.styles.iter_mut().for_each(|s| s.all_caps = true);
+        assert_eq!(end(&small), end(&word("AB")));
+        assert_eq!(small.text, "ab");
+        let mut kerned = word("AB");
+        let before = end(&kerned);
+        kerned.styles[0].kerning = 500.0;
+        assert!((end(&kerned) - before - 24.0).abs() < 0.01);
     }
 
     #[test]

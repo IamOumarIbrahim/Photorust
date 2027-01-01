@@ -109,12 +109,12 @@ impl PhotoRustApp {
         let primary = egui::PointerButton::Primary;
         if response.drag_started_by(primary) {
             let origin = response.ctx.input(|i| i.pointer.press_origin());
-            let (zoom, view) = (self.zoom, Turned::new(canvas.center(), self.view_angle));
+            let (zoom, view) = (self.zoom, Turned::flipped(canvas.center(), self.view_angle, self.view_flip));
             self.tone.gradient_start = origin.map(|p| ((view.off(p) - canvas.min) / zoom).to_pos2());
         }
         let (Some(start), Some(end)) = (self.tone.gradient_start, pointer) else { return };
         if response.dragged_by(primary) {
-            let on_screen = |p: Pos2| Turned::new(canvas.center(), self.view_angle).on(canvas.min + p.to_vec2() * self.zoom);
+            let on_screen = |p: Pos2| Turned::flipped(canvas.center(), self.view_angle, self.view_flip).on(canvas.min + p.to_vec2() * self.zoom);
             painter.line_segment([on_screen(start), on_screen(end)], Stroke::new(1.0_f32, Color32::WHITE));
         }
         if response.drag_stopped() {

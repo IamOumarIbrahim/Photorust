@@ -41,6 +41,12 @@ pub enum Command {
     /// Keeps the document as it is now; replies with the snapshot's `name`.
     Snapshot {},
     RestoreSnapshot { name: String },
+    /// Selects a box of canvas pixels; `x1` and `y1` are outside it.
+    SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Keeps the selection as an alpha channel; replies with its `name`.
+    SaveSelection { #[serde(default)] name: Option<String> },
+    LoadSelection { name: String },
+    DeleteChannel { name: String },
     /// Returns a group to Pass Through.
     SetPassThrough { layer: String },
     /// Puts the layer into a new group.
@@ -138,6 +144,29 @@ impl Session {
             }
             Command::State {} => return self.state(),
             Command::Preview { path, layer, max_dim, overwrite } => return self.preview(&path, layer.as_deref(), max_dim, overwrite),
+            Command::SelectRect { x0, y0, x1, y1 } => {
+                self.document()?;
+                if x1 <= x0 || y1 <= y0 {
+                    return Err("The box is empty".to_string());
+                }
+                if let Some(a) = self.engine.active.as_mut() {
+                    a.selection = Some(crate::canvas::Selection::shape(x0, y0, x1, y1, false));
+                }
+            }
+            Command::SaveSelection { name } => {
+                let name = self.engine.save_selection(name).map_err(text)?;
+                return Ok(json!({ "name": name }));
+            }
+            Command::LoadSelection { name } => {
+                if !self.engine.load_selection(&name) {
+                    return Err(format!("There is no channel named {name}"));
+                }
+            }
+            Command::DeleteChannel { name } => {
+                if !self.engine.delete_channel(&name) {
+                    return Err(format!("There is no channel named {name}"));
+                }
+            }
             Command::Snapshot {} => {
                 let name = self.engine.take_snapshot().map_err(text)?;
                 return Ok(json!({ "name": name }));

@@ -190,6 +190,8 @@ enum View {
     /// 0 red, 1 green, 2 blue.
     Channel(usize),
     Mask,
+    /// A saved alpha channel, by its place in the list.
+    Alpha(usize),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -305,6 +307,12 @@ pub struct PhotoRustApp {
     fade_dialog: Option<fade_dialog::FadeDialog>,
     search: Option<search::Search>,
     pattern_preview: bool,
+    /// View > Flip Horizontal: mirrors the screen, not the picture.
+    view_flip: bool,
+    /// Window > Arrange: open documents side by side.
+    tiled: bool,
+    tile_textures: std::collections::HashMap<String, TextureHandle>,
+    channel_thumbs: ((String, usize, usize), Vec<TextureHandle>),
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
@@ -458,6 +466,10 @@ impl PhotoRustApp {
             fade_dialog: None,
             search: None,
             pattern_preview: false,
+            view_flip: false,
+            tiled: false,
+            tile_textures: Default::default(),
+            channel_thumbs: Default::default(),
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
@@ -887,6 +899,7 @@ impl PhotoRustApp {
 
     fn switch_document(&mut self, tab: usize) {
         self.leave_document();
+        self.tile_textures.clear();
         self.engine.switch_to(tab);
         self.restore_view();
     }
@@ -905,6 +918,45 @@ impl PhotoRustApp {
                 }
             }
         });
+    }
+
+    /// The canvas area: one document, or all of them in equal columns.
+    fn document_area(&mut self, ui: &mut egui::Ui) {
+        let count = self.engine.document_names().len();
+        if !self.tiled || count < 2 {
+            self.render_canvas_viewport(ui);
+            return;
+        }
+        let area = ui.available_rect_before_wrap();
+        let width = area.width() / count as f32;
+        let column = |tab: usize| Rect::from_min_size(area.min + Vec2::new(width * tab as f32, 0.0), Vec2::new(width - 4.0, area.height()));
+        let names = self.engine.document_names();
+        if self.tile_textures.len() != count - 1 {
+            self.tile_textures = self.engine.parked_pictures().into_iter().map(|(_, id, w, h, pixels)| {
+                let image = ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
+                let texture = ui.ctx().load_texture(format!("tile-{id}"), image, TextureOptions::LINEAR);
+                (id, texture)
+            }).collect();
+        }
+        let mut go = None;
+        for (tab, id) in self.engine.parked_tabs() {
+            let rect = column(tab);
+            let response = ui.interact(rect, egui::Id::new(("tile", tab)), Sense::click());
+            if let Some(texture) = self.tile_textures.get(&id) {
+                let size = texture.size_vec2();
+                let size = size * (rect.width() / size.x).min(rect.height() / size.y).min(1.0);
+                let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+                ui.painter().image(texture.id(), Rect::from_center_size(rect.center(), size), whole, Color32::WHITE);
+            }
+            ui.painter().text(rect.center_top() + Vec2::new(0.0, 10.0), egui::Align2::CENTER_CENTER, &names[tab], egui::FontId::proportional(13.0), ui.visuals().text_color());
+            if response.clicked() {
+                go = Some(tab);
+            }
+        }
+        ui.scope_builder(egui::UiBuilder::new().max_rect(column(self.engine.slot)), |ui| self.render_canvas_viewport(ui));
+        if let Some(tab) = go {
+            self.switch_document(tab);
+        }
     }
 
     /// Title of the document tab, e.g. "name @ 50.0% (RGB/8*)".
@@ -1135,6 +1187,13 @@ impl PhotoRustApp {
                 let v = p[c];
                 p[..3].fill(v);
             }),
+            View::Alpha(n) => {
+                let Some(mask) = active.channels.get(n).and_then(|c| c.mask.as_ref()) else { return };
+                for (i, p) in pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let v = mask.coverage((i % width) as i32, (i / width) as i32);
+                    p.copy_from_slice(&[v, v, v, 255]);
+                }
+            }
             View::Mask => {
                 let Some(mask) = active.current_layer().and_then(|l| l.mask.as_ref()) else { return };
                 for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
@@ -1693,6 +1752,7 @@ impl PhotoRustApp {
                         ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
                         ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");
                         ui.checkbox(&mut self.pattern_preview, "Pattern Preview");
+                        ui.checkbox(&mut self.view_flip, "Flip Horizontal");
                         if ui.checkbox(&mut self.layout.snap, "Snap to Canvas").changed() {
                             let on = if self.layout.snap { "on" } else { "off" };
                             match self.engine.config_store.save_layout_config(&self.layout) {
@@ -2219,7 +2279,7 @@ impl PhotoRustApp {
             }
             self.view_angle = egui::emath::normalized_angle(angle);
         }
-        let turn = Turned::new(pivot, self.view_angle);
+        let turn = Turned::flipped(pivot, self.view_angle, self.view_flip);
         self.view_pivot = pivot;
 
         let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
@@ -2237,7 +2297,7 @@ impl PhotoRustApp {
         draw_checkerboard(&clipped_painter, canvas_rect, 12.0, turn);
 
         // Pattern Preview repeats the picture around the canvas.
-        if self.pattern_preview && self.view_angle == 0.0 && let Some(tex) = &self.canvas_texture {
+        if self.pattern_preview && self.view_angle == 0.0 && !self.view_flip && let Some(tex) = &self.canvas_texture {
             let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
             let around = clipped_painter.clone();
             for (dx, dy) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)] {
@@ -2362,7 +2422,7 @@ impl PhotoRustApp {
         }
 
         // Photoshop Pixel Rulers (Ctrl+R)
-        if self.layout.show_rulers && self.view_angle == 0.0 {
+        if self.layout.show_rulers && self.view_angle == 0.0 && !self.view_flip {
             draw_rulers(ui.painter(), full_rect, ruler_thickness, canvas_rect, self.zoom);
         }
     }
@@ -2443,7 +2503,7 @@ impl PhotoRustApp {
         let (x0, y0, x1, y1) = tr.dst_rect;
         let box_rect = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
         let middle = box_rect.center();
-        let view = Turned::new(self.view_pivot, self.view_angle);
+        let view = Turned::flipped(self.view_pivot, self.view_angle, self.view_flip);
         let turn = egui::emath::Rot2::from_angle(tr.angle);
         let outline: Vec<Pos2> = [box_rect.left_top(), box_rect.right_top(), box_rect.right_bottom(), box_rect.left_bottom(), box_rect.left_top()]
             .map(|p| view.on(middle + turn * (p - middle)))
@@ -2719,11 +2779,11 @@ impl PhotoRustApp {
                         let (dx, dy) = (dx as f32, dy as f32);
                         for x in guide_lines(x0 + dx, x1 + dx, cw) {
                             let x = canvas_rect.min.x + x * self.zoom;
-                            Turned::new(self.view_pivot, self.view_angle).line(painter, Pos2::new(x, canvas_rect.top()), Pos2::new(x, canvas_rect.bottom()), pink);
+                            Turned::flipped(self.view_pivot, self.view_angle, self.view_flip).line(painter, Pos2::new(x, canvas_rect.top()), Pos2::new(x, canvas_rect.bottom()), pink);
                         }
                         for y in guide_lines(y0 + dy, y1 + dy, ch) {
                             let y = canvas_rect.min.y + y * self.zoom;
-                            Turned::new(self.view_pivot, self.view_angle).line(painter, Pos2::new(canvas_rect.left(), y), Pos2::new(canvas_rect.right(), y), pink);
+                            Turned::flipped(self.view_pivot, self.view_angle, self.view_flip).line(painter, Pos2::new(canvas_rect.left(), y), Pos2::new(canvas_rect.right(), y), pink);
                         }
                     }
                 }
@@ -2898,7 +2958,7 @@ impl PhotoRustApp {
                         self.fg_color[2],
                         180,
                     );
-                    let view = Turned::new(self.view_pivot, self.view_angle);
+                    let view = Turned::flipped(self.view_pivot, self.view_angle, self.view_flip);
                     let pen = Stroke::new(2.0_f32, preview_color);
                     if self.tool == ToolKind::Rect {
                         view.outline(painter, sr, pen);

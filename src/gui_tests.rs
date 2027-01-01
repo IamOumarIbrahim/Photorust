@@ -997,6 +997,78 @@ fn the_tool_rail_offers_add_image() {
 }
 
 #[test]
+fn saved_channels_move_with_crop_resize_and_rotation() {
+    let mut h = app("channelops");
+    let engine = &mut h.state_mut().engine;
+    engine.active.as_mut().unwrap().selection = Some(crate::canvas::Selection::shape(100, 40, 120, 60, false));
+    engine.save_selection(None).unwrap();
+    let box_after = |engine: &mut RustEngine| {
+        assert!(engine.load_selection("Alpha 1"));
+        // The box of pixels at least half selected: resampling softens edges.
+        let a = engine.active.as_ref().unwrap();
+        let s = a.selection.clone().unwrap();
+        let (xs, ys): (Vec<i32>, Vec<i32>) = (s.y0..s.y1).flat_map(|y| (s.x0..s.x1).map(move |x| (x, y))).filter(|&(x, y)| s.coverage(x, y) >= 128).unzip();
+        (*xs.iter().min().unwrap(), *ys.iter().min().unwrap(), xs.iter().max().unwrap() + 1, ys.iter().max().unwrap() + 1)
+    };
+    engine.crop(50, 0, 200, 200).unwrap();
+    assert_eq!(box_after(engine), (50, 40, 70, 60));
+    engine.resize_canvas(170, 200, (0, 0), [255; 4]).unwrap();
+    assert_eq!(box_after(engine), (50, 40, 70, 60));
+    engine.resize_image(340, 400).unwrap();
+    assert_eq!(box_after(engine), (100, 80, 140, 120));
+    engine.rotate_canvas(crate::filters::Turn::Half).unwrap();
+    assert_eq!(box_after(engine), (200, 280, 240, 320));
+}
+
+#[test]
+fn channels_panel_saves_the_selection_and_views_it() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("channelpanel");
+    h.state_mut().engine.active.as_mut().unwrap().selection = Some(crate::canvas::Selection::shape(0, 0, 50, 50, false));
+    h.state_mut().show_panel(super::workspace::Panel::Channels);
+    steps(&mut h);
+    h.get_by_label("Save Selection").click();
+    steps(&mut h);
+    h.get_by_label("Alpha 1").click();
+    steps(&mut h);
+    assert_eq!(h.state().view, View::Alpha(0));
+}
+
+#[test]
+fn flip_horizontal_view_mirrors_painting_without_editing_the_picture() {
+    let mut h = app("flipview");
+    let before = h.state().engine.active.as_ref().unwrap().layers[0].pixels.clone();
+    h.state_mut().view_flip = true;
+    steps(&mut h);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers[0].pixels, before);
+    h.state_mut().select_tool(ToolKind::Brush);
+    h.state_mut().fg_color = [0, 0, 0, 255];
+    drag(&mut h, (30.0, 100.0), (40.0, 100.0));
+    let layer = &h.state().engine.active.as_ref().unwrap().layers[0];
+    // Painting near the left of the screen lands near the right of the picture.
+    assert_eq!(layer.get_pixel(165, 100)[..3], [0, 0, 0]);
+    assert_eq!(layer.get_pixel(35, 100)[..3], [255, 255, 255]);
+}
+
+#[test]
+fn tiled_documents_sit_side_by_side_and_a_click_switches() {
+    let mut h = app("tiled");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.state_mut().tiled = true;
+    steps(&mut h);
+    assert_eq!(h.state().engine.slot, 1);
+    // The first document's column is left of the active one.
+    let rect = h.state().canvas_rect;
+    let pos = Pos2::new(rect.center().x - 400.0, rect.center().y);
+    move_to(&mut h, pos);
+    button(&mut h, pos, true);
+    button(&mut h, pos, false);
+    steps(&mut h);
+    assert_eq!(h.state().engine.slot, 0);
+}
+
+#[test]
 fn tab_hides_and_restores_the_panels_without_saving_that() {
     let mut h = app("tab");
     key(&mut h, Key::Tab, Modifiers::NONE);

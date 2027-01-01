@@ -283,7 +283,7 @@ impl PhotoRustApp {
     }
 
     fn draw_lasso(&self, painter: &egui::Painter, canvas: Rect) {
-        let view = Turned::new(canvas.center(), self.view_angle);
+        let view = Turned::flipped(canvas.center(), self.view_angle, self.view_flip);
         let mut line: Vec<Pos2> = self.selecting.points.iter().map(|p| view.on(canvas.min + Vec2::new(p.0, p.1) * self.zoom)).collect();
         if self.tool == ToolKind::PolygonLasso
             && !line.is_empty()
@@ -501,7 +501,7 @@ impl PhotoRustApp {
         let Some(s) = shown else {
             return;
         };
-        let view = Turned::new(canvas.center(), self.view_angle);
+        let view = Turned::flipped(canvas.center(), self.view_angle, self.view_flip);
         let to_screen = |x: f32, y: f32| canvas.min + Vec2::new(x, y) * self.zoom;
         let r = Rect::from_min_max(to_screen(s.x0 as f32, s.y0 as f32), to_screen(s.x1 as f32, s.y1 as f32));
         if let Some(mask) = &s.mask {
@@ -592,7 +592,7 @@ impl PhotoRustApp {
     /// Drags the crop box and draws it with its thirds grid and corner brackets.
     pub(super) fn handle_crop(&mut self, response: &egui::Response, painter: &egui::Painter, canvas: Rect, size: (f32, f32)) {
         let zoom = self.zoom;
-        let view = Turned::new(canvas.center(), self.view_angle);
+        let view = Turned::flipped(canvas.center(), self.view_angle, self.view_flip);
         let to_canvas = |p: Pos2| ((view.off(p) - canvas.min) / zoom).to_pos2();
         let full = Rect::from_min_size(Pos2::ZERO, Vec2::new(size.0, size.1));
         let rect = self.crop.rect.unwrap_or(full);

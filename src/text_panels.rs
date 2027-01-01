@@ -101,7 +101,24 @@ impl PhotoRustApp {
             if ui.add(egui::DragValue::new(&mut shift).range(-1000.0..=1000.0)).changed() {
                 self.style_type(|s| s.baseline_shift = shift);
             }
+            let mut kerning = style.kerning;
+            ui.label("Kerning");
+            if ui.add(egui::DragValue::new(&mut kerning).range(-500.0..=1000.0)).changed() {
+                self.style_type(|s| s.kerning = kerning);
+            }
             ui.end_row();
+        });
+        ui.horizontal_wrapped(|ui| {
+            let (mut bold, mut italic, mut caps) = (style.faux_bold, style.faux_italic, style.all_caps);
+            if ui.checkbox(&mut bold, "Faux Bold").changed() {
+                self.style_type(|s| s.faux_bold = bold);
+            }
+            if ui.checkbox(&mut italic, "Faux Italic").changed() {
+                self.style_type(|s| s.faux_italic = italic);
+            }
+            if ui.checkbox(&mut caps, "All Caps").changed() {
+                self.style_type(|s| s.all_caps = caps);
+            }
         });
     }
 
@@ -196,6 +213,63 @@ impl PhotoRustApp {
         }
     }
 
+    /// Small gray pictures: red, green, blue, then each saved channel.
+    fn channel_thumbnails(&mut self, ctx: &egui::Context) -> Vec<egui::TextureHandle> {
+        let Some(active) = self.engine.active.as_mut() else {
+            return Vec::new();
+        };
+        let key = (active.meta.id.clone(), active.history_len().0, active.channels.len());
+        if self.channel_thumbs.0 == key {
+            return self.channel_thumbs.1.clone();
+        }
+        let (w, h) = (active.meta.width as usize, active.meta.height as usize);
+        let k = 32.0 / w.max(h) as f32;
+        let (tw, th) = (((w as f32 * k) as usize).max(1), ((h as f32 * k) as usize).max(1));
+        let picture = active.composite().to_vec();
+        let thumb = |name: String, value: &dyn Fn(usize, usize) -> u8| {
+            let mut image = egui::ColorImage::new([tw, th], Color32::BLACK);
+            for (i, pixel) in image.pixels.iter_mut().enumerate() {
+                *pixel = Color32::from_gray(value((i % tw) * w / tw, (i / tw) * h / th));
+            }
+            ctx.load_texture(name, image, egui::TextureOptions::LINEAR)
+        };
+        let mut out: Vec<_> = (0..3).map(|c| thumb(format!("channel-{c}"), &|x, y| picture[(y * w + x) * 4 + c])).collect();
+        for channel in &active.channels {
+            let mask = channel.mask.as_ref();
+            out.push(thumb(channel.name.clone(), &|x, y| mask.map_or(0, |m| m.coverage(x as i32, y as i32))));
+        }
+        self.channel_thumbs = (key, out.clone());
+        out
+    }
+
+    /// Saved selections below the colour channels.
+    fn alpha_rows(&mut self, ui: &mut egui::Ui, thumbs: &[egui::TextureHandle]) {
+        for (i, name) in self.engine.channel_names().into_iter().enumerate() {
+            ui.horizontal(|ui| {
+                if let Some(t) = thumbs.get(3 + i) {
+                    ui.image((t.id(), t.size_vec2()));
+                }
+                let view = super::View::Alpha(i);
+                if ui.selectable_label(self.view == view, &name).clicked() {
+                    if ui.input(|i| i.modifiers.command) {
+                        self.engine.load_selection(&name);
+                    } else {
+                        self.show_view(view);
+                    }
+                }
+                if ui.small_button("×").on_hover_text("Delete channel").clicked() {
+                    self.engine.delete_channel(&name);
+                    self.show_view(super::View::Picture);
+                }
+            });
+        }
+        let some = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+        if ui.add_enabled(some, egui::Button::new("Save Selection")).clicked() {
+            let saved = self.engine.save_selection(None).map(|_| ());
+            self.report(saved);
+        }
+    }
+
     /// Clicking a channel loads it as the selection, as Ctrl+click does in Photoshop.
     pub(super) fn render_channels_panel(&mut self, ui: &mut egui::Ui) {
         ui.label(RichText::new("Click to view, Ctrl+click to select").weak().size(11.0));
@@ -205,10 +279,17 @@ impl PhotoRustApp {
             ("Green  Ctrl+4", Some(1), Color32::from_rgb(120, 230, 120)),
             ("Blue  Ctrl+5", Some(2), Color32::from_rgb(130, 170, 255)),
         ];
+        let thumbs = self.channel_thumbnails(ui.ctx());
         for (name, channel, color) in rows {
             let view = channel.map_or(super::View::Picture, super::View::Channel);
             let button = egui::Button::new(RichText::new(name).color(color)).selected(self.view == view).min_size(egui::vec2(ui.available_width(), 28.0));
-            if !ui.add(button).clicked() {
+            let clicked = ui.horizontal(|ui| {
+                if let Some(t) = channel.and_then(|c| thumbs.get(c)) {
+                    ui.image((t.id(), t.size_vec2()));
+                }
+                ui.add(button).clicked()
+            });
+            if !clicked.inner {
                 continue;
             }
             if !ui.input(|i| i.modifiers.command) {
@@ -221,6 +302,7 @@ impl PhotoRustApp {
                 active.selection = selection::from_mask(&mask, size.0, size.1);
             }
         }
+        self.alpha_rows(ui, &thumbs);
     }
 
     /// The document's thumbnail and name, then the snapshots.

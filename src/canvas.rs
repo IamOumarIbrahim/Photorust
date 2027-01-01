@@ -218,6 +218,8 @@ pub struct Layer {
     pub group: bool,
     /// A group with a blend mode of its own. When false it is Pass Through.
     pub isolated: bool,
+    /// A saved alpha channel: only its mask counts. Never in the layer list.
+    pub channel: bool,
     pub parent: Option<String>,
     /// Shows only where the layer below has pixels (a clipping mask).
     pub clipped: bool,
@@ -248,6 +250,7 @@ impl Layer {
             adjustment: None,
             group: false,
             isolated: false,
+            channel: false,
             parent: None,
             clipped: false,
         }
@@ -259,7 +262,7 @@ impl Layer {
 
     /// Adjustment layers and group headers hold no pixels.
     pub fn is_empty_kind(&self) -> bool {
-        self.group || self.adjustment.is_some()
+        self.group || self.channel || self.adjustment.is_some()
     }
 
     /// The Background is locked in place but can still be painted.

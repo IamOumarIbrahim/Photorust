@@ -67,6 +67,28 @@ fn a_snapshot_returns_to_that_state_and_can_be_undone() {
 }
 
 #[test]
+fn a_selection_is_saved_as_a_channel_and_loaded_again_after_reopening() {
+    let dir = temp("channel");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    assert!(err(&mut s, json!({"cmd":"save_selection"})).contains("selection"));
+    ok(&mut s, json!({"cmd":"select_rect","x0":2,"y0":3,"x1":10,"y1":12}));
+    assert_eq!(ok(&mut s, json!({"cmd":"save_selection"}))["name"], "Alpha 1");
+    ok(&mut s, json!({"cmd":"select_rect","x0":0,"y0":0,"x1":64,"y1":32}));
+    let project = ok(&mut s, json!({"cmd":"save"}))["project_id"].clone();
+    let mut other = session(&dir);
+    ok(&mut other, json!({"cmd":"open","project_id":project}));
+    assert_eq!(ids(&mut other).len(), 1, "a channel is not a layer");
+    ok(&mut other, json!({"cmd":"load_selection","name":"Alpha 1"}));
+    let sel = ok(&mut other, json!({"cmd":"state"}))["selection"].clone();
+    assert_eq!([&sel["x0"], &sel["y0"], &sel["x1"], &sel["y1"]], [2, 3, 10, 12]);
+    ok(&mut other, json!({"cmd":"delete_channel","name":"Alpha 1"}));
+    assert!(err(&mut other, json!({"cmd":"load_selection","name":"Alpha 1"})).contains("no channel"));
+    ok(&mut other, json!({"cmd":"undo"}));
+    ok(&mut other, json!({"cmd":"load_selection","name":"Alpha 1"}));
+}
+
+#[test]
 fn create_reports_canvas_and_background() {
     let dir = temp("create");
     let mut s = session(&dir);

@@ -100,7 +100,7 @@ impl TabViewer for Viewer<'_> {
                 ui.painter().rect_filled(ui.clip_rect(), 0.0, Color32::from_gray(shade));
                 self.app.document_tabs(ui);
                 let viewport = ui.available_rect_before_wrap();
-                self.app.render_canvas_viewport(ui);
+                self.app.document_area(ui);
                 self.app.action_bar(ui.ctx(), viewport);
             }
             Panel::Layers => self.app.render_layers_tab(ui),
@@ -210,6 +210,17 @@ impl PhotoRustApp {
 
     pub(super) fn window_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Window", |ui| {
+            ui.menu_button("Arrange", |ui| {
+                if ui.button("Tile All Vertically").clicked() {
+                    self.tiled = true;
+                    self.tile_textures.clear();
+                    ui.close_menu();
+                }
+                if ui.button("Consolidate All to Tabs").clicked() {
+                    self.tiled = false;
+                    ui.close_menu();
+                }
+            });
             for panel in Panel::TOOLS {
                 let mut open = self.dock.find_tab(&panel).is_some();
                 if ui.checkbox(&mut open, panel.label()).clicked() {

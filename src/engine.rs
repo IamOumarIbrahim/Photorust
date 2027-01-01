@@ -52,6 +52,7 @@ pub(crate) struct Snapshot {
     /// What the edit after this state is called in the History panel.
     name: &'static str,
     layers: Vec<Layer>,
+    channels: Vec<Layer>,
     active_layer: usize,
     size: (u32, u32),
     /// Set only for steps that moved the selection, so that undo moves it back.
@@ -78,6 +79,8 @@ pub struct ActiveProject {
     /// Named states kept until the document is closed.
     snapshots: Vec<(String, Snapshot)>,
     snapshots_made: usize,
+    /// Saved selections (alpha channels).
+    pub channels: Vec<Layer>,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
@@ -117,7 +120,7 @@ impl ActiveProject {
     }
 
     fn snapshot(&self, name: &'static str) -> Snapshot {
-        Snapshot { name, layers: self.layers.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
+        Snapshot { name, layers: self.layers.clone(), channels: self.channels.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
     }
 
     fn restore(&mut self, s: Snapshot) {
@@ -129,6 +132,7 @@ impl ActiveProject {
             self.selection = selection;
         }
         self.layers = s.layers;
+        self.channels = s.channels;
         self.active_layer = s.active_layer.min(self.layers.len().saturating_sub(1));
         self.mark_dirty();
     }
@@ -351,6 +355,7 @@ impl RustEngine {
             undo_stack: Vec::new(),
             snapshots: Vec::new(),
             snapshots_made: 0,
+            channels: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
             task: None,
@@ -402,7 +407,8 @@ impl RustEngine {
             self.switch_to(if i < self.slot { i } else { i + 1 });
             return Ok(cfg);
         }
-        let (meta, layers) = self.projects.load_project(project_id)?;
+        let (meta, stored) = self.projects.load_project(project_id)?;
+        let (channels, layers): (Vec<Layer>, Vec<Layer>) = stored.into_iter().partition(|l| l.channel);
         let active_layer = layers.len().saturating_sub(1);
         let layer_counter = next_counter(&layers);
         let composite_cache = composite_layers(meta.width, meta.height, &layers);
@@ -424,6 +430,7 @@ impl RustEngine {
             undo_stack: Vec::new(),
             snapshots: Vec::new(),
             snapshots_made: 0,
+            channels,
             redo_stack: Vec::new(),
             layer_counter,
             task: None,
@@ -437,10 +444,11 @@ impl RustEngine {
         self.ensure_running()?;
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
 
+        let stored: Vec<Layer> = active.layers.iter().chain(&active.channels).cloned().collect();
         let exists = self.projects.project_exists(&active.meta.id)?;
         let outcome = if exists {
             // UML: Eng -> PI : updateState()
-            let updated = self.projects.update_state(&active.meta, &active.layers)?;
+            let updated = self.projects.update_state(&active.meta, &stored)?;
             active.meta = updated;
             SaveOutcome::Updated {
                 project_id: active.meta.id.clone(),
@@ -448,7 +456,7 @@ impl RustEngine {
             }
         } else {
             // UML: Eng -> PI : addProject()
-            let added = self.projects.add_project(&active.meta, &active.layers)?;
+            let added = self.projects.add_project(&active.meta, &stored)?;
             active.meta = added;
             SaveOutcome::Added {
                 project_id: active.meta.id.clone(),
@@ -621,6 +629,73 @@ impl RustEngine {
         }
     }
 
+    pub fn channel_names(&self) -> Vec<String> {
+        self.active.iter().flat_map(|a| a.channels.iter().map(|c| c.name.clone())).collect()
+    }
+
+    /// Keeps the selection as an alpha channel and returns its name.
+    pub fn save_selection(&mut self, name: Option<String>) -> Result<String> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let selection = active.selection.clone().ok_or(PhotoRustError::NoSelection)?;
+        let (w, h) = (active.meta.width, active.meta.height);
+        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+            let free = (1..).map(|n| format!("Alpha {n}")).find(|n| !active.channels.iter().any(|c| &c.name == n));
+            free.unwrap_or_default()
+        });
+        if active.channels.iter().any(|c| c.name == name) {
+            return Err(PhotoRustError::ChannelExists);
+        }
+        let mut mask = crate::mask::Mask::filled(w, h, 0);
+        for (i, v) in mask.data.iter_mut().enumerate() {
+            *v = selection.coverage((i % w as usize) as i32, (i / w as usize) as i32);
+        }
+        let mut channel = Layer::new_transparent(format!("channel-{name}"), name.clone(), 0, 0);
+        (channel.channel, channel.mask) = (true, Some(Box::new(mask)));
+        self.push_undo_snapshot("Save Selection");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.channels.push(channel);
+        active.dirty = true;
+        Ok(name)
+    }
+
+    /// Selects what the channel holds. False when there is no such channel.
+    pub fn load_selection(&mut self, name: &str) -> bool {
+        let Some(active) = self.active.as_mut() else {
+            return false;
+        };
+        let (w, h) = (active.meta.width as usize, active.meta.height as usize);
+        let Some(mask) = active.channels.iter().find(|c| c.name == name).and_then(|c| c.mask.as_ref()) else {
+            return false;
+        };
+        let values: Vec<u8> = (0..w * h).map(|i| mask.coverage((i % w) as i32, (i / w) as i32)).collect();
+        active.selection = crate::selection::from_mask(&values, w, h);
+        true
+    }
+
+    pub fn delete_channel(&mut self, name: &str) -> bool {
+        if !self.channel_names().iter().any(|n| n == name) {
+            return false;
+        }
+        self.push_undo_snapshot("Delete Channel");
+        if let Some(active) = self.active.as_mut() {
+            active.channels.retain(|c| c.name != name);
+            active.dirty = true;
+        }
+        true
+    }
+
+    /// Tab number and id of each document that is not the active one.
+    pub fn parked_tabs(&self) -> Vec<(usize, String)> {
+        let tab = |i: usize| if i < self.slot { i } else { i + 1 };
+        self.others.iter().enumerate().map(|(i, d)| (tab(i), d.meta.id.clone())).collect()
+    }
+
+    /// The other open documents as flat pictures, with their tab numbers.
+    pub fn parked_pictures(&self) -> Vec<(usize, String, u32, u32, Vec<u8>)> {
+        let tab = |i: usize| if i < self.slot { i } else { i + 1 };
+        self.others.iter().enumerate().map(|(i, d)| (tab(i), d.meta.id.clone(), d.meta.width, d.meta.height, crate::canvas::composite_layers(d.meta.width, d.meta.height, &d.layers))).collect()
+    }
+
     pub fn undo(&mut self) -> bool {
         self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
@@ -661,7 +736,7 @@ impl RustEngine {
         self.push_undo_snapshot("Crop");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         (active.meta.width, active.meta.height) = (width, height);
-        for layer in &mut active.layers {
+        for layer in active.layers.iter_mut().chain(&mut active.channels) {
             layer.shift(-x0, -y0);
         }
         active.selection = None;
@@ -679,7 +754,7 @@ impl RustEngine {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (kx, ky) = (width as f32 / old_w as f32, height as f32 / old_h as f32);
         (active.meta.width, active.meta.height) = (width, height);
-        for layer in &mut active.layers {
+        for layer in active.layers.iter_mut().chain(&mut active.channels) {
             layer.resample(kx, ky, width, height);
         }
         active.selection = None;
@@ -699,7 +774,7 @@ impl RustEngine {
         let dx = (width as i32 - old_w as i32) * i32::from(anchor.0) / 2;
         let dy = (height as i32 - old_h as i32) * i32::from(anchor.1) / 2;
         (active.meta.width, active.meta.height) = (width, height);
-        for layer in &mut active.layers {
+        for layer in active.layers.iter_mut().chain(&mut active.channels) {
             layer.shift(dx, dy);
             let fill = if layer.background { fill } else { [0; 4] };
             layer.cover(width, height, fill);
@@ -1073,7 +1148,7 @@ impl RustEngine {
         self.push_move_snapshot("Rotate Canvas");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let size = (active.meta.width, active.meta.height);
-        for layer in &mut active.layers {
+        for layer in active.layers.iter_mut().chain(&mut active.channels) {
             crate::filters::rotate_layer(layer, turn, size);
         }
         if turn != crate::filters::Turn::Half {

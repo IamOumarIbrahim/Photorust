@@ -52,6 +52,8 @@ struct LayerManifestEntry {
     clipped: bool,
     #[serde(default)]
     isolated: bool,
+    #[serde(default)]
+    channel: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -107,7 +109,7 @@ impl ProjectsStore {
     pub fn add_project(&self, meta: &ProjectMeta, layers: &[Layer]) -> Result<ProjectMeta> {
         let mut list = self.read_projects_list()?;
         let mut stored = meta.clone();
-        stored.layer_count = layers.len();
+        stored.layer_count = layers.iter().filter(|l| !l.channel).count();
         stored.updated_at = Utc::now();
         self.write_project_layers(&stored.id, layers)?;
         list.retain(|p| p.id != stored.id);
@@ -124,7 +126,7 @@ impl ProjectsStore {
             .position(|p| p.id == meta.id)
             .ok_or_else(|| PhotoRustError::ProjectNotFound(meta.id.clone()))?;
         let mut updated = meta.clone();
-        updated.layer_count = layers.len();
+        updated.layer_count = layers.iter().filter(|l| !l.channel).count();
         updated.updated_at = Utc::now();
         self.write_project_layers(&updated.id, layers)?;
         list[pos] = updated.clone();
@@ -188,6 +190,7 @@ impl ProjectsStore {
                 parent: entry.parent,
                 clipped: entry.clipped,
                 isolated: entry.isolated,
+                channel: entry.channel,
             });
         }
 
@@ -339,6 +342,7 @@ impl ProjectsStore {
                 parent: layer.parent.clone(),
                 clipped: layer.clipped,
                 isolated: layer.isolated,
+                channel: layer.channel,
             });
         }
 

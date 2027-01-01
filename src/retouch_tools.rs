@@ -36,7 +36,7 @@ impl PhotoRustApp {
                 }
                 for p in &self.retouch.marks {
                     let tint = Color32::from_rgba_unmultiplied(255, 40, 90, 40);
-                    painter.circle_filled(Turned::new(canvas.center(), self.view_angle).on(canvas.min + p.to_vec2() * self.zoom), radius * self.zoom, tint);
+                    painter.circle_filled(Turned::flipped(canvas.center(), self.view_angle, self.view_flip).on(canvas.min + p.to_vec2() * self.zoom), radius * self.zoom, tint);
                 }
                 if ended {
                     self.finish_remove(radius);
@@ -46,7 +46,7 @@ impl PhotoRustApp {
                 let alt = response.ctx.input(|i| i.modifiers.alt);
                 if let Some(source) = self.retouch.source {
                     let shown = self.retouch.stroke.as_ref().zip(at).map_or(source, |((o, _), p)| p + Vec2::new(o.0 as f32, o.1 as f32));
-                    let c = Turned::new(canvas.center(), self.view_angle).on(canvas.min + shown.to_vec2() * self.zoom);
+                    let c = Turned::flipped(canvas.center(), self.view_angle, self.view_flip).on(canvas.min + shown.to_vec2() * self.zoom);
                     let pen = Stroke::new(1.0_f32, Color32::WHITE);
                     painter.line_segment([c - Vec2::new(6.0, 0.0), c + Vec2::new(6.0, 0.0)], pen);
                     painter.line_segment([c - Vec2::new(0.0, 6.0), c + Vec2::new(0.0, 6.0)], pen);
