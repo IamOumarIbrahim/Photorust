@@ -65,7 +65,7 @@ A box is ticked only when a test passes for it.
 - [x] Blend mode list matches screen 74
 - [x] Quick compare: View > Quick Compare, left/right, top/bottom and single view against the picture as opened
 - [x] Timelapse: start, pause, resume and MP4 export at 0.5x to 4x (timelapse_start, timelapse_pause, export_timelapse commands); no export preview or "Created with" mark, frames are not saved with the document
-- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). Other panels (curve, detail, color mixer, effects, LUTs, masks) missing.
+- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing.
 
 ## Batch 6: screens 82 to 99 (2026 video)
 Where an item extends one above, it adds what the new screen shows.
@@ -129,7 +129,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 "verify" means part of it may already exist.
 - [x] Edit > Fade after a filter or stroke (156)
 - [ ] Filter > Liquify workspace (164)
-- [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks Update 0.27.0: fractional radius and Preserve done; use on masks missing.
+- [x] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks Update 0.27.0: fractional radius and Preserve done. 0.41.0: both work on masks.
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels

@@ -818,7 +818,11 @@ fn camera_raw_changes_light_and_color_and_refuses_values_out_of_range() {
     let dir = temp("camera_raw");
     let mut s = session(&dir);
     // [temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation]
-    let raw = |layer: &str, v: [i16; 10]| json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRaw":v}});
+    let raw = |layer: &str, v: [i16; 10]| {
+        let mut all = v.to_vec();
+        all.extend([0, 0]);
+        json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRaw":all}})
+    };
     doc_on(&mut s, [50, 50, 50, 255]);
     let bg = ids(&mut s)[0].clone();
     ok(&mut s, raw(&bg, [0; 10]));
@@ -832,4 +836,45 @@ fn camera_raw_changes_light_and_color_and_refuses_values_out_of_range() {
     assert!(r == g && g == b, "no saturation leaves gray");
     assert!(err(&mut s, raw(&bg, [101, 0, 0, 0, 0, 0, 0, 0, 0, 0])).contains("out of range"));
     assert!(err(&mut s, raw(&bg, [0, 0, 501, 0, 0, 0, 0, 0, 0, 0])).contains("out of range"));
+}
+
+#[test]
+fn camera_raw_detail_sharpens_edges_and_removes_specks() {
+    let dir = temp("camera_detail");
+    let mut s = session(&dir);
+    let detail = |layer: &str, sharpening: i16, noise: i16| json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRaw":[0,0,0,0,0,0,0,0,0,0,sharpening,noise]}});
+    let fill = |layer: &str, x0: u32, y0: u32, x1: u32, y1: u32, g: u8| json!({"cmd":"draw_shape","layer":layer,"shape":"rect","x0":x0,"y0":y0,"x1":x1,"y1":y1,"color":[g,g,g,255],"filled":true});
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, fill(&bg, 32, 0, 64, 32, 150));
+    ok(&mut s, detail(&bg, 100, 0));
+    assert!(pixel(&mut s, &dir, 31, 16)[0] < 100, "dark side of the edge gets darker");
+    assert!(pixel(&mut s, &dir, 32, 16)[0] > 150, "light side gets lighter");
+    assert_eq!(pixel(&mut s, &dir, 8, 16), [100, 100, 100, 255], "flat areas stay");
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, fill(&bg, 10, 10, 11, 11, 0));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 0, 0, 255]);
+    ok(&mut s, detail(&bg, 0, 100));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [100, 100, 100, 255], "the speck is gone");
+    assert!(err(&mut s, detail(&bg, 151, 0)).contains("out of range"));
+    assert!(err(&mut s, detail(&bg, 0, -1)).contains("out of range"));
+}
+
+#[test]
+fn minimum_and_high_pass_work_on_a_layer_mask() {
+    let dir = temp("mask_filter");
+    let mut s = session(&dir);
+    let minimum = json!({"cmd":"filter_mask","filter":{"MinimumShaped":[10,false]}});
+    doc_on(&mut s, [255, 255, 255, 255]);
+    assert!(err(&mut s, minimum.clone()).contains("no mask"));
+    ok(&mut s, json!({"cmd":"select_rect","x0":8,"y0":8,"x1":24,"y1":24}));
+    ok(&mut s, json!({"cmd":"add_mask"}));
+    assert_eq!(pixel(&mut s, &dir, 8, 16)[3], 255);
+    ok(&mut s, minimum);
+    assert_eq!(pixel(&mut s, &dir, 8, 16)[3], 0, "the shown area shrinks by a pixel");
+    assert_eq!(pixel(&mut s, &dir, 16, 16)[3], 255);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 8, 16)[3], 255);
+    ok(&mut s, json!({"cmd":"filter_mask","filter":{"HighPass":2}}));
+    assert_eq!(pixel(&mut s, &dir, 16, 16)[3], 128, "flat parts of a mask turn mid gray");
 }

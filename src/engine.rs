@@ -788,16 +788,18 @@ impl RustEngine {
     pub fn preview_mask_filter(&mut self, idx: usize, original: &[u8], filter: Option<crate::filters::Filter>) {
         let Some(active) = self.active.as_mut() else { return };
         let Some(mask) = active.layers.get_mut(idx).and_then(|l| l.mask.as_mut()) else { return };
-        let mut ramp = Layer::new_filled(String::new(), String::new(), 256, 1, [0, 0, 0, 255]);
-        (0..=255u8).for_each(|v| ramp.set_pixel(u32::from(v), 0, [v, v, v, 255]));
-        if let Some(f) = filter {
-            f.apply(&mut ramp);
+        let mut gray = Layer::new_filled(String::new(), String::new(), mask.width, mask.height, [0, 0, 0, 255]);
+        for (p, &v) in gray.pixels.as_chunks_mut::<4>().0.iter_mut().zip(original) {
+            p[..3].fill(v);
         }
-        mask.set_data(original.iter().map(|&v| ramp.get_pixel(u32::from(v), 0)[0]).collect());
+        if let Some(f) = filter {
+            f.apply(&mut gray);
+        }
+        mask.set_data(gray.pixels.as_chunks::<4>().0.iter().map(|p| p[0]).collect());
         active.mark_dirty();
     }
 
-    /// Applies a tone filter such as Levels to the active layer's mask.
+    /// Applies a filter such as Levels or Minimum to the active layer's mask.
     pub fn filter_mask(&mut self, filter: crate::filters::Filter) -> bool {
         let Some(active) = self.active.as_ref() else { return false };
         let idx = active.active_layer;

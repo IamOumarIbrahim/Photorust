@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.40.0. Filter > Camera Raw, basic sliders only (Filter::CameraRaw in src/filters.rs, reuses Vibrance and Light). It changes the layer pixels, so it cannot be re-edited. Dialog checked in an offscreen render, not by hand.
+Latest: 0.41.0. Camera Raw has sharpening and noise reduction (3x3 median). High Pass and Minimum work on layer masks; new add_mask and filter_mask commands. Not checked by hand.
+
+Before that: 0.40.0. Filter > Camera Raw, basic sliders only (Filter::CameraRaw in src/filters.rs, reuses Vibrance and Light). It changes the layer pixels, so it cannot be re-edited. Dialog checked in an offscreen render, not by hand.
 
 Before that: 0.39.0. Window > Timelapse (src/timelapse.rs, src/timelapse_ui.rs, three commands). Frames are held in memory; capture runs on the UI thread (about 0.2 s for a 12 MP frame in release, not counting compositing), so a background thread is the next improvement. Window checked in an offscreen render, not by hand.
 

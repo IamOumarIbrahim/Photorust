@@ -130,6 +130,10 @@ pub enum Command {
     Warp { points: Vec<[f32; 2]> },
     /// Levels on the active layer's mask.
     LevelsMask { black: u8, gamma: u16, white: u8 },
+    /// Masks the active layer, showing the selection or else everything.
+    AddMask {},
+    /// A filter on the active layer's mask.
+    FilterMask { filter: Filter },
     /// Turns the active layer clockwise.
     RotateLayer { degrees: f32 },
     SaveAdjustmentPreset { #[serde(default)] name: Option<String> },
@@ -371,6 +375,13 @@ impl Session {
             }
             Command::LevelsMask { black, gamma, white } => {
                 if !self.engine.filter_mask(crate::filters::Filter::Levels(black, gamma, white)) {
+                    return Err("The layer has no mask".to_string());
+                }
+            }
+            Command::AddMask {} => self.engine.add_mask().map_err(text)?,
+            Command::FilterMask { filter } => {
+                check_filter(filter)?;
+                if !self.engine.filter_mask(filter) {
                     return Err("The layer has no mask".to_string());
                 }
             }

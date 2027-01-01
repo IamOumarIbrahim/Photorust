@@ -55,8 +55,9 @@ pub enum Filter {
     /// Amount, size and roughness from 0 to 100.
     Grain(i16, i16, i16),
     /// Temperature, tint, exposure, contrast, highlights, shadows, whites,
-    /// blacks, vibrance and saturation, as in Vibrance and Light.
-    CameraRaw([i16; 10]),
+    /// blacks, vibrance and saturation, as in Vibrance and Light; then
+    /// sharpening (0 to 150) and noise reduction (0 to 100).
+    CameraRaw([i16; 12]),
 }
 
 /// `color` moved to the lightness `light` (0 to 255), as the Color blend mode does.
@@ -135,8 +136,14 @@ impl Filter {
             Filter::Light(e, c, h, s, w, b) => vec![("Exposure ×100", e, -500, 500), full("Contrast", c), full("Highlights", h), full("Shadows", s), full("Whites", w), full("Blacks", b)],
             Filter::Grain(a, s, r) => vec![("Amount", a, 0, 100), ("Size", s, 0, 100), ("Roughness", r, 0, 100)],
             Filter::CameraRaw(v) => {
-                let names = ["Temperature", "Tint", "Exposure ×100", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Vibrance", "Saturation"];
-                names.into_iter().zip(v.iter_mut()).enumerate().map(|(i, (n, v))| if i == 2 { (n, v, -500, 500) } else { full(n, v) }).collect()
+                let names = ["Temperature", "Tint", "Exposure ×100", "Contrast", "Highlights", "Shadows", "Whites", "Blacks", "Vibrance", "Saturation", "Sharpening", "Noise Reduction"];
+                let range = |i| match i {
+                    2 => (-500, 500),
+                    10 => (0, 150),
+                    11 => (0, 100),
+                    _ => (-100, 100),
+                };
+                names.into_iter().zip(v.iter_mut()).enumerate().map(|(i, (n, v))| (n, v, range(i).0, range(i).1)).collect()
             }
             Filter::BlackWhiteMix(m) | Filter::BlackWhiteTint(m, _) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
             _ => Vec::new(),
@@ -454,10 +461,20 @@ impl Filter {
                 });
             }
             // White balance first, then the tones, then the strength of the colors.
-            Filter::CameraRaw([temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation]) => {
+            Filter::CameraRaw([temperature, tint, exposure, contrast, highlights, shadows, whites, blacks, vibrance, saturation, sharpening, noise]) => {
                 Filter::Vibrance(temperature, tint, 0, 0).apply(layer);
                 Filter::Light(exposure, contrast, highlights, shadows, whites, blacks).apply(layer);
                 Filter::Vibrance(0, 0, vibrance, saturation).apply(layer);
+                // Noise goes before sharpening, so that specks are not sharpened.
+                if noise > 0 {
+                    let mut smooth = layer.clone();
+                    Filter::Median(1).apply(&mut smooth);
+                    let k = f32::from(noise) / 100.0;
+                    each_rgb(layer, |i, c, v| v + (f32::from(smooth.pixels[i * 4 + c]) - v) * k);
+                }
+                if sharpening > 0 {
+                    Filter::UnsharpMask(sharpening as u32).apply(layer);
+                }
             }
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
