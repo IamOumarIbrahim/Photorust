@@ -212,7 +212,12 @@ impl PhotoRustApp {
         ui.menu_button("Window", |ui| {
             ui.menu_button("Arrange", |ui| {
                 if ui.button("Tile All Vertically").clicked() {
-                    self.tiled = true;
+                    (self.tiled, self.tiled_rows) = (true, false);
+                    self.tile_textures.clear();
+                    ui.close_menu();
+                }
+                if ui.button("Tile All Horizontally").clicked() {
+                    (self.tiled, self.tiled_rows) = (true, true);
                     self.tile_textures.clear();
                     ui.close_menu();
                 }

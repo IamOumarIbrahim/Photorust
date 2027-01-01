@@ -13,3 +13,4 @@ pub mod text;
 pub mod mask;
 pub mod psd;
 pub mod fade;
+pub mod gradient;

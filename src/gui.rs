@@ -50,7 +50,7 @@ mod image_size;
 mod mask_ui;
 #[path = "tone_tools.rs"]
 mod tone_tools;
-use tone_tools::GradientStyle;
+use crate::gradient::GradientStyle;
 #[path = "export_as.rs"]
 mod export_as;
 
@@ -311,6 +311,7 @@ pub struct PhotoRustApp {
     view_flip: bool,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
+    tiled_rows: bool,
     tile_textures: std::collections::HashMap<String, TextureHandle>,
     channel_thumbs: ((String, usize, usize), Vec<TextureHandle>),
 
@@ -468,6 +469,7 @@ impl PhotoRustApp {
             pattern_preview: false,
             view_flip: false,
             tiled: false,
+            tiled_rows: false,
             tile_textures: Default::default(),
             channel_thumbs: Default::default(),
             tool: ToolKind::Brush,
@@ -928,8 +930,17 @@ impl PhotoRustApp {
             return;
         }
         let area = ui.available_rect_before_wrap();
-        let width = area.width() / count as f32;
-        let column = |tab: usize| Rect::from_min_size(area.min + Vec2::new(width * tab as f32, 0.0), Vec2::new(width - 4.0, area.height()));
+        let rows = self.tiled_rows;
+        let column = |tab: usize| {
+            let (size, step) = if rows {
+                let h = area.height() / count as f32;
+                (Vec2::new(area.width(), h - 4.0), Vec2::new(0.0, h))
+            } else {
+                let w = area.width() / count as f32;
+                (Vec2::new(w - 4.0, area.height()), Vec2::new(w, 0.0))
+            };
+            Rect::from_min_size(area.min + step * tab as f32, size)
+        };
         let names = self.engine.document_names();
         if self.tile_textures.len() != count - 1 {
             self.tile_textures = self.engine.parked_pictures().into_iter().map(|(_, id, w, h, pixels)| {
@@ -1839,6 +1850,7 @@ impl PhotoRustApp {
                                 ui.selectable_value(&mut self.tone.style, style, name);
                             }
                             ui.checkbox(&mut self.tone.reverse, "Reverse");
+                            ui.toggle_value(&mut self.tone.editing, "Edit Gradient");
                         }
                         ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => {
                             ui.label("Size:");
@@ -3354,6 +3366,7 @@ impl eframe::App for PhotoRustApp {
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
+        self.gradient_editor(ctx);
         self.render_search(ctx);
         self.render_color_picker(ctx);
         self.render_preferences(ctx);

@@ -4,42 +4,16 @@ use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
 
 use super::PhotoRustApp;
 use crate::canvas::{DirtyRect, Layer, ToolKind};
+use crate::gradient::{Gradient, GradientStyle, Stop};
 use crate::mask::Mask;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub(super) enum GradientStyle {
-    #[default]
-    Linear,
-    Radial,
-    Angle,
-    Reflected,
-    Diamond,
-}
-
-impl GradientStyle {
-    pub(super) const ALL: [(Self, &'static str); 5] =
-        [(Self::Linear, "Linear"), (Self::Radial, "Radial"), (Self::Angle, "Angle"), (Self::Reflected, "Reflected"), (Self::Diamond, "Diamond")];
-
-    /// How far `p` is from the first color (0) to the second (1) for a drag from `from` to `to`.
-    pub(super) fn position(self, from: Pos2, to: Pos2, p: Pos2) -> f32 {
-        let (along, d) = (to - from, p - from);
-        let length = along.length_sq();
-        let across = egui::Vec2::new(-along.y, along.x);
-        match self {
-            Self::Linear => d.dot(along) / length,
-            Self::Reflected => (d.dot(along) / length).abs(),
-            Self::Radial => (d.length_sq() / length).sqrt(),
-            Self::Diamond => (d.dot(along).abs() + d.dot(across).abs()) / length,
-            Self::Angle => (d.dot(across).atan2(d.dot(along)) / std::f32::consts::TAU).rem_euclid(1.0),
-        }
-        .clamp(0.0, 1.0)
-    }
-}
 
 #[derive(Default)]
 pub(super) struct ToneState {
     pub(super) style: GradientStyle,
     pub(super) reverse: bool,
+    /// None runs from the foreground to the background colour.
+    pub(super) custom: Option<Gradient>,
+    pub(super) editing: bool,
     gradient_start: Option<Pos2>,
     /// How strongly the current stroke has touched each pixel.
     stroke: Option<Mask>,
@@ -123,55 +97,74 @@ impl PhotoRustApp {
         }
     }
 
-    /// Foreground at `from` fading to background at `to`, over the layer or its mask.
+    /// The gradient the tool paints with, before Reverse.
+    fn current_gradient(&self) -> Gradient {
+        let rgb = |[r, g, b, _]: [u8; 4]| [r, g, b];
+        self.tone.custom.clone().unwrap_or_else(|| Gradient::two(rgb(self.fg_color), rgb(self.bg_color)))
+    }
+
     pub(super) fn apply_gradient(&mut self, from: Pos2, to: Pos2) {
-        let along = to - from;
-        if along.length_sq() < 1.0 {
+        let mut gradient = self.current_gradient();
+        if self.tone.reverse {
+            gradient.stops.iter_mut().for_each(|s| s.at = 1.0 - s.at);
+        }
+        let masking = self.mask_target();
+        if self.engine.paint_gradient(from, to, self.tone.style, &gradient, self.brush_opacity, masking) {
+            self.force_full_upload = true;
+        }
+    }
+
+    pub(super) fn gradient_editor(&mut self, ctx: &egui::Context) {
+        if !self.tone.editing || self.tool != ToolKind::Gradient {
             return;
         }
-        let (mut fg, mut bg, opacity) = (self.fg_color, self.bg_color, self.brush_opacity);
-        if self.tone.reverse {
-            std::mem::swap(&mut fg, &mut bg);
-        }
-        let style = self.tone.style;
-        let masking = self.mask_target();
-        self.engine.push_undo_snapshot("Gradient");
-        let Some(active) = self.engine.active.as_mut() else { return };
-        let (cw, ch) = (active.meta.width, active.meta.height);
-        let at = |x: i32, y: i32| {
-            let t = style.position(from, to, Pos2::new(x as f32 + 0.5, y as f32 + 0.5));
-            std::array::from_fn::<f32, 3, _>(|c| f32::from(fg[c]) + (f32::from(bg[c]) - f32::from(fg[c])) * t)
-        };
-        let selection = active.selection.clone();
-        let Some(layer) = active.current_layer_mut() else { return };
-        if masking {
-            if let Some(mask) = layer.mask.as_mut() {
-                for (x, y) in (0..ch as i32).flat_map(|y| (0..cw as i32).map(move |x| (x, y))) {
-                    let cover = f32::from(selection.as_ref().map_or(255, |s| s.coverage(x, y))) / 255.0 * opacity;
-                    let [r, g, b] = at(x, y);
-                    let gray = 0.299 * r + 0.587 * g + 0.114 * b;
-                    let old = f32::from(mask.value(x, y));
-                    mask.set(x, y, (old + (gray - old) * cover).round() as u8);
+        let mut gradient = self.current_gradient();
+        let before = gradient.clone();
+        let rgb = |[r, g, b, _]: [u8; 4]| [r, g, b];
+        let presets = Gradient::presets(rgb(self.fg_color), rgb(self.bg_color));
+        let (mut open, mut reset) = (true, false);
+        egui::Window::new("Gradient Editor").open(&mut open).resizable(false).show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (i, (name, preset)) in presets.iter().enumerate() {
+                    if ui.button(*name).clicked() {
+                        gradient = preset.clone();
+                        reset = i == 0;
+                    }
                 }
+            });
+            let (bar, _) = ui.allocate_exact_size(egui::vec2(320.0, 24.0), egui::Sense::hover());
+            for i in 0..64 {
+                let [r, g, b, a] = gradient.sample(i as f32 / 63.0).map(|v| v.round() as u8);
+                let slice = Rect::from_min_size(bar.min + egui::vec2(5.0 * i as f32, 0.0), egui::vec2(5.0, 24.0));
+                ui.painter().rect_filled(slice, 0.0, Color32::from_rgba_unmultiplied(r, g, b, a));
             }
-        } else {
-            layer.cover(cw, ch, [0; 4]);
-            let (lx, ly) = (layer.x, layer.y);
-            for y in 0..ch as i32 {
-                for x in 0..cw as i32 {
-                    let (px, py) = ((x - lx) as u32, (y - ly) as u32);
-                    let old = layer.get_pixel(px, py);
-                    let (sa, da) = (opacity, f32::from(old[3]) / 255.0);
-                    let oa = sa + da * (1.0 - sa);
-                    let new = at(x, y);
-                    let mix = |c: usize| ((new[c] * sa + f32::from(old[c]) * da * (1.0 - sa)) / oa).round() as u8;
-                    layer.set_pixel(px, py, [mix(0), mix(1), mix(2), (oa * 255.0).round() as u8]);
-                }
+            ui.add(egui::Slider::new(&mut gradient.smoothness, 0.0..=1.0).text("Smoothness"));
+            let count = gradient.stops.len();
+            let mut remove = None;
+            for (i, stop) in gradient.stops.iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.color_edit_button_srgb(&mut stop.color);
+                    ui.add(egui::Slider::new(&mut stop.at, 0.0..=1.0).text("Location"));
+                    ui.add(egui::DragValue::new(&mut stop.opacity).range(0.0..=1.0).speed(0.01).prefix("Opacity "));
+                    if ui.add_enabled(count > 2, egui::Button::new("×")).on_hover_text("Delete stop").clicked() {
+                        remove = Some(i);
+                    }
+                });
             }
-            active.clip_to_selection(None);
+            if let Some(i) = remove {
+                gradient.stops.remove(i);
+            }
+            if ui.button("Add Stop").clicked() {
+                let [r, g, b, a] = gradient.sample(0.5);
+                gradient.stops.push(Stop { at: 0.5, color: [r, g, b].map(|v| v.round() as u8), opacity: a / 255.0 });
+            }
+        });
+        self.tone.editing = open;
+        if reset {
+            self.tone.custom = None;
+        } else if gradient != before {
+            self.tone.custom = Some(gradient);
         }
-        active.mark_dirty();
-        self.force_full_upload = true;
     }
 
     pub(super) fn handle_toning(&mut self, response: &egui::Response, pointer: Option<Pos2>) {

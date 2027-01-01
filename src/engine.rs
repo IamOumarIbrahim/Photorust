@@ -1,4 +1,6 @@
 use std::path::Path;
+use crate::gradient::{Gradient, GradientStyle};
+use eframe::egui::Pos2;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use chrono::{DateTime, Local, Utc};
@@ -627,6 +629,50 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut() {
             active.snapshots.retain(|(n, _)| n != name);
         }
+    }
+
+    /// Paints the gradient over the active layer, or its mask. False when nothing was painted.
+    pub fn paint_gradient(&mut self, from: Pos2, to: Pos2, style: GradientStyle, gradient: &Gradient, opacity: f32, masking: bool) -> bool {
+        if (to - from).length_sq() < 1.0 || self.active.is_none() {
+            return false;
+        }
+        self.push_undo_snapshot("Gradient");
+        let Some(active) = self.active.as_mut() else { return false };
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        let at = |x: i32, y: i32| gradient.sample(style.position(from, to, Pos2::new(x as f32 + 0.5, y as f32 + 0.5)));
+        let selection = active.selection.clone();
+        let Some(layer) = active.current_layer_mut() else { return false };
+        if masking {
+            if let Some(mask) = layer.mask.as_mut() {
+                for (x, y) in (0..ch as i32).flat_map(|y| (0..cw as i32).map(move |x| (x, y))) {
+                    let [r, g, b, a] = at(x, y);
+                    let cover = f32::from(selection.as_ref().map_or(255, |s| s.coverage(x, y))) / 255.0 * opacity * a / 255.0;
+                    let gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let old = f32::from(mask.value(x, y));
+                    mask.set(x, y, (old + (gray - old) * cover).round() as u8);
+                }
+            }
+        } else {
+            layer.cover(cw, ch, [0; 4]);
+            let (lx, ly) = (layer.x, layer.y);
+            for y in 0..ch as i32 {
+                for x in 0..cw as i32 {
+                    let (px, py) = ((x - lx) as u32, (y - ly) as u32);
+                    let old = layer.get_pixel(px, py);
+                    let new = at(x, y);
+                    let (sa, da) = (opacity * new[3] / 255.0, f32::from(old[3]) / 255.0);
+                    let oa = sa + da * (1.0 - sa);
+                    if oa <= 0.0 {
+                        continue;
+                    }
+                    let mix = |c: usize| ((new[c] * sa + f32::from(old[c]) * da * (1.0 - sa)) / oa).round() as u8;
+                    layer.set_pixel(px, py, [mix(0), mix(1), mix(2), (oa * 255.0).round() as u8]);
+                }
+            }
+            active.clip_to_selection(None);
+        }
+        active.mark_dirty();
+        true
     }
 
     pub fn channel_names(&self) -> Vec<String> {

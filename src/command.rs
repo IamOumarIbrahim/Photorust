@@ -47,6 +47,16 @@ pub enum Command {
     SaveSelection { #[serde(default)] name: Option<String> },
     LoadSelection { name: String },
     DeleteChannel { name: String },
+    /// Paints a gradient on the active layer from one canvas point to another.
+    Gradient {
+        from: [f32; 2],
+        to: [f32; 2],
+        stops: Vec<crate::gradient::Stop>,
+        #[serde(default)]
+        style: crate::gradient::GradientStyle,
+        #[serde(default)]
+        smoothness: f32,
+    },
     /// Returns a group to Pass Through.
     SetPassThrough { layer: String },
     /// Puts the layer into a new group.
@@ -165,6 +175,16 @@ impl Session {
             Command::DeleteChannel { name } => {
                 if !self.engine.delete_channel(&name) {
                     return Err(format!("There is no channel named {name}"));
+                }
+            }
+            Command::Gradient { from, to, stops, style, smoothness } => {
+                self.document()?;
+                if stops.len() < 2 {
+                    return Err("A gradient needs two stops".to_string());
+                }
+                let gradient = crate::gradient::Gradient { stops, smoothness: smoothness.clamp(0.0, 1.0) };
+                if !self.engine.paint_gradient(from.into(), to.into(), style, &gradient, 1.0, false) {
+                    return Err("The two points are too close".to_string());
                 }
             }
             Command::Snapshot {} => {

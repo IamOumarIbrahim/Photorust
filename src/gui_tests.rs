@@ -1784,3 +1784,21 @@ fn the_floating_bar_moves_unless_pinned_and_can_be_hidden() {
     assert!(!h.state().layout.show_action_bar);
     assert!(h.query_by_label("Move bar").is_none());
 }
+
+#[test]
+fn the_gradient_tool_paints_the_edited_stops() {
+    let mut h = app("gradientedit");
+    h.state_mut().select_tool(ToolKind::Gradient);
+    let mut custom = crate::gradient::Gradient::two([255, 0, 0], [255, 0, 0]);
+    custom.stops[1].color = [0, 0, 255];
+    h.state_mut().tone.custom = Some(custom);
+    h.state_mut().tone.editing = true;
+    steps(&mut h);
+    egui_kittest::kittest::Queryable::get_by_label(&h, "Add Stop");
+    h.state_mut().tone.editing = false;
+    steps(&mut h);
+    drag(&mut h, (50.0, 100.0), (150.0, 100.0));
+    let layer = &h.state().engine.active.as_ref().unwrap().layers[0];
+    assert_eq!(layer.get_pixel(10, 100)[..3], [255, 0, 0]);
+    assert_eq!(layer.get_pixel(190, 100)[..3], [0, 0, 255]);
+}

@@ -100,7 +100,7 @@ Where an item extends one above, it adds what the new screen shows.
 ## Batch 8: screens 127 to 155 (GTA poster and 2027 videos)
 Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
 - [x] Gradient Map adjustment layer (127, 134)
-- [ ] Gradient editor: stops, opacity, presets, smoothness (128)
+- [x] Gradient editor: stops, opacity, presets, smoothness (128)
 - [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134)
 - [x] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
 - [ ] Filter Gallery (132)
@@ -149,7 +149,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Search panel for tools and commands (184)
 - [x] Character panel menu: faux bold, italic, caps (182, verify)
 - [ ] Match Font, local fonts only (188)
-- [ ] Window > Arrange (160; extends tiled documents): vertical tiles and tabs done; other layouts and Match Zoom/Location missing
+- [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing
 - [ ] Keyboard shortcuts editor (163, verify)
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal done; 200%, Print Size, proof, guides and screen mode entries missing
 - [ ] Preferences: export and file handling (186, 191)

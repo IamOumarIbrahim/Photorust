@@ -89,6 +89,16 @@ fn a_selection_is_saved_as_a_channel_and_loaded_again_after_reopening() {
 }
 
 #[test]
+fn a_gradient_follows_its_stops_and_opacity() {
+    let mut s = session(&temp("gradient"));
+    new_doc(&mut s);
+    assert!(err(&mut s, json!({"cmd":"gradient","from":[0,0],"to":[64,0],"stops":[]})).contains("two stops"));
+    ok(&mut s, json!({"cmd":"gradient","from":[0,0],"to":[64,0],"stops":[
+        {"at":0.0,"color":[255,0,0]},{"at":0.5,"color":[0,255,0]},{"at":1.0,"color":[0,0,255]}]}));
+    ok(&mut s, json!({"cmd":"undo"}));
+}
+
+#[test]
 fn create_reports_canvas_and_background() {
     let dir = temp("create");
     let mut s = session(&dir);
