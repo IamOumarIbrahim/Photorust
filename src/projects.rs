@@ -28,6 +28,8 @@ struct LayerManifestEntry {
     visible: bool,
     #[serde(default)]
     locked: bool,
+    #[serde(default)]
+    background: bool,
     opacity: f32,
     file: String,
     #[serde(default)]
@@ -148,6 +150,7 @@ impl ProjectsStore {
                 name: entry.name,
                 visible: entry.visible,
                 locked: entry.locked,
+                background: entry.background,
                 opacity: entry.opacity,
                 width: img.width(),
                 height: img.height(),
@@ -286,6 +289,7 @@ impl ProjectsStore {
                 name: layer.name.clone(),
                 visible: layer.visible,
                 locked: layer.locked,
+                background: layer.background,
                 opacity: layer.opacity,
                 file,
                 x: layer.x,

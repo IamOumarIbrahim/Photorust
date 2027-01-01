@@ -246,13 +246,14 @@ impl RustEngine {
             updated_at: now,
         };
 
-        let bg_layer = Layer::new_filled(
+        let mut bg_layer = Layer::new_filled(
             "layer-0".into(),
             "Background".into(),
             spec.width,
             spec.height,
             spec.background,
         );
+        (bg_layer.locked, bg_layer.background) = (true, true);
 
         let composite_cache = composite_layers(meta.width, meta.height, std::slice::from_ref(&bg_layer));
 
@@ -466,12 +467,21 @@ impl RustEngine {
         }
     }
 
+    /// Like `ensure_unlocked`, for edits that only change pixels: the Background allows those.
+    fn ensure_paintable(&self) -> Result<()> {
+        match self.active.as_ref().and_then(|a| a.current_layer()) {
+            Some(l) if l.pixels_locked() => Err(PhotoRustError::LayerLocked),
+            _ => Ok(()),
+        }
+    }
+
     pub fn toggle_lock(&mut self, idx: usize) {
         self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
             && let Some(layer) = active.layers.get_mut(idx)
         {
             layer.locked = !layer.locked;
+            layer.background = false;
             active.dirty = true;
         }
     }
@@ -516,7 +526,7 @@ impl RustEngine {
 
     fn merge(&mut self, flatten: bool) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
-        if active.layers.iter().any(|l| l.locked && (flatten || l.visible)) {
+        if active.layers.iter().any(|l| l.pixels_locked() && (flatten || l.visible)) {
             return Err(PhotoRustError::LayerLocked);
         }
         let Some(lowest) = active.layers.iter().position(|l| l.visible) else {
@@ -560,6 +570,7 @@ impl RustEngine {
         let mut copy = src;
         copy.id = active.next_layer_id();
         copy.locked = false;
+        copy.background = false;
         copy.name = format!("{} Copy", copy.name);
         let insert_at = active.active_layer + 1;
         active.layers.insert(insert_at, copy);
@@ -612,7 +623,7 @@ impl RustEngine {
     }
 
     pub fn apply_adjustments(&mut self, adj: &Adjustments) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         if adj.is_neutral() {
             return Ok(());
         }
@@ -627,7 +638,7 @@ impl RustEngine {
     }
 
     pub fn apply_blur(&mut self, radius: u32) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
@@ -640,7 +651,7 @@ impl RustEngine {
 
     /// Applies a filter to the active layer, inside the selection if there is one.
     pub fn apply_filter(&mut self, filter: crate::filters::Filter) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
@@ -675,7 +686,7 @@ impl RustEngine {
     /// Turns the whole image. The selection is dropped.
     pub fn rotate_canvas(&mut self, turn: crate::filters::Turn) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
-        if active.layers.iter().any(|l| l.locked) {
+        if active.layers.iter().any(|l| l.pixels_locked()) {
             return Err(PhotoRustError::LayerLocked);
         }
         self.push_move_snapshot();
@@ -698,7 +709,7 @@ impl RustEngine {
             return;
         };
         let layer_idx = active.active_layer;
-        if active.layers.get(layer_idx).is_some_and(|l| l.locked) {
+        if active.layers.get(layer_idx).is_some_and(|l| l.pixels_locked()) {
             return;
         }
         if let Some((saved_idx, _)) = &active.preview_original
@@ -804,7 +815,7 @@ impl RustEngine {
     }
 
     pub fn clear_active_layer(&mut self) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
@@ -816,7 +827,7 @@ impl RustEngine {
     }
 
     pub fn fill_active_layer(&mut self, color: [u8; 4]) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (cw, ch) = (active.meta.width, active.meta.height);
@@ -862,7 +873,7 @@ impl RustEngine {
 
     /// Blends an RGBA8 image onto the active layer, centered on the canvas.
     pub fn paste_onto_active(&mut self, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
-        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
         if w == 0 || h == 0 || rgba.len() != w as usize * h as usize * 4 {
             return Err(PhotoRustError::InvalidCanvasSize { width: w, height: h });
         }

@@ -2175,7 +2175,7 @@ impl PhotoRustApp {
         let begins = response.drag_started_by(egui::PointerButton::Primary)
             || response.clicked_by(egui::PointerButton::Primary);
 
-        if self.tool == ToolKind::Move && self.auto_select && begins
+        if self.tool == ToolKind::Move && self.auto_select && begins && !response.ctx.input(|i| i.modifiers.alt)
             && self.engine.active.as_ref().is_some_and(|a| a.selection.is_none())
             && let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(pointer_pos)
         {
@@ -2191,7 +2191,11 @@ impl PhotoRustApp {
             }
         }
         let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_selector());
-        if edits && self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) {
+        // Alt+drag with the Move tool copies the layer, which leaves a locked one untouched.
+        let copying = self.tool == ToolKind::Move && alt_down;
+        let stays = matches!(self.tool, ToolKind::Move);
+        let blocked = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| if stays { l.locked } else { l.pixels_locked() });
+        if edits && !copying && blocked {
             if begins {
                 self.set_status("The layer is locked", true);
             }

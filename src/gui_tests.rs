@@ -28,6 +28,8 @@ fn app(name: &str) -> App {
         });
     let ctx = h.ctx.clone();
     h.state_mut().create_project_from_picker(&ctx);
+    // Most tests edit the first layer freely; the locked Background has its own test.
+    h.state_mut().engine.toggle_lock(0);
     steps(&mut h);
     h
 }
@@ -732,4 +734,23 @@ fn guide_lines_appear_only_where_a_box_lines_up() {
     assert_eq!(crate::canvas::guide_lines(50.0, 150.0, 200.0), vec![100.0]);
     assert_eq!(crate::canvas::guide_lines(0.0, 200.0, 200.0), vec![0.0, 100.0, 200.0]);
     assert!(crate::canvas::guide_lines(13.0, 61.0, 200.0).is_empty());
+}
+
+#[test]
+fn background_starts_locked_and_alt_drag_copies_only_the_current_layer() {
+    let mut h = app("altcopy");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    steps(&mut h);
+    let bg = h.state().engine.active.as_ref().unwrap().layers[0].clone();
+    assert!(bg.locked && bg.background);
+    h.state_mut().select_tool(ToolKind::Move);
+    h.state_mut().auto_select = true;
+    h.input_mut().modifiers = Modifiers::ALT;
+    drag(&mut h, (50.0, 50.0), (90.0, 50.0));
+    let layers = &h.state().engine.active.as_ref().unwrap().layers;
+    assert_eq!(layers.len(), 2);
+    assert_eq!(layers[0].pixels, bg.pixels);
+    assert_eq!((layers[0].x, layers[0].y), (0, 0));
+    assert!(!layers[1].locked && layers[1].content_bounds().0 == 40.0);
 }

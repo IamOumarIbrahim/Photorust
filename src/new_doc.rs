@@ -105,7 +105,30 @@ fn orientation(ui: &mut egui::Ui, page: Vec2, on: bool, name: &str) -> bool {
 impl PhotoRustApp {
     pub(super) fn render_canvas_picker(&mut self, ctx: &egui::Context) {
         let fill = |c: Color32| egui::Frame::new().fill(c).inner_margin(egui::Margin::same(16));
-        egui::TopBottomPanel::top("new_doc_title").frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(6, 5))).show(ctx, |ui| {
+        // Home stays visible, and inert, behind the floating window.
+        self.render_projects_screen(ctx);
+        let screen = ctx.screen_rect();
+        let size = Vec2::new(1280.0, 720.0).min(screen.size() - Vec2::splat(24.0));
+        let mut create = false;
+        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        egui::Area::new(egui::Id::new("new_doc_shade")).order(egui::Order::Middle).fixed_pos(screen.min).show(ctx, |ui| {
+            ui.allocate_response(screen.size(), Sense::click_and_drag());
+            ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(120));
+        });
+        let window = egui::Window::new("New Document")
+            .id(egui::Id::new("new_doc_window"))
+            .title_bar(false)
+            .frame(egui::Frame::new().fill(GRID).stroke(Stroke::new(1.0_f32, Color32::from_gray(90))))
+            .order(egui::Order::Foreground)
+            .default_pos(screen.center() - size * 0.5)
+            .constrain(true)
+            .resizable(false)
+            .fixed_size(size);
+        window.show(ctx, |ui| {
+        ui.set_min_size(size);
+        ui.set_max_size(size);
+        ui.spacing_mut().item_spacing.y = 0.0;
+        egui::TopBottomPanel::top("new_doc_title").frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(6, 5))).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("New Document").size(13.0).color(Color32::BLACK));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -120,9 +143,7 @@ impl PhotoRustApp {
                 });
             });
         });
-        let mut create = false;
-        let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        egui::TopBottomPanel::top("new_doc_tabs").frame(fill(BAR)).show(ctx, |ui| {
+        egui::TopBottomPanel::top("new_doc_tabs").frame(fill(BAR)).show_inside(ui, |ui| {
             ui.visuals_mut().override_text_color = Some(Color32::from_gray(225));
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 22.0;
@@ -139,7 +160,8 @@ impl PhotoRustApp {
                 }
             });
         });
-        egui::SidePanel::right("new_doc_details").frame(fill(SIDE)).exact_width(290.0).resizable(false).show(ctx, |ui| {
+        egui::SidePanel::right("new_doc_details").frame(fill(SIDE)).exact_width(290.0).resizable(false).show_inside(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 6.0;
             field_style(ui);
             egui::TopBottomPanel::bottom("new_doc_buttons").frame(egui::Frame::new()).show_inside(ui, |ui| {
                 if let Some(err) = &self.canvas_error {
@@ -153,8 +175,9 @@ impl PhotoRustApp {
             });
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.preset_details(ui));
         });
-        egui::CentralPanel::default().frame(fill(GRID)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(fill(GRID)).show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.preset_tiles(ui));
+        });
         });
         if create {
             self.create_project_from_picker(ctx);

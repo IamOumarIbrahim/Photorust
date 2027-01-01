@@ -122,31 +122,33 @@ fn nav(ui: &mut egui::Ui, label: &str, selected: bool, available: bool) -> bool 
     }
 }
 
-/// Dunes and a sun, drawn here so the banner needs no picture file.
+/// One CC0 photo per tip; sources are in assets/banner/CREDITS.md.
+const BANNERS: [&[u8]; 3] = [
+    include_bytes!("../assets/banner/move.jpg"),
+    include_bytes!("../assets/banner/crop.jpg"),
+    include_bytes!("../assets/banner/shadow.jpg"),
+];
+
+/// Fills `r` with the photo, cropping whatever does not fit its shape.
 fn banner_art(p: &egui::Painter, r: Rect, tip: usize) {
-    let sky = [Color32::from_rgb(52, 138, 196), Color32::from_rgb(96, 88, 170), Color32::from_rgb(36, 132, 128)][tip];
-    p.rect_filled(r, 0.0, sky);
-    p.circle_filled(r.min + Vec2::new(r.width() * 0.72, r.height() * 0.3), r.height() * 0.13, Color32::from_rgb(255, 214, 120));
-    for (base, height, phase, color) in [
-        (0.62, 0.14, 0.4, Color32::from_rgb(226, 148, 84)),
-        (0.76, 0.12, 2.6, Color32::from_rgb(197, 104, 58)),
-        (0.90, 0.08, 4.4, Color32::from_rgb(140, 70, 48)),
-    ] {
-        const STEPS: u32 = 40;
-        let mut mesh = egui::Mesh::default();
-        for i in 0..=STEPS {
-            let t = i as f32 / STEPS as f32;
-            let x = r.left() + r.width() * t;
-            mesh.colored_vertex(Pos2::new(x, r.top() + r.height() * (base - height * (t * 5.0 + phase).sin())), color);
-            mesh.colored_vertex(Pos2::new(x, r.bottom()), color);
-        }
-        for i in 0..STEPS {
-            let a = i * 2;
-            mesh.add_triangle(a, a + 1, a + 2);
-            mesh.add_triangle(a + 1, a + 3, a + 2);
-        }
-        p.add(mesh);
-    }
+    let id = egui::Id::new(("banner", tip));
+    let ctx = p.ctx().clone();
+    let texture = ctx.data(|d| d.get_temp::<egui::TextureHandle>(id)).or_else(|| {
+        let picture = image::load_from_memory(BANNERS[tip]).ok()?.to_rgba8();
+        let size = [picture.width() as usize, picture.height() as usize];
+        let colours = egui::ColorImage::from_rgba_unmultiplied(size, picture.as_raw());
+        let handle = ctx.load_texture(format!("banner{tip}"), colours, egui::TextureOptions::LINEAR);
+        ctx.data_mut(|d| d.insert_temp(id, handle.clone()));
+        Some(handle)
+    });
+    let Some(texture) = texture else {
+        return;
+    };
+    let picture = texture.size_vec2();
+    let scale = (r.width() / picture.x).max(r.height() / picture.y);
+    let shown = Vec2::new(r.width() / (picture.x * scale), r.height() / (picture.y * scale));
+    let uv = Rect::from_center_size(Pos2::new(0.5, 0.5), shown);
+    p.image(texture.id(), r, uv, Color32::WHITE);
 }
 
 impl PhotoRustApp {

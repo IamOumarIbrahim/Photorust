@@ -175,6 +175,8 @@ pub struct Layer {
     pub visible: bool,
     /// A locked layer cannot be painted, moved, transformed or deleted.
     pub locked: bool,
+    /// The document's Background layer: while locked it can be painted, not moved or deleted.
+    pub background: bool,
     pub opacity: f32,
     pub width: u32,
     pub height: u32,
@@ -199,6 +201,7 @@ impl Layer {
             name,
             visible: true,
             locked: false,
+            background: false,
             opacity: 1.0,
             width,
             height,
@@ -211,6 +214,11 @@ impl Layer {
 
     pub fn new_transparent(id: String, name: String, width: u32, height: u32) -> Self {
         Self::new_filled(id, name, width, height, [0, 0, 0, 0])
+    }
+
+    /// The Background is locked in place but can still be painted.
+    pub fn pixels_locked(&self) -> bool {
+        self.locked && !self.background
     }
 
     pub fn clear(&mut self, color: [u8; 4]) {
