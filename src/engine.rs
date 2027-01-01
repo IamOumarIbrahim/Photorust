@@ -48,6 +48,13 @@ impl SaveOutcome {
     }
 }
 
+/// A ruler guide, in canvas pixels from the left (vertical) or top.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct Guide {
+    pub vertical: bool,
+    pub position: i32,
+}
+
 /// One undo step: layers, active layer and canvas size.
 #[derive(Debug, Clone)]
 pub(crate) struct Snapshot {
@@ -55,6 +62,7 @@ pub(crate) struct Snapshot {
     name: &'static str,
     layers: Vec<Layer>,
     channels: Vec<Layer>,
+    guides: Vec<Guide>,
     active_layer: usize,
     size: (u32, u32),
     /// Set only for steps that moved the selection, so that undo moves it back.
@@ -83,6 +91,7 @@ pub struct ActiveProject {
     snapshots_made: usize,
     /// Saved selections (alpha channels).
     pub channels: Vec<Layer>,
+    pub guides: Vec<Guide>,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
@@ -90,6 +99,15 @@ pub struct ActiveProject {
 }
 
 impl ActiveProject {
+    /// Moves guides with the canvas and drops those that fall outside it.
+    fn move_guides(&mut self, to: impl Fn(bool, i32) -> i32) {
+        let (width, height) = (self.meta.width as i32, self.meta.height as i32);
+        for g in &mut self.guides {
+            g.position = to(g.vertical, g.position);
+        }
+        self.guides.retain(|g| (0..=if g.vertical { width } else { height }).contains(&g.position));
+    }
+
     pub fn next_layer_id(&mut self) -> String {
         self.layer_counter += 1;
         format!("layer-{}", self.layer_counter)
@@ -122,7 +140,7 @@ impl ActiveProject {
     }
 
     fn snapshot(&self, name: &'static str) -> Snapshot {
-        Snapshot { name, layers: self.layers.clone(), channels: self.channels.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
+        Snapshot { name, layers: self.layers.clone(), channels: self.channels.clone(), guides: self.guides.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
     }
 
     fn restore(&mut self, s: Snapshot) {
@@ -135,6 +153,7 @@ impl ActiveProject {
         }
         self.layers = s.layers;
         self.channels = s.channels;
+        self.guides = s.guides;
         self.active_layer = s.active_layer.min(self.layers.len().saturating_sub(1));
         self.mark_dirty();
     }
@@ -357,6 +376,7 @@ impl RustEngine {
             undo_stack: Vec::new(),
             snapshots: Vec::new(),
             snapshots_made: 0,
+            guides: Vec::new(),
             channels: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
@@ -410,6 +430,7 @@ impl RustEngine {
             return Ok(cfg);
         }
         let (meta, stored) = self.projects.load_project(project_id)?;
+        let guides = self.projects.read_guides(&meta.id)?;
         let (channels, layers): (Vec<Layer>, Vec<Layer>) = stored.into_iter().partition(|l| l.channel);
         let active_layer = layers.len().saturating_sub(1);
         let layer_counter = next_counter(&layers);
@@ -433,6 +454,7 @@ impl RustEngine {
             snapshots: Vec::new(),
             snapshots_made: 0,
             channels,
+            guides,
             redo_stack: Vec::new(),
             layer_counter,
             task: None,
@@ -465,6 +487,8 @@ impl RustEngine {
                 timestamp: Local::now(),
             }
         };
+
+        self.projects.write_guides(&active.meta.id, &active.guides)?;
 
         if let Some(file) = active.file.clone() {
             let pixels = active.composite().to_vec();
@@ -828,6 +852,30 @@ impl RustEngine {
         self.others.iter().enumerate().map(|(i, d)| (tab(i), d.meta.id.clone(), d.meta.width, d.meta.height, crate::canvas::composite_layers(d.meta.width, d.meta.height, &d.layers))).collect()
     }
 
+    pub fn add_guide(&mut self, vertical: bool, position: i32) -> Result<()> {
+        let meta = self.check_project().ok_or(PhotoRustError::NoActiveProject)?;
+        let limit = if vertical { meta.width } else { meta.height } as i32;
+        if !(0..=limit).contains(&position) {
+            return Err(PhotoRustError::GuideOutside { position, limit });
+        }
+        self.push_undo_snapshot("New Guide");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.guides.push(Guide { vertical, position });
+        active.mark_dirty();
+        Ok(())
+    }
+
+    pub fn clear_guides(&mut self) {
+        if self.active.as_ref().is_none_or(|a| a.guides.is_empty()) {
+            return;
+        }
+        self.push_undo_snapshot("Clear Guides");
+        if let Some(active) = self.active.as_mut() {
+            active.guides.clear();
+            active.mark_dirty();
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
         self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
@@ -871,6 +919,7 @@ impl RustEngine {
         for layer in active.layers.iter_mut().chain(&mut active.channels) {
             layer.shift(-x0, -y0);
         }
+        active.move_guides(|vertical, p| p - if vertical { x0 } else { y0 });
         active.selection = None;
         active.mark_dirty();
         Ok(())
@@ -889,6 +938,7 @@ impl RustEngine {
         for layer in active.layers.iter_mut().chain(&mut active.channels) {
             layer.resample(kx, ky, width, height);
         }
+        active.move_guides(|vertical, p| (p as f32 * if vertical { kx } else { ky }).round() as i32);
         active.selection = None;
         active.mark_dirty();
         Ok(())
@@ -911,6 +961,7 @@ impl RustEngine {
             let fill = if layer.background { fill } else { [0; 4] };
             layer.cover(width, height, fill);
         }
+        active.move_guides(|vertical, p| p + if vertical { dx } else { dy });
         active.selection = None;
         active.mark_dirty();
         Ok(())

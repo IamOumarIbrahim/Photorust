@@ -20,6 +20,9 @@ pub enum PhotoRustError {
     #[error("Project not found: {0}")]
     ProjectNotFound(String),
 
+    #[error("A guide at {position} px is outside the canvas (0 to {limit})")]
+    GuideOutside { position: i32, limit: i32 },
+
     #[error("No active project is currently open")]
     NoActiveProject,
 

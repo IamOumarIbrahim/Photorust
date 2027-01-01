@@ -569,3 +569,24 @@ fn photo_filter_tints_by_density_and_can_preserve_luminosity() {
     assert!((luma - 100.0).abs() <= 1.0 && r > b, "{r} {g} {b}");
     err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"PhotoFilterColor":[[0,0,0],101,false]}}));
 }
+
+#[test]
+fn guides_are_added_undone_cleared_and_saved() {
+    let dir = temp("guides");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"add_guide","vertical":true,"position":10}));
+    ok(&mut s, json!({"cmd":"add_guide","vertical":false,"position":32}));
+    let both = json!([{"vertical":true,"position":10},{"vertical":false,"position":32}]);
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], both);
+    err(&mut s, json!({"cmd":"add_guide","vertical":true,"position":65}));
+    err(&mut s, json!({"cmd":"add_guide","vertical":false,"position":-1}));
+    ok(&mut s, json!({"cmd":"clear_guides"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], json!([]));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], both);
+    let id = ok(&mut s, json!({"cmd":"save"}))["project_id"].as_str().expect("save replies with project_id").to_string();
+    let mut again = session(&dir);
+    ok(&mut again, json!({"cmd":"open","project_id":id}));
+    assert_eq!(ok(&mut again, json!({"cmd":"state"}))["guides"], both);
+}

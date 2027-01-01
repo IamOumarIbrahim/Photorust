@@ -20,6 +20,8 @@ mod layers_panel;
 mod search;
 #[path = "adjust_controls.rs"]
 pub(crate) mod adjust_controls;
+#[path = "guides.rs"]
+mod guides;
 #[path = "fill_dialog.rs"]
 mod fill_dialog;
 #[path = "fade_dialog.rs"]
@@ -401,6 +403,8 @@ pub struct PhotoRustApp {
     panels_hidden: bool,
     /// View > Screen Mode. Not saved with the workspace.
     screen_mode: ScreenMode,
+    show_guides: bool,
+    guide_dialog: Option<guides::GuideDialog>,
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
     export_dialog: Option<export_as::ExportDialog>,
@@ -550,6 +554,8 @@ impl PhotoRustApp {
             viewport_size: Vec2::ZERO,
             panels_hidden: false,
             screen_mode: ScreenMode::Standard,
+            show_guides: true,
+            guide_dialog: None,
             tab_used: false,
             size_dialog: None,
             export_dialog: None,
@@ -1491,6 +1497,10 @@ impl PhotoRustApp {
             );
             return;
         }
+        if ctrl && pressed(egui::Key::Semicolon) {
+            self.show_guides = !self.show_guides;
+            return;
+        }
         if ctrl && pressed(egui::Key::Quote) {
             self.layout.show_grid = !self.layout.show_grid;
             self.set_status(
@@ -1848,6 +1858,7 @@ impl PhotoRustApp {
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
                         ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");
+                        self.guides_menu(ui);
                         ui.checkbox(&mut self.pattern_preview, "Pattern Preview");
                         ui.checkbox(&mut self.view_flip, "Flip Horizontal");
                         if ui.checkbox(&mut self.layout.snap, "Snap to Canvas").changed() {
@@ -2521,6 +2532,8 @@ impl PhotoRustApp {
                 y += screen_step;
             }
         }
+
+        self.draw_guides(&clipped_painter, canvas_rect, turn);
 
         turn.outline(&clipped_painter, canvas_rect.expand(0.5), Stroke::new(1.0_f32, Color32::from_gray(110)));
 
@@ -3570,7 +3583,7 @@ impl eframe::App for PhotoRustApp {
             self.type_undo_taken = false;
         }
         self.type_keys(ctx);
-        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.fill_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
+        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.fill_dialog.is_some() || self.guide_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             if self.text_session.is_none() {
@@ -3598,6 +3611,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
+        self.render_guide_dialog(ctx);
         self.gradient_editor(ctx);
         self.hud_color_picker(ctx);
         self.render_search(ctx);

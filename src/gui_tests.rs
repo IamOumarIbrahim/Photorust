@@ -2036,3 +2036,15 @@ fn f_cycles_screen_modes_and_escape_leaves_full_screen() {
     assert_eq!(h.state().screen_mode, ScreenMode::Standard);
     assert!(h.query_by_label("View").is_some());
 }
+
+#[test]
+fn crop_moves_guides_and_drops_those_outside() {
+    let mut h = app("cropguides");
+    let e = &mut h.state_mut().engine;
+    e.add_guide(true, 50).unwrap();
+    e.add_guide(false, 180).unwrap();
+    e.crop(20, 20, 120, 120).unwrap();
+    let guides = &e.active.as_ref().unwrap().guides;
+    assert_eq!(guides.len(), 1);
+    assert_eq!((guides[0].vertical, guides[0].position), (true, 30));
+}

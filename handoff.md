@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.28.0. View > 200% and Screen Mode (F cycles, Esc leaves Full Screen); not checked by eye or with a real window.
+Latest: 0.29.0. Guides (View > Guides, Ctrl+;, add_guide and clear_guides commands), saved with the project, not in PSD; they follow crop, Image Size and Canvas Size but not Rotate Canvas. Not checked by eye.
+
+Before that: 0.28.0. View > 200% and Screen Mode (F cycles, Esc leaves Full Screen); not checked by eye or with a real window.
 
 Before that: 0.27.0. Black & White sliders, Photo Filter controls, Minimum radius and Preserve, Edit > Fill
 dialog (Shift+F5), gradient fill layer. Dialogs for the first three checked in offscreen renders; Fill,
@@ -34,6 +36,6 @@ entered from memory, not verified against Photoshop. To render screens: add "wgp
 features and call Harness::render() in a temporary test. A saved workspace keeps its old panel sizes
 until Reset Workspace.
 
-Next step: guides (saved with the document), then document resolution for Print Size; continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
+Next step: document resolution for Print Size; continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
 
 Run: `cargo run --release`. Test: `cargo test`.

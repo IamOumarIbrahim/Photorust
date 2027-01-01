@@ -207,6 +207,23 @@ impl ProjectsStore {
         Ok((meta, layers))
     }
 
+    pub fn write_guides(&self, id: &str, guides: &[crate::engine::Guide]) -> Result<()> {
+        let path = self.project_dir(id).join("guides.json");
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_string(guides)?)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Projects saved before guides existed have no file.
+    pub fn read_guides(&self, id: &str) -> Result<Vec<crate::engine::Guide>> {
+        let path = self.project_dir(id).join("guides.json");
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+    }
+
     pub fn delete_project(&self, id: &str) -> Result<()> {
         let mut list = self.read_projects_list()?;
         let before = list.len();
