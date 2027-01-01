@@ -90,7 +90,7 @@ impl TabViewer for Viewer<'_> {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, tab: &mut Panel) {
-        if self.app.transform.is_some() && *tab != Panel::Canvas {
+        if self.app.editing_shape() && *tab != Panel::Canvas {
             ui.disable();
         }
         match tab {

@@ -716,3 +716,31 @@ fn a_guide_is_moved_and_removed_by_index() {
     ok(&mut s, json!({"cmd":"undo"}));
     assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], json!([{"vertical":true,"position":20}]));
 }
+
+#[test]
+fn warp_moves_the_picture_along_its_mesh() {
+    let dir = temp("warp");
+    let mut s = session(&dir);
+    // A red square from 16,16 to 48,48 on a layer of its own.
+    let mut run = |shift: [f32; 2], name: &str| {
+        ok(&mut s, json!({"cmd":"create","name":name,"width":64,"height":64,"background":[255,255,255,255]}));
+        let layer = ok(&mut s, json!({"cmd":"add_layer"}))["id"].clone();
+        ok(&mut s, json!({"cmd":"select_rect","x0":16,"y0":16,"x1":48,"y1":48}));
+        ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[255,0,0],"opacity":1.0,"preserve_transparency":false}));
+        let points: Vec<[f32; 2]> = (0..16)
+            .map(|i| [16.0 + 32.0 * (i % 4) as f32 / 3.0 + shift[0], 16.0 + 32.0 * (i / 4) as f32 / 3.0 + shift[1]])
+            .collect();
+        ok(&mut s, json!({"cmd":"warp","points":points}));
+        let path = dir.join(format!("{name}.png"));
+        ok(&mut s, json!({"cmd":"preview","path":path,"overwrite":true}));
+        image::open(path).unwrap().to_rgb8()
+    };
+    let (red, white) = ([255, 0, 0], [255, 255, 255]);
+    let still = run([0.0, 0.0], "still");
+    assert_eq!([still.get_pixel(16, 16).0, still.get_pixel(47, 47).0, still.get_pixel(48, 48).0], [red, red, white]);
+    let moved = run([10.0, 0.0], "moved");
+    assert_eq!([moved.get_pixel(20, 30).0, moved.get_pixel(57, 30).0, moved.get_pixel(58, 30).0], [white, red, white]);
+    assert!(err(&mut s, json!({"cmd":"warp","points":[[0,0]]})).contains("16"));
+    let far = vec![[9000.0, 0.0]; 16];
+    assert!(err(&mut s, json!({"cmd":"warp","points":far})).contains("8192"));
+}

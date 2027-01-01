@@ -1,4 +1,5 @@
 pub mod brush;
+pub mod warp;
 pub mod canvas;
 pub mod command;
 pub mod config;

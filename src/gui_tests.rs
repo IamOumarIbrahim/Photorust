@@ -2193,3 +2193,51 @@ fn quick_compare_keeps_the_opened_picture_and_blocks_painting_until_done() {
     assert!(h.state().compare.is_none());
     assert_eq!(px(&mut h, 120, 100), painted);
 }
+
+#[test]
+fn warp_previews_a_dragged_point_and_escape_restores_enter_applies() {
+    let mut h = app("warp");
+    let size = h.state().engine.active.as_ref().map(|a| (a.meta.width as f32, a.meta.height as f32)).unwrap();
+    for (end, changed) in [(Key::Escape, false), (Key::Enter, true)] {
+        h.state_mut().begin_warp();
+        steps(&mut h);
+        // Pull the top left corner of the white layer inwards.
+        drag(&mut h, (0.0, 0.0), (size.0 * 0.25, size.1 * 0.25));
+        let corner = |h: &mut App| {
+            let picture = h.state_mut().engine.active.as_mut().unwrap().composite().to_vec();
+            picture[(5 * size.0 as usize + 5) * 4 + 3]
+        };
+        let background_shows = corner(&mut h);
+        key(&mut h, end, Modifiers::NONE);
+        assert!(h.state().warp.is_none());
+        assert_eq!(corner(&mut h) == background_shows, changed);
+    }
+}
+
+#[test]
+fn an_open_warp_is_applied_with_an_undo_step_before_a_save() {
+    let mut h = app("warp-save");
+    let pixels = |h: &mut App| h.state().engine.active.as_ref().unwrap().current_layer().unwrap().pixels.clone();
+    let before = pixels(&mut h);
+    h.state_mut().begin_warp();
+    steps(&mut h);
+    drag(&mut h, (0.0, 0.0), (100.0, 100.0));
+    h.state_mut().settle_edits();
+    assert!(h.state().warp.is_none());
+    assert!(pixels(&mut h) != before);
+    assert!(h.state_mut().engine.undo());
+    assert!(pixels(&mut h) == before);
+}
+
+#[test]
+fn an_open_warp_hides_the_task_bar_and_offers_apply_and_cancel() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("warp-bar");
+    steps(&mut h);
+    assert!(h.query_by_label("Remove background").is_some());
+    h.state_mut().begin_warp();
+    steps(&mut h);
+    assert!(h.query_by_label("Remove background").is_none());
+    assert!(h.query_by_label("Apply (Enter)").is_some());
+    assert!(h.query_by_label("Cancel (Esc)").is_some());
+}

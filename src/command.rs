@@ -114,6 +114,9 @@ pub enum Command {
         #[serde(default)]
         heal: bool,
     },
+    /// Bends the active layer: 16 control points in canvas pixels, row by row
+    /// from the top left of its picture.
+    Warp { points: Vec<[f32; 2]> },
     /// Levels on the active layer's mask.
     LevelsMask { black: u8, gamma: u16, white: u8 },
     /// Turns the active layer clockwise.
@@ -408,6 +411,14 @@ impl Session {
                     a.active_layer = idx;
                 }
                 self.engine.group_active_layer().map_err(text)?;
+            }
+            Command::Warp { points } => {
+                let mesh: crate::warp::Mesh = points.try_into().map_err(|_| "Warp needs 16 points".to_string())?;
+                let limit = crate::canvas::MAX_CANVAS_DIM;
+                if mesh.iter().flatten().any(|v| v.abs() > limit as f32) {
+                    return Err(format!("Warp points must be within {limit}"));
+                }
+                self.engine.warp_layer(&mesh).map_err(text)?;
             }
             Command::DrawShape { layer, shape, x0, y0, x1, y1, color, filled, stroke } => {
                 let stroke = stroke.unwrap_or(1);

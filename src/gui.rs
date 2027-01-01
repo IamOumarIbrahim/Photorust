@@ -65,6 +65,8 @@ mod export_as;
 mod view_turn;
 #[path = "compare.rs"]
 mod compare;
+#[path = "warp_ui.rs"]
+mod warp_ui;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -343,6 +345,7 @@ pub struct PhotoRustApp {
     /// View > Flip Horizontal: mirrors the screen, not the picture.
     view_flip: bool,
     compare: Option<compare::Compare>,
+    warp: Option<warp_ui::Warping>,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
     /// Font list search text and class.
@@ -523,6 +526,7 @@ impl PhotoRustApp {
             pattern_preview: false,
             view_flip: false,
             compare: None,
+            warp: None,
             tiled: false,
             font_search: Default::default(),
             layer_angle: 0.0,
@@ -642,6 +646,11 @@ impl PhotoRustApp {
         self.fg_color = [0, 0, 0, 255];
         self.bg_color = [255, 255, 255, 255];
         self.set_status("Reset colors to Black / White (D)", false);
+    }
+
+    /// Free Transform or Warp is open: everything else waits.
+    fn editing_shape(&self) -> bool {
+        self.transform.is_some() || self.warp.is_some()
     }
 
     fn begin_transform(&mut self) {
@@ -804,7 +813,7 @@ impl PhotoRustApp {
         }
         let busy = self.screen != Screen::Editor
             || !matches!(self.dialog, Dialog::None)
-            || self.transform.is_some()
+            || self.editing_shape()
             || self.style_editor.is_some()
             || ctx.wants_keyboard_input();
         if busy {
@@ -826,7 +835,7 @@ impl PhotoRustApp {
         }
         if self.screen != Screen::Editor
             || !matches!(self.dialog, Dialog::None)
-            || self.transform.is_some()
+            || self.editing_shape()
             || self.style_editor.is_some()
         {
             self.set_status("Open a project before dropping images", true);
@@ -948,6 +957,7 @@ impl PhotoRustApp {
     /// Applies work in progress and remembers the view before another document shows.
     fn leave_document(&mut self) {
         self.finish_type();
+        self.end_warp(true);
         if self.transform.is_some() {
             self.commit_transform();
         }
@@ -1070,6 +1080,7 @@ impl PhotoRustApp {
 
     /// Finishes a transform or preview that is still open, so a save includes it.
     fn settle_edits(&mut self) {
+        self.end_warp(true);
         if self.transform.is_some() {
             self.commit_transform();
         }
@@ -1108,6 +1119,7 @@ impl PhotoRustApp {
     }
 
     fn perform_retire_project(&mut self, save: bool, then: AfterClose, ctx: &egui::Context) {
+        self.end_warp(save);
         self.transform = None;
         self.engine.cancel_live_preview();
         self.adjustments = Adjustments::default();
@@ -1357,6 +1369,16 @@ impl PhotoRustApp {
         if !matches!(self.dialog, Dialog::None) {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.dialog = Dialog::None;
+            }
+            return;
+        }
+
+        // Warp takes Enter and Escape; other shortcuts wait until it ends.
+        if self.warp.is_some() {
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.end_warp(true);
+            } else if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                self.end_warp(false);
             }
             return;
         }
@@ -1674,7 +1696,7 @@ impl PhotoRustApp {
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(8, 3)))
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
-                    if self.transform.is_some() {
+                    if self.editing_shape() {
                         ui.disable();
                     }
                     ui.menu_button("File", |ui| {
@@ -1780,6 +1802,10 @@ impl PhotoRustApp {
                         if ui.button("Free Transform\tCtrl+T").clicked() {
                             ui.close_menu();
                             self.begin_transform();
+                        }
+                        if ui.button("Warp").clicked() {
+                            ui.close_menu();
+                            self.begin_warp();
                         }
                         if ui.button("Swap FG/BG\tX").clicked() {
                             ui.close_menu();
@@ -2085,8 +2111,19 @@ impl PhotoRustApp {
                         }
                     }
 
-                    if self.transform.is_none() {
+                    if !self.editing_shape() {
                         self.top_right_icons(ui);
+                    }
+
+                    if self.warp.is_some() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.button(RichText::new("Apply (Enter)").strong()).clicked() {
+                                self.end_warp(true);
+                            }
+                            if ui.button("Cancel (Esc)").clicked() {
+                                self.end_warp(false);
+                            }
+                        });
                     }
 
                     // Active Free Transform action buttons
@@ -2125,7 +2162,7 @@ impl PhotoRustApp {
                         .inner_margin(egui::Margin::symmetric(6, 8)),
                 )
                 .show(ctx, |ui| {
-                    if self.transform.is_some() {
+                    if self.editing_shape() {
                         ui.disable();
                     }
                     self.render_vertical_tool_rail(ui);
@@ -2560,6 +2597,10 @@ impl PhotoRustApp {
         }
 
         if self.show_compare(&response, &clipped_painter, canvas_rect, pan_mode) {
+            return;
+        }
+
+        if self.show_warp(&response, &clipped_painter, canvas_rect, pan_mode) {
             return;
         }
 

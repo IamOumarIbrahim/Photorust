@@ -45,7 +45,7 @@ fn word(data: &TextData, at: usize) -> (usize, usize) {
 impl PhotoRustApp {
     /// The floating bar of common actions along the bottom of the picture.
     pub(super) fn action_bar(&mut self, ctx: &egui::Context, viewport: Rect) {
-        if !self.layout.show_action_bar || self.screen != super::Screen::Editor || self.transform.is_some() || self.tool == ToolKind::Crop || viewport.width() < 420.0 {
+        if !self.layout.show_action_bar || self.screen != super::Screen::Editor || self.editing_shape() || self.tool == ToolKind::Crop || viewport.width() < 420.0 {
             return;
         }
         let home = viewport.center_bottom() - egui::vec2(0.0, 12.0);

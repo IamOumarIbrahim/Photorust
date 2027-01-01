@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.36.0. View > Quick Compare shows the picture as opened beside the edit; tools are off until Done or Esc. Not checked by eye.
+Latest: 0.37.0. Edit > Warp, a 4 by 4 mesh (src/warp.rs, src/warp_ui.rs, warp command). No presets or splits; a layer mask stays unbent. Mesh checked in an offscreen render, not by hand.
+
+Before that: 0.36.0. View > Quick Compare shows the picture as opened beside the edit; tools are off until Done or Esc. Not checked by eye.
 
 Before that: 0.35.0. Dragging the Type tool on an empty spot draws a wrapping text box (add_text command). Not checked by eye.
 

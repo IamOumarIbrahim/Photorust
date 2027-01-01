@@ -815,6 +815,21 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Bends the active layer's picture along a warp mesh, as one undo step.
+    pub fn warp_layer(&mut self, mesh: &crate::warp::Mesh) -> Result<()> {
+        self.ensure_unlocked()?;
+        self.ensure_paintable()?;
+        self.push_undo_snapshot("Warp");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        if let Some(layer) = active.current_layer_mut() {
+            let (src, bounds) = (layer.clone(), layer.content_bounds());
+            crate::warp::warp(layer, &src, bounds, mesh, cw, ch);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     /// Saved sets of adjustment layers, by name, kept beside the config file.
     pub fn adjustment_presets(&self) -> std::collections::BTreeMap<String, Vec<crate::filters::Filter>> {
         let file = self.config_store.path().with_file_name("adjustment_presets.json");

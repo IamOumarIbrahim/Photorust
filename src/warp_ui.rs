@@ -1,0 +1,104 @@
+//! Edit > Warp on the canvas: drag the mesh points, Enter applies, Esc cancels.
+use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
+
+use super::{PhotoRustApp, ToolKind};
+use crate::warp::{Mesh, at, flat, warp};
+
+pub(super) struct Warping {
+    pub(super) mesh: Mesh,
+    start: Mesh,
+    from: (f32, f32, f32, f32),
+    original: Box<crate::canvas::Layer>,
+    grabbed: Option<usize>,
+}
+
+impl PhotoRustApp {
+    pub(super) fn begin_warp(&mut self) {
+        if self.warp.is_some() || self.transform.is_some() {
+            return;
+        }
+        self.engine.commit_live_preview();
+        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else { return };
+        if layer.locked || layer.text.is_some() || layer.is_empty_kind() {
+            self.set_status("Warp needs an unlocked pixel layer", true);
+            return;
+        }
+        let (from, original) = (layer.content_bounds(), Box::new(layer.clone()));
+        (self.view_angle, self.view_flip) = (0.0, false);
+        self.warp = Some(Warping { mesh: flat(from), start: flat(from), from, original, grabbed: None });
+        self.set_status("Warp: drag the points, Enter to apply, Esc to cancel", false);
+    }
+
+    /// Redraws the warped layer for the mesh as it now is.
+    fn preview_warp(&mut self) {
+        let (Some(w), Some(active)) = (&self.warp, self.engine.active.as_mut()) else { return };
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        if let Some(layer) = active.layers.iter_mut().find(|l| l.id == w.original.id) {
+            warp(layer, &w.original, w.from, &w.mesh, cw, ch);
+            active.mark_dirty();
+            self.force_full_upload = true;
+        }
+    }
+
+    pub(super) fn end_warp(&mut self, apply: bool) {
+        let Some(w) = self.warp.take() else { return };
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let Some(index) = active.layers.iter().position(|l| l.id == w.original.id) else { return };
+        // The original goes back first, so the undo step holds the unwarped layer.
+        active.layers[index] = *w.original;
+        active.active_layer = index;
+        active.mark_dirty();
+        self.force_full_upload = true;
+        if apply && w.mesh != w.start
+            && let Err(e) = self.engine.warp_layer(&w.mesh)
+        {
+            self.set_status(e.to_string(), true);
+        }
+    }
+
+    /// Draws the mesh and moves its points. While this returns `true` the tools are off.
+    pub(super) fn show_warp(&mut self, response: &egui::Response, painter: &egui::Painter, canvas: Rect, panning: bool) -> bool {
+        let zoom = self.zoom;
+        let hand = panning || self.tool == ToolKind::Hand;
+        let Some(w) = &mut self.warp else { return false };
+        let screen = |p: [f32; 2]| canvas.min + egui::vec2(p[0], p[1]) * zoom;
+        if !hand
+            && response.drag_started_by(egui::PointerButton::Primary)
+            && let Some(p) = response.ctx.input(|i| i.pointer.press_origin())
+        {
+            w.grabbed = (0..16)
+                .min_by(|&a, &b| screen(w.mesh[a]).distance(p).total_cmp(&screen(w.mesh[b]).distance(p)))
+                .filter(|&i| screen(w.mesh[i]).distance(p) <= 14.0);
+        }
+        let mut moved = false;
+        if let (Some(i), Some(p)) = (w.grabbed, response.interact_pointer_pos()) {
+            let to = (p - canvas.min) / zoom;
+            moved = w.mesh[i] != [to.x, to.y];
+            w.mesh[i] = [to.x, to.y];
+        }
+        if response.drag_stopped() {
+            w.grabbed = None;
+        }
+        let colour = Color32::from_rgb(56, 189, 248);
+        for line in 0..4 {
+            let t = line as f32 / 3.0;
+            let curve = |across: bool| -> Vec<Pos2> {
+                (0..=24)
+                    .map(|k| {
+                        let s = k as f32 / 24.0;
+                        screen(if across { at(&w.mesh, s, t) } else { at(&w.mesh, t, s) })
+                    })
+                    .collect()
+            };
+            painter.add(Shape::line(curve(true), Stroke::new(1.0_f32, colour)));
+            painter.add(Shape::line(curve(false), Stroke::new(1.0_f32, colour)));
+        }
+        for point in w.mesh {
+            painter.circle(screen(point), 5.0, Color32::WHITE, Stroke::new(1.5_f32, colour));
+        }
+        if moved {
+            self.preview_warp();
+        }
+        true
+    }
+}
