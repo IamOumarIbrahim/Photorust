@@ -909,6 +909,24 @@ fn ctrl_shift_f_opens_fade_and_ok_fades_the_filter() {
 }
 
 #[test]
+fn the_selection_options_bar_selects_the_subject() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("subjectbar");
+    let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
+    for y in 60..120usize {
+        for x in 60..120usize {
+            layer.pixels[(y * 200 + x) * 4..][..3].fill(0);
+        }
+    }
+    h.state_mut().select_tool(ToolKind::MarqueeRect);
+    steps(&mut h);
+    h.get_by_label("Select Subject").click();
+    steps(&mut h);
+    let s = h.state().engine.active.as_ref().unwrap().selection.clone().unwrap();
+    assert_eq!((s.x0, s.y0), (60, 60));
+}
+
+#[test]
 fn tab_hides_and_restores_the_panels_without_saving_that() {
     let mut h = app("tab");
     key(&mut h, Key::Tab, Modifiers::NONE);

@@ -489,6 +489,9 @@ impl PhotoRustApp {
         if ui.button("Deselect").clicked() {
             self.deselect();
         }
+        if ui.button("Select Subject").clicked() {
+            self.select_subject(false);
+        }
     }
 
     /// Marching ants around the selection.

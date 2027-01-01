@@ -74,7 +74,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Layer mask properties: density, feather, Invert (97)
 - [ ] Layer mask: Select and Mask and Color Range buttons (97)
 - [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84)
-- [ ] Select Subject button in the selection options bar (84)
+- [x] Select Subject button in the selection options bar (84)
 - [ ] Select Subject progress window with Cancel (85)
 - [ ] Select and Mask workspace (84, 97)
 - [ ] New Document: preset tabs, resolution, color mode, bit depth, orientation, color profile (92)
