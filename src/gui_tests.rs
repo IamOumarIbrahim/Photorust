@@ -666,3 +666,15 @@ fn opening_an_image_makes_a_project_of_its_size() {
     assert_eq!(a.layers[0].get_pixel(39, 29), [255, 0, 0, 255]);
     assert!(h.state_mut().engine.open_image(&dir.join("missing.png")).is_err());
 }
+
+#[test]
+fn ctrl_i_inverts_inside_the_selection_and_undo_restores() {
+    let mut h = app("invert");
+    key(&mut h, Key::M, Modifiers::NONE);
+    drag(&mut h, (50.0, 50.0), (150.0, 150.0));
+    key(&mut h, Key::I, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 100, 100), [0, 0, 0]);
+    assert_eq!(px(&mut h, 10, 10), WHITE);
+    key(&mut h, Key::Z, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 100, 100), WHITE);
+}

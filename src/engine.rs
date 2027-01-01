@@ -638,6 +638,60 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Applies a filter to the active layer, inside the selection if there is one.
+    pub fn apply_filter(&mut self, filter: crate::filters::Filter) -> Result<()> {
+        self.ensure_unlocked()?;
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            filter.apply(layer);
+            active.clip_to_selection(None);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    /// Shows `filter` on layer `idx`, starting from `original` and without an undo step.
+    /// `None` puts the original back.
+    pub fn preview_filter(&mut self, idx: usize, original: &[u8], filter: Option<crate::filters::Filter>) {
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        let selection = active.selection;
+        let Some(layer) = active.layers.get_mut(idx).filter(|l| l.pixels.len() == original.len()) else {
+            return;
+        };
+        layer.pixels.copy_from_slice(original);
+        if let Some(filter) = filter {
+            let before = layer.clone();
+            filter.apply(layer);
+            if let Some(sel) = selection {
+                sel.keep_outside(layer, &before, (i32::MIN, i32::MIN, i32::MAX, i32::MAX));
+            }
+        }
+        active.mark_dirty();
+    }
+
+    /// Turns the whole image. The selection is dropped.
+    pub fn rotate_canvas(&mut self, turn: crate::filters::Turn) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        if active.layers.iter().any(|l| l.locked) {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        self.push_move_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let size = (active.meta.width, active.meta.height);
+        for layer in &mut active.layers {
+            crate::filters::rotate_layer(layer, turn, size);
+        }
+        if turn != crate::filters::Turn::Half {
+            (active.meta.width, active.meta.height) = (size.1, size.0);
+        }
+        active.selection = None;
+        active.mark_dirty();
+        Ok(())
+    }
+
     /// Applies live adjustment & blur preview non-destructively onto the active layer.
     pub fn update_live_preview(&mut self, adj: &Adjustments, blur_radius: u32) {
         let Some(active) = self.active.as_mut() else {

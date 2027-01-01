@@ -3,7 +3,26 @@ use eframe::egui::{self, Align2, Color32, CursorIcon, FontId, Pos2, Rect, RichTe
 
 use super::{PhotoRustApp, Screen};
 
-const BLUE: Color32 = Color32::from_rgb(20, 115, 230);
+const BLUE: Color32 = Color32::from_rgb(51, 127, 233);
+const GRID: Color32 = Color32::from_rgb(37, 37, 37);
+const BAR: Color32 = Color32::from_rgb(48, 48, 48);
+const SIDE: Color32 = Color32::from_rgb(50, 50, 50);
+
+/// Dark fields with a thin outline, as on the reference screen.
+fn field_style(ui: &mut egui::Ui) {
+    let v = ui.visuals_mut();
+    v.override_text_color = Some(Color32::from_gray(225));
+    v.extreme_bg_color = GRID;
+    for w in [&mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
+        w.weak_bg_fill = GRID;
+        w.bg_fill = GRID;
+        w.bg_stroke = Stroke::new(1.0_f32, Color32::from_gray(74));
+        w.corner_radius = 4.into();
+    }
+    v.widgets.hovered.bg_stroke.color = Color32::from_gray(130);
+    ui.spacing_mut().interact_size.y = 26.0;
+    ui.spacing_mut().button_padding = Vec2::new(8.0, 4.0);
+}
 
 #[derive(Default, Clone, Copy, PartialEq)]
 pub(super) enum Unit {
@@ -85,13 +104,22 @@ fn orientation(ui: &mut egui::Ui, page: Vec2, on: bool, name: &str) -> bool {
 
 impl PhotoRustApp {
     pub(super) fn render_canvas_picker(&mut self, ctx: &egui::Context) {
-        let frame = egui::Frame::new().fill(Color32::from_gray(50)).inner_margin(egui::Margin::same(16));
+        let fill = |c: Color32| egui::Frame::new().fill(c).inner_margin(egui::Margin::same(16));
+        egui::TopBottomPanel::top("new_doc_title").frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(6, 5))).show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new("New Document").size(13.0).color(Color32::BLACK));
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let x = egui::Button::new(RichText::new("✕").color(Color32::BLACK)).frame(false);
+                    if ui.add(x).clicked() {
+                        self.screen = Screen::Projects;
+                    }
+                });
+            });
+        });
         let mut create = false;
         let mut close = ctx.input(|i| i.key_pressed(egui::Key::Escape));
-        egui::TopBottomPanel::top("new_doc_tabs").frame(frame).show(ctx, |ui| {
+        egui::TopBottomPanel::top("new_doc_tabs").frame(fill(BAR)).show(ctx, |ui| {
             ui.visuals_mut().override_text_color = Some(Color32::from_gray(225));
-            ui.label(RichText::new("New Document").strong().size(14.0));
-            ui.add_space(8.0);
             ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 22.0;
                 for (i, name) in TABS.iter().enumerate() {
@@ -107,8 +135,8 @@ impl PhotoRustApp {
                 }
             });
         });
-        egui::SidePanel::right("new_doc_details").frame(frame).exact_width(290.0).resizable(false).show(ctx, |ui| {
-            ui.visuals_mut().override_text_color = Some(Color32::from_gray(225));
+        egui::SidePanel::right("new_doc_details").frame(fill(SIDE)).exact_width(290.0).resizable(false).show(ctx, |ui| {
+            field_style(ui);
             egui::TopBottomPanel::bottom("new_doc_buttons").frame(egui::Frame::new()).show_inside(ui, |ui| {
                 if let Some(err) = &self.canvas_error {
                     ui.colored_label(Color32::from_rgb(255, 120, 120), err);
@@ -121,7 +149,7 @@ impl PhotoRustApp {
             });
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.preset_details(ui));
         });
-        egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(fill(GRID)).show(ctx, |ui| {
             egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.preset_tiles(ui));
         });
         if create {
@@ -154,7 +182,7 @@ impl PhotoRustApp {
                 let on = (self.new_width, self.new_height) == (w, h);
                 let p = ui.painter();
                 if on || resp.hovered() {
-                    p.rect_filled(rect, 3.0, Color32::from_gray(72));
+                    p.rect_filled(rect, 3.0, Color32::from_gray(56));
                 }
                 if on {
                     p.rect_stroke(rect, 3.0, Stroke::new(2.0_f32, BLUE), StrokeKind::Inside);

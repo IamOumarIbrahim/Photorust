@@ -16,6 +16,8 @@ use crate::projects::ProjectMeta;
 
 #[path = "layers_panel.rs"]
 mod layers_panel;
+#[path = "filter_menu.rs"]
+mod filter_menu;
 #[path = "new_doc.rs"]
 mod new_doc;
 #[path = "workspace.rs"]
@@ -231,6 +233,7 @@ pub struct PhotoRustApp {
     new_bg_transparent: bool,
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
+    filter_dialog: Option<filter_menu::FilterDialog>,
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
@@ -340,6 +343,7 @@ impl PhotoRustApp {
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
             new_doc: Default::default(),
+            filter_dialog: None,
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
@@ -984,6 +988,17 @@ impl PhotoRustApp {
         if self.screen != Screen::Editor || typing {
             return;
         }
+        let direct = [
+            (egui::Key::I, false, crate::filters::Filter::Invert),
+            (egui::Key::U, true, crate::filters::Filter::Desaturate),
+            (egui::Key::L, true, crate::filters::Filter::AutoTone),
+        ];
+        for (key, needs_shift, filter) in direct {
+            if ctrl && shift == needs_shift && pressed(key) {
+                self.start_filter(filter);
+                return;
+            }
+        }
 
         // Canvas-only Zoom (Ctrl+Plus / Ctrl+= / Ctrl+Minus / Ctrl+0) — GUI stays fixed!
         if ctrl && (pressed(egui::Key::Plus) || pressed(egui::Key::Equals)) {
@@ -1272,6 +1287,7 @@ impl PhotoRustApp {
                     });
 
                     ui.menu_button("Image", |ui| {
+                        self.image_menu_items(ui);
                         if ui.button("Flip Layer Horizontal").clicked() {
                             ui.close_menu();
                             if self.engine.flip_active_layer_horizontal().is_ok() {
@@ -1315,6 +1331,7 @@ impl PhotoRustApp {
                     });
 
                     self.select_menu(ui);
+                    self.filter_menu(ui);
 
                     ui.menu_button("View", |ui| {
                         if ui.button("Zoom In\tCtrl++").clicked() {
@@ -2744,9 +2761,13 @@ impl eframe::App for PhotoRustApp {
         {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
-        self.handle_dropped_files(ctx);
-        self.handle_clipboard_keys(ctx);
-        if self.style_editor.is_none() {
+        // While a filter is previewed, only its dialog takes input.
+        let filtering = self.filter_dialog.is_some();
+        if !filtering {
+            self.handle_dropped_files(ctx);
+            self.handle_clipboard_keys(ctx);
+        }
+        if self.style_editor.is_none() && !filtering {
             self.handle_shortcuts(ctx);
         }
         // Another edit may have committed the preview; the sliders must then return to zero.
@@ -2764,6 +2785,7 @@ impl eframe::App for PhotoRustApp {
         }
 
         self.render_style_editor(ctx);
+        self.render_filter_dialog(ctx);
         self.render_dialogs(ctx);
     }
 }
