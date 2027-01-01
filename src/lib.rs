@@ -7,3 +7,4 @@ pub mod gui;
 pub mod projects;
 pub mod style;
 pub mod selection;
+pub mod retouch;

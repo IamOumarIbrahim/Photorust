@@ -134,6 +134,34 @@ pub fn wand(layer: &Layer, (x, y): (i32, i32), tolerance: u8, (w, h): (usize, us
     from_mask(&mask, w, h)
 }
 
+/// Everything not joined to the canvas edge by colors close to the edge's average. It
+/// works for a subject in front of a fairly plain background.
+pub fn subject(layer: &Layer, tolerance: u8, (w, h): (usize, usize)) -> Option<Selection> {
+    let colour = |i: usize| {
+        let (x, y) = ((i % w) as i32 - layer.x, (i / w) as i32 - layer.y);
+        if x < 0 || y < 0 || x as u32 >= layer.width || y as u32 >= layer.height { [0; 4] } else { layer.get_pixel(x as u32, y as u32) }
+    };
+    let edge: Vec<usize> = (0..w * h).filter(|i| i % w == 0 || i % w == w - 1 || i / w == 0 || i / w == h - 1).collect();
+    let mut sum = [0u64; 4];
+    for &i in &edge {
+        for (total, v) in sum.iter_mut().zip(colour(i)) {
+            *total += u64::from(v);
+        }
+    }
+    let mean = sum.map(|v| (v / edge.len().max(1) as u64) as u8);
+    let mut mask = vec![255u8; w * h];
+    let mut todo = edge;
+    while let Some(i) = todo.pop() {
+        if mask[i] == 0 || colour(i).iter().zip(mean).any(|(a, b)| a.abs_diff(b) > tolerance) {
+            continue;
+        }
+        mask[i] = 0;
+        let (x, y) = (i % w, i / w);
+        todo.extend([(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)].into_iter().flatten());
+    }
+    from_mask(&mask, w, h).filter(|s| s.mask.as_ref().is_some_and(|m| m.len() < w * h || m.contains(&0)))
+}
+
 /// The border of a masked selection as horizontal and vertical segments in canvas pixels.
 pub fn border(s: &Selection) -> Vec<[(i32, i32); 2]> {
     let mut out = Vec::new();

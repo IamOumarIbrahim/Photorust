@@ -26,6 +26,9 @@ pub enum ToolKind {
     Lasso,
     PolygonLasso,
     MagicWand,
+    CloneStamp,
+    Remove,
+    Type,
     Crop,
 }
 
@@ -59,6 +62,9 @@ impl ToolKind {
             ToolKind::Lasso => "Lasso (L)",
             ToolKind::PolygonLasso => "Polygonal Lasso",
             ToolKind::MagicWand => "Magic Wand (W)",
+            ToolKind::CloneStamp => "Clone Stamp (S)",
+            ToolKind::Remove => "Remove (J)",
+            ToolKind::Type => "Type (T)",
         }
     }
 }

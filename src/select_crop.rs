@@ -405,6 +405,14 @@ impl PhotoRustApp {
     pub(super) fn select_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Select", |ui| {
             let some = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+            if ui.button("Subject").clicked() {
+                self.select_subject(false);
+                ui.close_menu();
+            }
+            if ui.button("Remove Background").clicked() {
+                self.select_subject(true);
+                ui.close_menu();
+            }
             if ui.button("All\tCtrl+A").clicked() {
                 self.select_all();
                 ui.close_menu();

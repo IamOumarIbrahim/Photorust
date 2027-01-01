@@ -20,6 +20,8 @@ mod layers_panel;
 mod filter_menu;
 #[path = "color_picker.rs"]
 mod color_picker;
+#[path = "retouch_tools.rs"]
+mod retouch_tools;
 #[path = "new_doc.rs"]
 mod new_doc;
 #[path = "workspace.rs"]
@@ -235,6 +237,7 @@ pub struct PhotoRustApp {
     new_bg_transparent: bool,
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
+    retouch: retouch_tools::Retouch,
     workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
@@ -348,6 +351,7 @@ impl PhotoRustApp {
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
             new_doc: Default::default(),
+            retouch: Default::default(),
             workspace_name: String::new(),
             color_picker: None,
             filter_dialog: None,
@@ -1166,6 +1170,12 @@ impl PhotoRustApp {
                 self.select_tool(ToolKind::Crop);
             } else if pressed(egui::Key::V) {
                 self.select_tool(ToolKind::Move);
+            } else if pressed(egui::Key::S) {
+                self.select_tool(ToolKind::CloneStamp);
+            } else if pressed(egui::Key::J) {
+                self.select_tool(ToolKind::Remove);
+            } else if pressed(egui::Key::T) {
+                self.select_tool(ToolKind::Type);
             } else if pressed(egui::Key::B) {
                 self.select_tool(ToolKind::Brush);
             } else if pressed(egui::Key::E) {
@@ -1489,6 +1499,7 @@ impl PhotoRustApp {
                             self.marquee_options(ui);
                         }
                         ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.marquee_options(ui),
+                        ToolKind::CloneStamp | ToolKind::Remove | ToolKind::Type => self.retouch_options(ui),
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
                         }
@@ -1561,11 +1572,11 @@ impl PhotoRustApp {
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
-            [Later(Glyph::Healing, "Healing"), Tool(ToolKind::Brush, "Brush (B)")],
-            [Later(Glyph::Stamp, "Clone Stamp"), Tool(ToolKind::Eraser, "Eraser (E)")],
+            [Tool(ToolKind::Remove, "Remove (J)"), Tool(ToolKind::Brush, "Brush (B)")],
+            [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Tool(ToolKind::Fill, "Fill Bucket (G)"), Later(Glyph::Smudge, "Smudge")],
             [Later(Glyph::Mixer, "Mixer Brush"), Later(Glyph::Pen, "Pen")],
-            [Later(Glyph::Type, "Type"), Later(Glyph::PathSelect, "Path Selection")],
+            [Tool(ToolKind::Type, "Type (T)"), Later(Glyph::PathSelect, "Path Selection")],
             [Shapes, Tool(ToolKind::Hand, "Hand / Pan (H)")],
         ];
         let size = Vec2::splat(32.0);
@@ -2466,6 +2477,7 @@ impl PhotoRustApp {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
             ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
+            ToolKind::CloneStamp | ToolKind::Remove | ToolKind::Type => self.handle_retouch(response, painter, canvas_rect, to_canvas),
         }
     }
 
@@ -2779,7 +2791,7 @@ impl eframe::App for PhotoRustApp {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
         // While a filter is previewed, only its dialog takes input.
-        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some();
+        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some() || self.retouch.has_dialog();
         if !filtering {
             self.handle_dropped_files(ctx);
             self.handle_clipboard_keys(ctx);
@@ -2804,6 +2816,7 @@ impl eframe::App for PhotoRustApp {
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
         self.render_color_picker(ctx);
+        self.render_text_dialog(ctx);
         self.render_dialogs(ctx);
     }
 }
@@ -2888,9 +2901,10 @@ enum Glyph {
 fn later_button(ui: &mut egui::Ui, size: Vec2, glyph: Glyph, name: &str) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     resp.on_hover_text(format!("{name}: not available yet"));
-    let p = ui.painter();
-    let c = rect.center();
-    let col = Color32::from_gray(140);
+    draw_glyph(ui.painter(), rect.center(), glyph, Color32::from_gray(140));
+}
+
+fn draw_glyph(p: &egui::Painter, c: Pos2, glyph: Glyph, col: Color32) {
     let pen = Stroke::new(1.5_f32, col);
     let line = |points: &[(f32, f32)]| {
         p.add(egui::Shape::line(points.iter().map(|&(x, y)| c + Vec2::new(x, y)).collect(), pen));
@@ -3034,6 +3048,9 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
                 painter.add(egui::Shape::line(pts.map(|(x, y)| c + Vec2::new(x, y)).to_vec(), s));
             }
         }
+        ToolKind::Remove => draw_glyph(painter, c, Glyph::Healing, col),
+        ToolKind::CloneStamp => draw_glyph(painter, c, Glyph::Stamp, col),
+        ToolKind::Type => draw_glyph(painter, c, Glyph::Type, col),
         ToolKind::Zoom => {
             painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.5, s);
             painter.line_segment(
