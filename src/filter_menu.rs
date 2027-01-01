@@ -2,7 +2,7 @@
 use eframe::egui;
 
 use super::PhotoRustApp;
-use crate::filters::{Filter, Turn};
+use crate::filters::{CURVE_INPUTS, Filter, Turn, curve};
 
 pub(super) struct FilterDialog {
     filter: Filter,
@@ -35,6 +35,9 @@ impl PhotoRustApp {
 
     pub(super) fn image_menu_items(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Adjustments", |ui| {
+            self.filter_item(ui, Filter::Levels(0, 100, 255), "Ctrl+L");
+            self.filter_item(ui, Filter::Curves(CURVE_INPUTS), "Ctrl+M");
+            self.filter_item(ui, Filter::HueSaturation(0, 0, 0), "Ctrl+U");
             self.filter_item(ui, Filter::Invert, "Ctrl+I");
             self.filter_item(ui, Filter::Desaturate, "Ctrl+Shift+U");
         });
@@ -56,7 +59,7 @@ impl PhotoRustApp {
     }
 
     fn filter_item(&mut self, ui: &mut egui::Ui, filter: Filter, shortcut: &str) {
-        let dots = if filter.setting().is_some() { "…" } else { "" };
+        let dots = if filter.has_dialog() { "…" } else { "" };
         let button = egui::Button::new(format!("{}{dots}", filter.label())).shortcut_text(shortcut);
         if ui.add(button).clicked() {
             ui.close_menu();
@@ -66,7 +69,7 @@ impl PhotoRustApp {
 
     /// Runs a filter at once, or opens its dialog when it has a setting.
     pub(super) fn start_filter(&mut self, filter: Filter) {
-        if filter.setting().is_none() {
+        if !filter.has_dialog() {
             self.run_filter(filter);
             return;
         }
@@ -105,6 +108,7 @@ impl PhotoRustApp {
                     d.filter = d.filter.with_setting(value);
                 }
             }
+            adjustment_controls(ui, &mut d.filter);
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ok |= ui.button("OK").clicked();
@@ -125,5 +129,51 @@ impl PhotoRustApp {
             }
             self.filter_dialog = Some(d);
         }
+    }
+}
+
+fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
+    match filter {
+        Filter::Levels(black, gamma, white) => {
+            ui.add(egui::Slider::new(black, 0..=253).text("Shadows"));
+            let mut mid = f32::from(*gamma) / 100.0;
+            if ui.add(egui::Slider::new(&mut mid, 0.1..=9.99).logarithmic(true).text("Midtones")).changed() {
+                *gamma = (mid * 100.0).round() as u16;
+            }
+            ui.add(egui::Slider::new(white, 2..=255).text("Highlights"));
+        }
+        Filter::HueSaturation(hue, saturation, lightness) => {
+            ui.add(egui::Slider::new(hue, -180..=180).text("Hue"));
+            ui.add(egui::Slider::new(saturation, -100..=100).text("Saturation"));
+            ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
+        }
+        Filter::Curves(points) => curve_editor(ui, points),
+        _ => {}
+    }
+}
+
+/// A grid with the curve; each of the five points is dragged up or down.
+fn curve_editor(ui: &mut egui::Ui, points: &mut [u8; 5]) {
+    use egui::{Color32, Pos2, Sense, Stroke};
+    let (r, drag) = ui.allocate_exact_size(egui::Vec2::splat(256.0), Sense::click_and_drag());
+    let at = |x: f32, y: f32| Pos2::new(r.left() + x / 255.0 * r.width(), r.bottom() - y / 255.0 * r.height());
+    let p = ui.painter();
+    p.rect_filled(r, 0.0, Color32::from_gray(40));
+    let grid = Stroke::new(1.0_f32, Color32::from_gray(70));
+    for i in 0..=4 {
+        let v = i as f32 * 63.75;
+        p.line_segment([at(v, 0.0), at(v, 255.0)], grid);
+        p.line_segment([at(0.0, v), at(255.0, v)], grid);
+    }
+    p.line_segment([at(0.0, 0.0), at(255.0, 255.0)], grid);
+    if let Some(pos) = drag.interact_pointer_pos() {
+        let x = (pos.x - r.left()) / r.width() * 255.0;
+        let nearest = (0..5).min_by_key(|&i| (f32::from(CURVE_INPUTS[i]) - x).abs() as i32).unwrap_or(0);
+        points[nearest] = ((r.bottom() - pos.y) / r.height() * 255.0).clamp(0.0, 255.0) as u8;
+    }
+    let line = curve(*points).iter().enumerate().map(|(x, &y)| at(x as f32, f32::from(y))).collect();
+    p.add(egui::Shape::line(line, Stroke::new(1.5_f32, Color32::WHITE)));
+    for (x, y) in CURVE_INPUTS.into_iter().zip(*points) {
+        p.circle_filled(at(f32::from(x), f32::from(y)), 4.0, Color32::WHITE);
     }
 }

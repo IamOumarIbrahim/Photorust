@@ -18,6 +18,8 @@ use crate::projects::ProjectMeta;
 mod layers_panel;
 #[path = "filter_menu.rs"]
 mod filter_menu;
+#[path = "color_picker.rs"]
+mod color_picker;
 #[path = "new_doc.rs"]
 mod new_doc;
 #[path = "workspace.rs"]
@@ -233,6 +235,7 @@ pub struct PhotoRustApp {
     new_bg_transparent: bool,
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
+    color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
@@ -344,6 +347,7 @@ impl PhotoRustApp {
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
             new_doc: Default::default(),
+            color_picker: None,
             filter_dialog: None,
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
@@ -992,6 +996,9 @@ impl PhotoRustApp {
         }
         let direct = [
             (egui::Key::I, false, crate::filters::Filter::Invert),
+            (egui::Key::L, false, crate::filters::Filter::Levels(0, 100, 255)),
+            (egui::Key::M, false, crate::filters::Filter::Curves(crate::filters::CURVE_INPUTS)),
+            (egui::Key::U, false, crate::filters::Filter::HueSaturation(0, 0, 0)),
             (egui::Key::U, true, crate::filters::Filter::Desaturate),
             (egui::Key::L, true, crate::filters::Filter::AutoTone),
         ];
@@ -1653,13 +1660,9 @@ impl PhotoRustApp {
         p.rect_filled(Rect::from_min_size(reset_box.min + Vec2::splat(6.0), small), 0.0, Color32::WHITE);
         p.rect_filled(Rect::from_min_size(reset_box.min + Vec2::splat(1.0), small), 0.0, Color32::BLACK);
 
-        if fg_clicked {
-            self.editing_bg_swatch = false;
-            self.show_panel(workspace::Panel::Color);
-        }
-        if bg_clicked {
-            self.editing_bg_swatch = true;
-            self.show_panel(workspace::Panel::Color);
+        if fg_clicked || bg_clicked {
+            self.editing_bg_swatch = bg_clicked;
+            self.open_color_picker(bg_clicked);
         }
         if swap {
             self.swap_fg_bg();
@@ -2771,7 +2774,7 @@ impl eframe::App for PhotoRustApp {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
         // While a filter is previewed, only its dialog takes input.
-        let filtering = self.filter_dialog.is_some();
+        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             self.handle_clipboard_keys(ctx);
@@ -2795,6 +2798,7 @@ impl eframe::App for PhotoRustApp {
 
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
+        self.render_color_picker(ctx);
         self.render_dialogs(ctx);
     }
 }

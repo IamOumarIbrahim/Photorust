@@ -16,6 +16,12 @@ pub enum Filter {
     Desaturate,
     AutoTone,
     AutoContrast,
+    /// Input black, gamma in hundredths, input white.
+    Levels(u8, u16, u8),
+    /// Output values at inputs 0, 64, 128, 192 and 255.
+    Curves([u8; 5]),
+    /// Hue in degrees, saturation and lightness in percent.
+    HueSaturation(i16, i16, i16),
 }
 
 impl Filter {
@@ -34,7 +40,14 @@ impl Filter {
             Filter::Desaturate => "Desaturate",
             Filter::AutoTone => "Auto Tone",
             Filter::AutoContrast => "Auto Contrast",
+            Filter::Levels(..) => "Levels",
+            Filter::Curves(_) => "Curves",
+            Filter::HueSaturation(..) => "Hue/Saturation",
         }
+    }
+
+    pub fn has_dialog(self) -> bool {
+        self.setting().is_some() || matches!(self, Filter::Levels(..) | Filter::Curves(_) | Filter::HueSaturation(..))
     }
 
     /// The single setting: its name, value and range. `None` when the filter has none.
@@ -145,6 +158,42 @@ impl Filter {
                     }
                 });
             }
+            Filter::Levels(black, gamma, white) => {
+                let (low, span) = (f32::from(black), (f32::from(white) - f32::from(black)).max(1.0));
+                let power = 100.0 / f32::from(gamma.max(1));
+                each_rgb(layer, |_, _, v| ((v - low) / span).clamp(0.0, 1.0).powf(power) * 255.0);
+            }
+            Filter::Curves(points) => {
+                let table = curve(points);
+                each_rgb(layer, |_, _, v| f32::from(table[v as usize]));
+            }
+            Filter::HueSaturation(hue, saturation, lightness) => {
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let rgb = [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0);
+                    let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
+                    let (d, mut l) = (max - min, (max + min) / 2.0);
+                    let mut s = if d == 0.0 { 0.0 } else { d / (1.0 - (2.0 * l - 1.0).abs()) };
+                    let sector = if d == 0.0 {
+                        0.0
+                    } else if max == rgb[0] {
+                        ((rgb[1] - rgb[2]) / d).rem_euclid(6.0)
+                    } else if max == rgb[1] {
+                        (rgb[2] - rgb[0]) / d + 2.0
+                    } else {
+                        (rgb[0] - rgb[1]) / d + 4.0
+                    };
+                    let h = (sector * 60.0 + f32::from(hue)).rem_euclid(360.0);
+                    s = (s * (1.0 + f32::from(saturation) / 100.0)).clamp(0.0, 1.0);
+                    let shift = f32::from(lightness) / 100.0;
+                    l = if shift > 0.0 { l + (1.0 - l) * shift } else { l * (1.0 + shift) };
+                    let chroma = (1.0 - (2.0 * l - 1.0).abs()) * s;
+                    for (value, n) in p.iter_mut().zip([0.0, 8.0, 4.0]) {
+                        let k = (n + h / 30.0) % 12.0;
+                        let part = l - chroma / 2.0 * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
+                        *value = (part * 255.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
                 for p in layer.pixels.chunks_exact_mut(4) {
@@ -176,6 +225,28 @@ impl Filter {
             }
         }
     }
+}
+
+/// The inputs that the five curve points sit on.
+pub const CURVE_INPUTS: [u8; 5] = [0, 64, 128, 192, 255];
+
+/// A smooth curve through the five points (Catmull-Rom).
+pub fn curve(points: [u8; 5]) -> [u8; 256] {
+    let x = CURVE_INPUTS.map(f32::from);
+    let y = points.map(f32::from);
+    let slope = |i: usize| {
+        let (a, b) = (i.saturating_sub(1), (i + 1).min(4));
+        (y[b] - y[a]) / (x[b] - x[a])
+    };
+    std::array::from_fn(|v| {
+        let v = v as f32;
+        let i = (0..4).rfind(|&i| x[i] <= v).unwrap_or(0);
+        let h = x[i + 1] - x[i];
+        let t = (v - x[i]) / h;
+        let (t2, t3) = (t * t, t * t * t);
+        let value = (2.0 * t3 - 3.0 * t2 + 1.0) * y[i] + (t3 - 2.0 * t2 + t) * h * slope(i) + (-2.0 * t3 + 3.0 * t2) * y[i + 1] + (t3 - t2) * h * slope(i + 1);
+        value.round().clamp(0.0, 255.0) as u8
+    })
 }
 
 fn blurred(layer: &Layer, radius: u32) -> Vec<u8> {
@@ -248,6 +319,20 @@ mod tests {
         assert_eq!(run(Filter::AutoTone), [0, 0, 0, 200, 255, 255, 255, 255]);
         assert_eq!(run(Filter::AutoContrast), [0, 85, 170, 200, 85, 255, 255, 255]);
         assert_eq!(run(Filter::Mosaic(2))[..4], run(Filter::Mosaic(2))[4..]);
+    }
+
+    #[test]
+    fn tone_adjustments_give_exact_values() {
+        let run = |f: Filter, px: [u8; 4]| {
+            let mut l = layer(1, 1, &[px]);
+            f.apply(&mut l);
+            l.pixels
+        };
+        assert_eq!(curve(CURVE_INPUTS), std::array::from_fn(|i| i as u8));
+        assert_eq!(run(Filter::Levels(50, 100, 150), [100, 20, 200, 9]), [128, 0, 255, 9]);
+        assert_eq!(run(Filter::Curves([255, 192, 128, 64, 0]), [0, 128, 255, 9]), [255, 128, 0, 9]);
+        assert_eq!(run(Filter::HueSaturation(120, 0, 0), [255, 0, 0, 9]), [0, 255, 0, 9]);
+        assert_eq!(run(Filter::HueSaturation(0, -100, 0), [255, 0, 0, 9]), [128, 128, 128, 9]);
     }
 
     #[test]
