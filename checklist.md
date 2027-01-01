@@ -65,8 +65,26 @@ A box is ticked only when a test passes for it.
 - [ ] Timelapse
 - [ ] Camera Raw
 
+## Batch 6: screens 82 to 99 (2026 video)
+Where an item extends one above, it adds what the new screen shows.
+- [ ] Adjustment layer menu at the foot of Layers: Brightness/Contrast, Levels, Curves, Exposure, Hue/Saturation, Color Balance, Black & White, Photo Filter (82)
+- [ ] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
+- [ ] Layer mask properties: density, feather, Select and Mask, Color Range, Invert (97)
+- [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84)
+- [ ] Select Subject button in the selection options bar (84)
+- [ ] Select Subject progress window with Cancel (85)
+- [ ] Select and Mask workspace (84, 97)
+- [ ] New Document: preset tabs, resolution, color mode, bit depth, orientation, color profile (92)
+- [ ] Transform right-click menu: rotate 180 and 90 degrees, flip horizontal and vertical (94)
+- [ ] Crop ratio list: Original, 1:1, 4:5, 5:7, 2:3, 16:9 and print sizes (95)
+- [ ] History panel with thumbnail, named steps and snapshot button (99)
+- [ ] Smart Objects: properties with size, position, angle, Edit Contents, Convert to Layers (98)
+- [ ] Add image button in the toolbar, "from device" only (91)
+
 ## Out of scope (online or AI services)
 Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.
+From screens 82 to 99: cloud processing choices (86, 87), Harmonize (88), partner-model AI Denoise and
+AI Sharpen (89, 90), stock image browser and Generate image (91, 93), generative reference image (96).
 
 ## The "9 out of 10 cannot tell" gate
 Tests cannot show this. Only people can:
