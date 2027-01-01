@@ -465,3 +465,23 @@ fn fade_weakens_the_last_pixel_edit_and_is_one_undo_step() {
     add(&mut s);
     assert!(err(&mut s, json!({"cmd":"fade","opacity":0.5})).contains("Nothing to fade"));
 }
+
+#[test]
+fn levels_on_a_mask_rotation_and_adjustment_presets() {
+    let mut s = session(&temp("batch8"));
+    new_doc(&mut s);
+    assert!(err(&mut s, json!({"cmd":"levels_mask","black":0,"gamma":100,"white":255})).contains("no mask"));
+    assert!(err(&mut s, json!({"cmd":"save_adjustment_preset"})).contains("no adjustment"));
+    assert!(err(&mut s, json!({"cmd":"apply_adjustment_preset","name":"Nope"})).contains("no preset"));
+    ok(&mut s, json!({"cmd":"rotate_layer","degrees":90}));
+    ok(&mut s, json!({"cmd":"undo"}));
+}
+
+#[test]
+fn noise_gradient_repeats_by_seed_and_presets_can_be_deleted() {
+    let mut s = session(&temp("noise"));
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"noise_gradient","from":[0,0],"to":[100,0],"seed":7,"roughness":0.5}));
+    assert!(err(&mut s, json!({"cmd":"noise_gradient","from":[0,0],"to":[0,0],"seed":7,"roughness":0.5})).contains("too close"));
+    assert!(err(&mut s, json!({"cmd":"delete_adjustment_preset","name":"Nope"})).contains("no preset"));
+}

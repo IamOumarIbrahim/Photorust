@@ -27,7 +27,7 @@ A box is ticked only when a test passes for it.
 ## Batch 2: window chrome
 - [x] Status bar with zoom and document size
 - [x] Document tab "name @ zoom (RGB/8)" with unsaved mark
-- [ ] Document tab close button (built, not yet tested)
+- [x] Document tab close button
 - [x] Menu order File Edit Image Layer Type Select Filter View Window Help
 - [ ] Toolbar order and two columns as in screen 02
 
@@ -89,13 +89,13 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Documents tiled side by side (106)
 - [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
 - [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
-- [ ] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
+- [x] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
 - [x] Floating bar menu: hide, reset position, pin (115)
 - [ ] Adjust colors popup on the floating bar (116)
 - [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
 - [x] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
 - [x] Layer properties: W, H, X, Y, flip and align (123)
-- [ ] Layer properties: angle field and quick actions (123)
+- [x] Layer properties: angle field and quick actions (123)
 
 ## Batch 8: screens 127 to 155 (GTA poster and 2027 videos)
 Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
@@ -111,7 +111,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Rotate View angle field and Reset View (136; extends Rotate View)
 - [ ] Brush preset picker (137; extends Brush tips)
 - [x] Grain adjustment layer: amount, size, roughness (138)
-- [ ] Font picker with search and classes (139)
+- [x] Font picker with search and classes (139): classes are guessed from the font name; no favourites or samples
 - [ ] Smart Object file name and size (140, replaces 98)
 - [x] Light adjustment layer: exposure, contrast, highlights, shadows, whites, blacks (141)
 - [ ] Type properties: dynamic fit and path layouts (142)
@@ -132,19 +132,19 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
-- [ ] Levels dialog, also on masks (173, verify)
+- [ ] Levels dialog, also on masks (173, verify): works on masks; histogram, output levels and Auto missing
 - [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify)
-- [ ] Adjustments panel presets (185)
+- [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)
-- [ ] On-canvas brush size display and color picker (167, 180, verify)
+- [x] On-canvas brush size display and color picker (167, 180, verify)
 - [ ] Perspective crop with grid (168; extends Crop tool flyout)
 - [ ] Select and Mask workspace (172; same item as in Batch 6)
-- [ ] Noise gradient type (161; extends Gradient editor)
+- [x] Noise gradient type (161; extends Gradient editor): randomize, roughness, restrict and transparency; no per-channel ranges
 - [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171)
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
 - [ ] Actions panel: record and play (190)
-- [ ] Layer Style submenu and Drop Shadow settings (183, 194, verify)
+- [x] Layer Style submenu and Drop Shadow settings (183, 194, verify): six effects, one of each
 - [x] Layers panel options: thumbnail size and contents (192)
 - [x] Search panel for tools and commands (184)
 - [x] Character panel menu: faux bold, italic, caps (182, verify)

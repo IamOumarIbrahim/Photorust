@@ -292,6 +292,34 @@ impl PhotoRustApp {
     }
 
     /// Thumbnail size and contents, kept with the layout.
+    /// Layer > Layer Style: the dialog, on Blending Options or one effect.
+    pub(super) fn layer_style_menu(&mut self, ui: &mut egui::Ui) {
+        let Some(current) = self.engine.active.as_ref().map(|a| a.active_layer) else { return };
+        let mut chosen = ui.button("Blending Options…").clicked().then_some(None);
+        ui.separator();
+        for kind in EFFECTS {
+            if ui.button(format!("{}…", kind.label())).clicked() {
+                chosen = Some(Some(kind));
+            }
+        }
+        let mut action = chosen.map(|kind| Action::Style(current, kind));
+        let styled = self.engine.active.as_ref().and_then(|a| a.layers.get(current)).is_some_and(|l| l.style != LayerStyle::default());
+        ui.separator();
+        if ui.add_enabled(styled, egui::Button::new("Copy Layer Style")).clicked() {
+            action = Some(Action::CopyStyle(current));
+        }
+        if ui.add_enabled(self.copied_style.is_some(), egui::Button::new("Paste Layer Style")).clicked() {
+            action = Some(Action::PasteStyle(current));
+        }
+        if ui.add_enabled(styled, egui::Button::new("Clear Layer Style")).clicked() {
+            action = Some(Action::ClearStyle(current));
+        }
+        if let Some(action) = action {
+            ui.close_menu();
+            self.run_layer_action(action);
+        }
+    }
+
     fn panel_options(&mut self, ui: &mut egui::Ui) {
         let before = (self.layout.thumbnail_size, self.layout.thumbnail_layer_bounds);
         ui.menu_button("Panel Options", |ui| {

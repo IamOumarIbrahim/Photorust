@@ -675,6 +675,92 @@ impl RustEngine {
         true
     }
 
+    /// Runs `filter` on the mask of layer `idx`, starting from `original`.
+    /// `None` puts the original back. No undo step is made.
+    pub fn preview_mask_filter(&mut self, idx: usize, original: &[u8], filter: Option<crate::filters::Filter>) {
+        let Some(active) = self.active.as_mut() else { return };
+        let Some(mask) = active.layers.get_mut(idx).and_then(|l| l.mask.as_mut()) else { return };
+        let mut ramp = Layer::new_filled(String::new(), String::new(), 256, 1, [0, 0, 0, 255]);
+        (0..=255u8).for_each(|v| ramp.set_pixel(u32::from(v), 0, [v, v, v, 255]));
+        if let Some(f) = filter {
+            f.apply(&mut ramp);
+        }
+        mask.set_data(original.iter().map(|&v| ramp.get_pixel(u32::from(v), 0)[0]).collect());
+        active.mark_dirty();
+    }
+
+    /// Applies a tone filter such as Levels to the active layer's mask.
+    pub fn filter_mask(&mut self, filter: crate::filters::Filter) -> bool {
+        let Some(active) = self.active.as_ref() else { return false };
+        let idx = active.active_layer;
+        let Some(original) = active.current_layer().and_then(|l| l.mask.as_ref()).map(|m| m.data.clone()) else {
+            return false;
+        };
+        self.push_undo_snapshot("Filter Mask");
+        self.preview_mask_filter(idx, &original, Some(filter));
+        true
+    }
+
+    /// Turns the active layer's content clockwise about its middle.
+    pub fn rotate_layer_by(&mut self, degrees: f32) -> Result<()> {
+        self.ensure_paintable()?;
+        self.push_undo_snapshot("Rotate Layer");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        if let Some(layer) = active.current_layer_mut() {
+            let (src, bounds) = (layer.clone(), layer.content_bounds());
+            layer.transform_rotated(&src, bounds, bounds, degrees.to_radians(), cw, ch);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    /// Saved sets of adjustment layers, by name, kept beside the config file.
+    pub fn adjustment_presets(&self) -> std::collections::BTreeMap<String, Vec<crate::filters::Filter>> {
+        let file = self.config_store.path().with_file_name("adjustment_presets.json");
+        std::fs::read(file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
+    }
+
+    /// Keeps the document's adjustment layers as a preset and returns its name.
+    pub fn save_adjustment_preset(&mut self, name: Option<String>) -> Result<Option<String>> {
+        let filters: Vec<_> = self.active.iter().flat_map(|a| a.layers.iter().filter_map(|l| l.adjustment)).collect();
+        if filters.is_empty() {
+            return Ok(None);
+        }
+        let mut all = self.adjustment_presets();
+        let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| {
+            (1..).map(|n| format!("Preset {n}")).find(|n| !all.contains_key(n)).unwrap_or_default()
+        });
+        all.insert(name.clone(), filters);
+        self.write_adjustment_presets(&all)?;
+        Ok(Some(name))
+    }
+
+    pub fn delete_adjustment_preset(&mut self, name: &str) -> Result<bool> {
+        let mut all = self.adjustment_presets();
+        if all.remove(name).is_none() {
+            return Ok(false);
+        }
+        self.write_adjustment_presets(&all)?;
+        Ok(true)
+    }
+
+    fn write_adjustment_presets(&self, all: &std::collections::BTreeMap<String, Vec<crate::filters::Filter>>) -> Result<()> {
+        let file = self.config_store.path().with_file_name("adjustment_presets.json");
+        std::fs::write(file, serde_json::to_vec(all).map_err(std::io::Error::other)?)?;
+        Ok(())
+    }
+
+    pub fn apply_adjustment_preset(&mut self, name: &str) -> Result<bool> {
+        let Some(filters) = self.adjustment_presets().remove(name) else {
+            return Ok(false);
+        };
+        for f in filters {
+            self.add_adjustment_layer(f)?;
+        }
+        Ok(true)
+    }
+
     pub fn channel_names(&self) -> Vec<String> {
         self.active.iter().flat_map(|a| a.channels.iter().map(|c| c.name.clone())).collect()
     }

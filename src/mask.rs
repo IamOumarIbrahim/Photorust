@@ -34,6 +34,14 @@ impl Mask {
         Self { x: 0, y: 0, width, height, data: vec![value; width as usize * height as usize], outside: value, disabled: false, density: 100, feather: 0.0, soft: Default::default() }
     }
 
+    /// Replaces the painted values; the size stays the same.
+    pub fn set_data(&mut self, data: Vec<u8>) {
+        if data.len() == self.data.len() {
+            self.data = data;
+            self.soft = Default::default();
+        }
+    }
+
     fn index(&self, cx: i32, cy: i32) -> Option<usize> {
         let (x, y) = (cx - self.x, cy - self.y);
         (x >= 0 && y >= 0 && (x as u32) < self.width && (y as u32) < self.height)

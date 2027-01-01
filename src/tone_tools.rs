@@ -14,6 +14,10 @@ pub(super) struct ToneState {
     /// None runs from the foreground to the background colour.
     pub(super) custom: Option<Gradient>,
     pub(super) editing: bool,
+    roughness: f32,
+    seed: u32,
+    any_color: bool,
+    noise_clear: bool,
     gradient_start: Option<Pos2>,
     /// How strongly the current stroke has touched each pixel.
     stroke: Option<Mask>,
@@ -138,10 +142,24 @@ impl PhotoRustApp {
                 let slice = Rect::from_min_size(bar.min + egui::vec2(5.0 * i as f32, 0.0), egui::vec2(5.0, 24.0));
                 ui.painter().rect_filled(slice, 0.0, Color32::from_rgba_unmultiplied(r, g, b, a));
             }
+            ui.horizontal(|ui| {
+                ui.add(egui::Slider::new(&mut self.tone.roughness, 0.0..=1.0).text("Roughness"));
+                if ui.button("Randomize Noise").clicked() {
+                    self.tone.seed = self.tone.seed.wrapping_add(0x9E37_79B9);
+                    gradient = Gradient::noise(self.tone.seed, self.tone.roughness, !self.tone.any_color, self.tone.noise_clear);
+                }
+            });
+            ui.horizontal(|ui| {
+                let mut restrict = !self.tone.any_color;
+                if ui.checkbox(&mut restrict, "Restrict Colors").changed() {
+                    self.tone.any_color = !restrict;
+                }
+                ui.checkbox(&mut self.tone.noise_clear, "Add Transparency");
+            });
             ui.add(egui::Slider::new(&mut gradient.smoothness, 0.0..=1.0).text("Smoothness"));
             let count = gradient.stops.len();
             let mut remove = None;
-            for (i, stop) in gradient.stops.iter_mut().enumerate() {
+            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| for (i, stop) in gradient.stops.iter_mut().enumerate() {
                 ui.horizontal(|ui| {
                     ui.color_edit_button_srgb(&mut stop.color);
                     ui.add(egui::Slider::new(&mut stop.at, 0.0..=1.0).text("Location"));
@@ -150,7 +168,7 @@ impl PhotoRustApp {
                         remove = Some(i);
                     }
                 });
-            }
+            });
             if let Some(i) = remove {
                 gradient.stops.remove(i);
             }

@@ -59,6 +59,28 @@ impl Gradient {
         Self { stops: vec![stop(0.0, from), stop(1.0, to)], smoothness: 0.0 }
     }
 
+    /// A random gradient; roughness 0 to 1 sets how many colours it has.
+    pub fn noise(seed: u32, roughness: f32, restrict: bool, transparency: bool) -> Self {
+        let count = 3 + (roughness.clamp(0.0, 1.0) * 29.0) as u32;
+        let mut state = seed.max(1);
+        let mut random = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            (state >> 24) as u8
+        };
+        // Restricted colours stay away from the fully saturated extremes.
+        let keep = |v: u8| if restrict { 32 + (u16::from(v) * 3 / 4) as u8 } else { v };
+        let stops = (0..count)
+            .map(|i| Stop {
+                at: i as f32 / (count - 1) as f32,
+                color: [keep(random()), keep(random()), keep(random())],
+                opacity: if transparency { f32::from(random()) / 255.0 } else { 1.0 },
+            })
+            .collect();
+        Self { stops, smoothness: 0.0 }
+    }
+
     pub fn presets(fg: [u8; 3], bg: [u8; 3]) -> Vec<(&'static str, Self)> {
         let mut clear = Self::two(fg, fg);
         clear.stops[1].opacity = 0.0;

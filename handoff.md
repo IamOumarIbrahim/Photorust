@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.24.0 added a gradient editor (Gradient tool > Edit Gradient; custom gradients are not saved between runs), a gradient command and horizontal tiles; not tried by hand. 0.23.0 added alpha channels (not kept in PSD), flip view, faux styles. Install with scripts/install.sh.
+Latest: 0.25.0 ticked eight items (blur preview, layer angle, font search, brush readout and colour
+picker, adjustment presets, noise gradient, Layer Style menu, tab close test); not tried by hand.
+Install with scripts/install.sh.
 
 Next step: continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
 

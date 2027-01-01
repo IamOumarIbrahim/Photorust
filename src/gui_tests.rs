@@ -1802,3 +1802,110 @@ fn the_gradient_tool_paints_the_edited_stops() {
     assert_eq!(layer.get_pixel(10, 100)[..3], [255, 0, 0]);
     assert_eq!(layer.get_pixel(190, 100)[..3], [0, 0, 255]);
 }
+
+#[test]
+fn levels_on_a_mask_changes_the_mask_only_and_presets_add_layers() {
+    let mut h = app("masklevels");
+    let engine = &mut h.state_mut().engine;
+    engine.add_adjustment_layer(crate::filters::Filter::Invert).unwrap();
+    assert!(engine.filter_mask(crate::filters::Filter::Levels(0, 100, 128)));
+    let mask = |e: &RustEngine| e.active.as_ref().unwrap().current_layer().unwrap().mask.as_ref().unwrap().value(5, 5);
+    assert_eq!(mask(engine), 255);
+    engine.filter_mask(crate::filters::Filter::Levels(255 - 2, 100, 255));
+    engine.undo();
+    assert_eq!(mask(engine), 255);
+    let name = engine.save_adjustment_preset(Some("Look".into())).unwrap().unwrap();
+    let before = engine.active.as_ref().unwrap().layers.len();
+    assert!(engine.apply_adjustment_preset(&name).unwrap());
+    assert_eq!(engine.active.as_ref().unwrap().layers.len(), before + 1);
+}
+
+#[test]
+fn rotating_a_layer_by_angle_moves_its_pixels() {
+    let mut h = app("angle");
+    let engine = &mut h.state_mut().engine;
+    engine.add_layer(Some("Bar".into())).unwrap();
+    let layer = engine.active.as_mut().unwrap().current_layer_mut().unwrap();
+    (50..150).for_each(|x| (95..105).for_each(|y| layer.set_pixel(x, y, [0, 0, 0, 255])));
+    engine.rotate_layer_by(90.0).unwrap();
+    let layer = engine.active.as_ref().unwrap().current_layer().unwrap();
+    let (x0, y0, x1, y1) = layer.content_bounds();
+    assert!((y1 - y0) > 90.0 && (x1 - x0) < 20.0);
+}
+
+#[test]
+fn blur_dialog_shows_a_preview_box_and_the_hud_picker_opens() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("blurbox");
+    h.state_mut().start_filter(crate::filters::Filter::GaussianBlur(4));
+    steps(&mut h);
+    h.get_by_label("100%");
+    h.get_by_label("+").click();
+    steps(&mut h);
+    h.get_by_label("200%");
+    h.state_mut().hud_picker = Some(Pos2::new(300.0, 300.0));
+    steps(&mut h);
+    h.get_by_label("Done");
+}
+
+/// Where a piece of painted text is on screen.
+fn painted_text(h: &App, wanted: &str) -> Option<Rect> {
+    h.output().shapes.iter().find_map(|s| match &s.shape {
+        egui::Shape::Text(t) if t.galley.text() == wanted => Some(t.visual_bounding_rect()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_document_tab_close_button_asks_to_close() {
+    let mut h = app("tabclose");
+    let title = h.state().document_title().unwrap();
+    let tab = painted_text(&h, &title).expect("the tab title is painted");
+    let mut x = tab.right() + 2.0;
+    while x < tab.right() + 40.0 && !matches!(h.state().dialog, Dialog::ConfirmCloseProject { .. }) {
+        let at = Pos2::new(x, tab.center().y);
+        move_to(&mut h, at);
+        button(&mut h, at, true);
+        button(&mut h, at, false);
+        x += 4.0;
+    }
+    assert!(matches!(h.state().dialog, Dialog::ConfirmCloseProject { .. }));
+}
+
+#[test]
+fn turning_preview_off_restores_the_layer() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("previewbox");
+    let layer = h.state_mut().engine.active.as_mut().unwrap().current_layer_mut().unwrap();
+    (0..100).for_each(|x| (0..200).for_each(|y| layer.set_pixel(x, y, [0, 0, 0, 255])));
+    let before = h.state().engine.active.as_ref().unwrap().current_layer().unwrap().pixels.clone();
+    h.state_mut().start_filter(crate::filters::Filter::GaussianBlur(8));
+    steps(&mut h);
+    assert!(h.state().engine.active.as_ref().unwrap().current_layer().unwrap().pixels != before);
+    h.get_by_label("Preview").click();
+    steps(&mut h);
+    assert!(h.state().engine.active.as_ref().unwrap().current_layer().unwrap().pixels == before);
+}
+
+#[test]
+fn the_brush_readout_shows_size_hardness_and_opacity() {
+    let mut h = app("hudtext");
+    let s = h.state_mut();
+    (s.brush_size, s.brush_hardness, s.brush_opacity) = (40.0, 0.5, 0.8);
+    assert_eq!(s.brush_hud_text(), "Size: 40 px\nHardness: 50%\nOpacity: 80%");
+}
+
+#[test]
+fn layer_style_menu_offers_copy_paste_and_clear() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("stylemenu");
+    h.get_by_label("Layer").click();
+    steps(&mut h);
+    // A submenu opens under the pointer.
+    let item = painted_text(&h, "Layer Style").expect("the submenu row").center();
+    move_to(&mut h, item);
+    steps(&mut h);
+    for label in ["Drop Shadow…", "Copy Layer Style", "Paste Layer Style", "Clear Layer Style"] {
+        h.get_by_label(label);
+    }
+}

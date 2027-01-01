@@ -311,6 +311,11 @@ pub struct PhotoRustApp {
     view_flip: bool,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
+    /// Font list search text and class.
+    font_search: (String, usize),
+    layer_angle: f32,
+    /// Where the on-canvas colour picker is open.
+    hud_picker: Option<Pos2>,
     tiled_rows: bool,
     tile_textures: std::collections::HashMap<String, TextureHandle>,
     channel_thumbs: ((String, usize, usize), Vec<TextureHandle>),
@@ -469,6 +474,9 @@ impl PhotoRustApp {
             pattern_preview: false,
             view_flip: false,
             tiled: false,
+            font_search: Default::default(),
+            layer_angle: 0.0,
+            hud_picker: None,
             tiled_rows: false,
             tile_textures: Default::default(),
             channel_thumbs: Default::default(),
@@ -1702,6 +1710,7 @@ impl PhotoRustApp {
                             self.engine.rasterize_type();
                             ui.close_menu();
                         }
+                        ui.menu_button("Layer Style", |ui| self.layer_style_menu(ui));
                         if ui.button("New Layer").clicked() {
                             ui.close_menu();
                             if self.engine.add_layer(None).is_ok() {
@@ -2445,7 +2454,7 @@ impl PhotoRustApp {
         let brush = self.transform.is_none() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
         let alt = ui.input(|i| i.modifiers.alt);
         let button = |i: &egui::InputState| i.pointer.primary_down() || i.pointer.secondary_down();
-        if brush && alt && response.drag_started() && ui.input(button)
+        if brush && alt && !ui.input(|i| i.modifiers.shift) && response.drag_started() && ui.input(button)
             && let Some(at) = ui.input(|i| i.pointer.press_origin())
         {
             self.brush_resize = Some((at, self.brush_size, self.brush_hardness));
@@ -2463,6 +2472,10 @@ impl PhotoRustApp {
             self.brush_resize = None;
         }
         true
+    }
+
+    fn brush_hud_text(&self) -> String {
+        format!("Size: {:.0} px\nHardness: {:.0}%\nOpacity: {:.0}%", self.brush_size, self.brush_hardness * 100.0, self.brush_opacity * 100.0)
     }
 
     /// A red disc at the start point that shows the size and how soft the edge is.
@@ -2487,7 +2500,7 @@ impl PhotoRustApp {
         }
         painter.add(mesh);
         painter.circle_stroke(at, outer, Stroke::new(1.0_f32, Color32::WHITE));
-        let label = format!("Size: {:.0} px\nHardness: {:.0}%", self.brush_size, self.brush_hardness * 100.0);
+        let label = self.brush_hud_text();
         let font = egui::FontId::proportional(13.0);
         let text = painter.layout_no_wrap(label, font, Color32::WHITE);
         let pos = at + Vec2::new(outer + 12.0, -text.size().y / 2.0);
@@ -3051,7 +3064,63 @@ impl PhotoRustApp {
         Some(id)
     }
 
+    fn preset_rows(&mut self, ui: &mut egui::Ui) {
+        ui.strong("Presets");
+        ui.horizontal_wrapped(|ui| {
+            for name in self.engine.adjustment_presets().into_keys() {
+                let button = ui.button(&name).on_hover_text("Right-click to delete");
+                button.context_menu(|ui| {
+                    if ui.button("Delete Preset").clicked() {
+                        let deleted = self.engine.delete_adjustment_preset(&name).map(|_| ());
+                        self.report(deleted);
+                        ui.close_menu();
+                    }
+                });
+                if button.clicked() {
+                    let applied = self.engine.apply_adjustment_preset(&name).map(|_| ());
+                    self.force_full_upload = true;
+                    self.report(applied);
+                }
+            }
+            if ui.button("Save Preset").on_hover_text("Keep the adjustment layers as a preset").clicked() {
+                match self.engine.save_adjustment_preset(None) {
+                    Ok(Some(name)) => self.set_status(format!("Saved {name}"), false),
+                    Ok(None) => self.set_status("Add an adjustment layer first", true),
+                    Err(e) => self.set_status(e.to_string(), true),
+                }
+            }
+        });
+        ui.separator();
+    }
+
+    /// Shift+Alt+right-click with a painting tool opens a colour picker there.
+    fn hud_color_picker(&mut self, ctx: &egui::Context) {
+        let (open, at) = ctx.input(|i| {
+            let asked = i.modifiers.alt && i.modifiers.shift && i.pointer.secondary_pressed();
+            (asked && matches!(self.tool, ToolKind::Brush | ToolKind::Fill), i.pointer.latest_pos())
+        });
+        if open && self.screen == Screen::Editor {
+            self.hud_picker = at;
+        }
+        let Some(pos) = self.hud_picker else { return };
+        let mut color = Color32::from_rgb(self.fg_color[0], self.fg_color[1], self.fg_color[2]);
+        egui::Area::new(egui::Id::new("hud_picker")).fixed_pos(pos).order(egui::Order::Foreground).constrain(true).show(ctx, |ui| {
+            egui::Frame::popup(ui.style()).show(ui, |ui| {
+                ui.spacing_mut().slider_width = 180.0;
+                egui::color_picker::color_picker_color32(ui, &mut color, egui::color_picker::Alpha::Opaque);
+                if ui.button("Done").clicked() {
+                    self.hud_picker = None;
+                }
+            });
+        });
+        self.fg_color = [color.r(), color.g(), color.b(), 255];
+        if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.hud_picker = None;
+        }
+    }
+
     fn render_adjustments_tab(&mut self, ui: &mut egui::Ui) {
+        self.preset_rows(ui);
         let mut changed = false;
         changed |= ui
             .add(egui::Slider::new(&mut self.adjustments.brightness, -100.0..=100.0).text("Bright"))
@@ -3367,6 +3436,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
         self.gradient_editor(ctx);
+        self.hud_color_picker(ctx);
         self.render_search(ctx);
         self.render_color_picker(ctx);
         self.render_preferences(ctx);

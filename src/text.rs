@@ -152,6 +152,23 @@ pub fn families() -> &'static [String] {
     })
 }
 
+pub const FONT_CLASSES: [&str; 5] = ["All Classes", "Serif", "Sans Serif", "Monospace", "Script"];
+
+/// Whether a family name contains `search` and looks like the class, judged by its name.
+pub fn font_matches(name: &str, search: &str, class: usize) -> bool {
+    let n = name.to_lowercase();
+    let has = |words: &[&str]| words.iter().any(|w| n.contains(w));
+    let sans = has(&["sans"]);
+    n.contains(&search.to_lowercase())
+        && match class {
+            1 => !sans && has(&["serif", "times", "georgia", "garamond"]),
+            2 => sans,
+            3 => has(&["mono", "code", "courier"]),
+            4 => has(&["script", "hand", "cursive"]),
+            _ => true,
+        }
+}
+
 /// The face for a style, and whether bold and italic have to be imitated.
 fn face(style: &CharStyle) -> (FontRef<'static>, bool, bool) {
     let all = fonts();
@@ -413,5 +430,18 @@ mod tests {
         let m = then([2.0, 0.0, 0.0, 2.0, 0.0, 0.0], [1.0, 0.0, 0.0, 1.0, 5.0, 7.0]);
         assert_eq!(apply(m, (1.0, 1.0)), (7.0, 9.0));
         assert_eq!(apply(invert(m).unwrap(), (7.0, 9.0)), (1.0, 1.0));
+    }
+}
+
+#[cfg(test)]
+mod font_class_tests {
+    use super::font_matches;
+
+    #[test]
+    fn search_and_class_narrow_the_list() {
+        assert!(font_matches("Noto Sans Mono", "noto", 3));
+        assert!(font_matches("Noto Serif", "", 1));
+        assert!(!font_matches("Source Sans 3", "", 1));
+        assert!(!font_matches("Noto Serif", "sans", 0));
     }
 }

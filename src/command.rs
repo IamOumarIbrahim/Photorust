@@ -57,6 +57,24 @@ pub enum Command {
         #[serde(default)]
         smoothness: f32,
     },
+    /// Paints a random gradient; the same seed gives the same colours.
+    NoiseGradient {
+        from: [f32; 2],
+        to: [f32; 2],
+        seed: u32,
+        roughness: f32,
+        #[serde(default)]
+        any_color: bool,
+        #[serde(default)]
+        transparency: bool,
+    },
+    /// Levels on the active layer's mask.
+    LevelsMask { black: u8, gamma: u16, white: u8 },
+    /// Turns the active layer clockwise.
+    RotateLayer { degrees: f32 },
+    SaveAdjustmentPreset { #[serde(default)] name: Option<String> },
+    ApplyAdjustmentPreset { name: String },
+    DeleteAdjustmentPreset { name: String },
     /// Returns a group to Pass Through.
     SetPassThrough { layer: String },
     /// Puts the layer into a new group.
@@ -185,6 +203,36 @@ impl Session {
                 let gradient = crate::gradient::Gradient { stops, smoothness: smoothness.clamp(0.0, 1.0) };
                 if !self.engine.paint_gradient(from.into(), to.into(), style, &gradient, 1.0, false) {
                     return Err("The two points are too close".to_string());
+                }
+            }
+            Command::NoiseGradient { from, to, seed, roughness, any_color, transparency } => {
+                self.document()?;
+                let gradient = crate::gradient::Gradient::noise(seed, roughness, !any_color, transparency);
+                if !self.engine.paint_gradient(from.into(), to.into(), Default::default(), &gradient, 1.0, false) {
+                    return Err("The two points are too close".to_string());
+                }
+            }
+            Command::DeleteAdjustmentPreset { name } => {
+                if !self.engine.delete_adjustment_preset(&name).map_err(text)? {
+                    return Err(format!("There is no preset named {name}"));
+                }
+            }
+            Command::LevelsMask { black, gamma, white } => {
+                if !self.engine.filter_mask(crate::filters::Filter::Levels(black, gamma, white)) {
+                    return Err("The layer has no mask".to_string());
+                }
+            }
+            Command::RotateLayer { degrees } => self.engine.rotate_layer_by(degrees).map_err(text)?,
+            Command::SaveAdjustmentPreset { name } => {
+                let Some(name) = self.engine.save_adjustment_preset(name).map_err(text)? else {
+                    return Err("There is no adjustment layer to save".to_string());
+                };
+                return Ok(json!({ "name": name }));
+            }
+            Command::ApplyAdjustmentPreset { name } => {
+                self.document()?;
+                if !self.engine.apply_adjustment_preset(&name).map_err(text)? {
+                    return Err(format!("There is no preset named {name}"));
                 }
             }
             Command::Snapshot {} => {

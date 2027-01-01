@@ -9,13 +9,20 @@ use crate::text;
 impl PhotoRustApp {
     fn family_box(&mut self, ui: &mut egui::Ui, id: &str, width: f32) {
         let now = self.current_style().family;
-        egui::ComboBox::from_id_salt((id, "family")).width(width).selected_text(&now).height(320.0).show_ui(ui, |ui| {
-            let names = text::families();
+        egui::ComboBox::from_id_salt((id, "family")).width(width).selected_text(&now).height(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.font_search.0).hint_text("Search fonts"));
+            ui.horizontal_wrapped(|ui| {
+                for (i, class) in text::FONT_CLASSES.iter().enumerate() {
+                    ui.selectable_value(&mut self.font_search.1, i, *class);
+                }
+            });
+            let (search, class) = &self.font_search;
+            let names: Vec<&String> = text::families().iter().filter(|n| text::font_matches(n, search, *class)).collect();
             let row = ui.spacing().interact_size.y;
             egui::ScrollArea::vertical().show_rows(ui, row, names.len(), |ui, range| {
                 for name in &names[range] {
-                    if ui.selectable_label(*name == now, name).clicked() {
-                        self.style_type(|s| s.family.clone_from(name));
+                    if ui.selectable_label(**name == now, name.as_str()).clicked() {
+                        self.style_type(|s| s.family.clone_from(*name));
                     }
                 }
             });
@@ -141,6 +148,26 @@ impl PhotoRustApp {
         }
     }
 
+    fn quick_actions(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label("Angle");
+            ui.add(egui::DragValue::new(&mut self.layer_angle).range(-180.0..=180.0).suffix("°"));
+            if ui.button("Rotate").clicked() {
+                let turned = self.engine.rotate_layer_by(self.layer_angle);
+                self.force_full_upload = true;
+                self.report(turned);
+            }
+        });
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Remove Background").clicked() {
+                self.select_subject(true);
+            }
+            if ui.button("Select the Subject").clicked() {
+                self.select_subject(false);
+            }
+        });
+    }
+
     pub(super) fn render_properties_panel(&mut self, ui: &mut egui::Ui) {
         self.mask_properties(ui);
         if self.adjustment_properties(ui) {
@@ -151,6 +178,12 @@ impl PhotoRustApp {
         };
         let (x0, y0, x1, y1) = layer.content_bounds();
         let typed = layer.text.is_some();
+        if !typed && !layer.pixels_locked() {
+            self.quick_actions(ui);
+        }
+        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
+            return;
+        };
         ui.strong(if typed { "Type Layer" } else if layer.background { "Background" } else { "Pixel Layer" });
         let (mut x, mut y) = (x0 as i32, y0 as i32);
         let (mut w, mut h) = ((x1 - x0) as u32, (y1 - y0) as u32);

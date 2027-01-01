@@ -9,6 +9,10 @@ pub(super) struct FilterDialog {
     layer: usize,
     original: Vec<u8>,
     shown: Option<Filter>,
+    /// The dialog changes the layer's mask instead of its pixels.
+    mask: bool,
+    zoom: u32,
+    preview: bool,
 }
 
 impl PhotoRustApp {
@@ -82,12 +86,17 @@ impl PhotoRustApp {
             self.run_filter(filter);
             return;
         }
+        let mask = matches!(filter, Filter::Levels(..)) && self.mask_target();
         let Some(active) = self.engine.active.as_ref() else {
             return;
         };
+        if mask && let Some(m) = active.current_layer().and_then(|l| l.mask.as_ref()) {
+            self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: m.data.clone(), shown: None, mask, zoom: 1, preview: true });
+            return;
+        }
         match active.current_layer() {
             Some(layer) if !layer.pixels_locked() && layer.text.is_none() => {
-                self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: layer.pixels.clone(), shown: None });
+                self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: layer.pixels.clone(), shown: None, mask, zoom: 1, preview: true });
             }
             _ => self.set_status("The layer is locked or is a type layer", true),
         }
@@ -112,12 +121,18 @@ impl PhotoRustApp {
         egui::Modal::new(egui::Id::new("filter_dialog")).backdrop_color(egui::Color32::from_black_alpha(20)).show(ctx, |ui| {
             ui.set_width(280.0);
             ui.heading(d.filter.label());
+            if matches!(d.filter, Filter::GaussianBlur(_) | Filter::BoxBlur(_))
+                && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
+            {
+                preview_box(ui, layer, &mut d.zoom);
+            }
             if let Some((name, mut value, low, high)) = d.filter.setting() {
                 if ui.add(egui::Slider::new(&mut value, low..=high).text(name).logarithmic(high > 100)).changed() {
                     d.filter = d.filter.with_setting(value);
                 }
             }
             adjustment_controls(ui, &mut d.filter);
+            ui.checkbox(&mut d.preview, "Preview");
             ui.add_space(8.0);
             ui.horizontal(|ui| {
                 ok |= ui.button("OK").clicked();
@@ -125,20 +140,55 @@ impl PhotoRustApp {
             });
         });
         // Preview once the slider is released, so that large pictures stay responsive.
-        let wanted = !(ok || cancel) && d.shown != Some(d.filter) && !ctx.input(|i| i.pointer.any_down());
-        if ok || cancel || wanted {
-            self.engine.preview_filter(d.layer, &d.original, wanted.then_some(d.filter));
+        let wanted = d.preview && !(ok || cancel) && d.shown != Some(d.filter) && !ctx.input(|i| i.pointer.any_down());
+        let hide = !d.preview && d.shown.is_some();
+        if ok || cancel || wanted || hide {
+            let shown = wanted.then_some(d.filter);
+            if d.mask {
+                self.engine.preview_mask_filter(d.layer, &d.original, shown);
+            } else {
+                self.engine.preview_filter(d.layer, &d.original, shown);
+            }
             self.force_full_upload = true;
         }
-        if ok {
+        if ok && d.mask {
+            self.engine.filter_mask(d.filter);
+        } else if ok {
             self.run_filter(d.filter);
         } else if !cancel {
             if wanted {
                 d.shown = Some(d.filter);
+            } else if hide {
+                d.shown = None;
             }
             self.filter_dialog = Some(d);
         }
     }
+}
+
+/// The middle of the layer, close up.
+fn preview_box(ui: &mut egui::Ui, layer: &crate::canvas::Layer, zoom: &mut u32) {
+    const SIDE: u32 = 200;
+    let span = SIDE / *zoom;
+    let (x0, y0) = (layer.width.saturating_sub(span) / 2, layer.height.saturating_sub(span) / 2);
+    let mut image = egui::ColorImage::new([span as usize; 2], egui::Color32::TRANSPARENT);
+    for y in 0..span.min(layer.height) {
+        for x in 0..span.min(layer.width) {
+            let [r, g, b, a] = layer.get_pixel(x0 + x, y0 + y);
+            image.pixels[(y * span + x) as usize] = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+        }
+    }
+    let texture = ui.ctx().load_texture("filter-preview", image, egui::TextureOptions::NEAREST);
+    ui.image((texture.id(), egui::vec2(SIDE as f32, SIDE as f32)));
+    ui.horizontal(|ui| {
+        if ui.button("−").on_hover_text("Zoom out").clicked() {
+            *zoom = (*zoom / 2).max(1);
+        }
+        ui.label(format!("{}%", *zoom * 100));
+        if ui.button("+").on_hover_text("Zoom in").clicked() {
+            *zoom = (*zoom * 2).min(8);
+        }
+    });
 }
 
 fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
