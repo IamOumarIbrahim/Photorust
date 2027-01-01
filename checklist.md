@@ -81,10 +81,24 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Smart Objects: properties with size, position, angle, Edit Contents, Convert to Layers (98)
 - [ ] Add image button in the toolbar, "from device" only (91)
 
+## Batch 7: screens 100 to 126 (2025 videos)
+- [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103)
+- [ ] Documents tiled side by side (106)
+- [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
+- [ ] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
+- [ ] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
+- [ ] Floating bar menu: hide, reset position, pin (115)
+- [ ] Adjust colors popup on the floating bar (116)
+- [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
+- [ ] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
+- [ ] Layer properties: W, H, X, Y, angle, flip, align and quick actions (123)
+
 ## Out of scope (online or AI services)
 Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.
 From screens 82 to 99: cloud processing choices (86, 87), Harmonize (88), partner-model AI Denoise and
 AI Sharpen (89, 90), stock image browser and Generate image (91, 93), generative reference image (96).
+From screens 100 to 126: reflection and people removal, AI edit status, Super Resolution, Select People
+(100, 101, 113, 114, 118), the 3D viewer, a separate app (119 to 121), Generative Workspace (124 to 126).
 
 ## The "9 out of 10 cannot tell" gate
 Tests cannot show this. Only people can:
