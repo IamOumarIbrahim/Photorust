@@ -485,3 +485,87 @@ fn noise_gradient_repeats_by_seed_and_presets_can_be_deleted() {
     assert!(err(&mut s, json!({"cmd":"noise_gradient","from":[0,0],"to":[0,0],"seed":7,"roughness":0.5})).contains("too close"));
     assert!(err(&mut s, json!({"cmd":"delete_adjustment_preset","name":"Nope"})).contains("no preset"));
 }
+
+#[test]
+fn black_and_white_weighs_each_colour_by_its_slider() {
+    let dir = temp("bwmix");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    // Photoshop defaults: Reds 40 %, Yellows 60 %.
+    for (color, want) in [([255, 0, 0, 255], 102), ([255, 255, 0, 255], 153)] {
+        ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":10,"y1":10,"color":color,"filled":true}));
+        ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BlackWhiteMix":[40,60,40,60,20,80]}}));
+        assert_eq!(pixel(&mut s, &dir, 5, 5), [want, want, want, 255]);
+    }
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BlackWhiteMix":[301,0,0,0,0,0]}}));
+}
+
+#[test]
+fn minimum_keeps_roundness_or_squareness_and_takes_fractions() {
+    let dir = temp("minimum-shaped");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":10,"y0":10,"x1":10,"y1":10,"color":[0,0,0,255],"filled":true}));
+    let run = |s: &mut Session, tenths: u32, round: bool| {
+        ok(s, json!({"cmd":"apply_filter","layer":bg,"filter":{"MinimumShaped":[tenths,round]}}));
+        let seen = (pixel(s, &dir, 11, 11)[0], pixel(s, &dir, 12, 10)[0]);
+        ok(s, json!({"cmd":"undo"}));
+        seen
+    };
+    assert_eq!(run(&mut s, 10, true), (255, 255));
+    assert_eq!(run(&mut s, 10, false), (0, 255));
+    // Half way between radius 1 and radius 2.
+    assert_eq!(run(&mut s, 15, true).1, 128);
+}
+
+#[test]
+fn a_gradient_fill_layer_follows_angle_and_reverse_and_covers_clear_pixels() {
+    let dir = temp("gradfill");
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    let fill = |reverse: bool| json!({"cmd":"add_adjustment","filter":{"GradientFill":[[0,0,0],[255,255,255],"linear",0,100,reverse]}});
+    ok(&mut s, fill(false));
+    assert_eq!(pixel(&mut s, &dir, 0, 10), [2, 2, 2, 255]);
+    assert_eq!(pixel(&mut s, &dir, 63, 10), [253, 253, 253, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, fill(true));
+    assert_eq!(pixel(&mut s, &dir, 0, 10), [253, 253, 253, 255]);
+}
+
+#[test]
+fn fill_uses_opacity_blend_mode_and_preserve_transparency() {
+    let dir = temp("editfill");
+    let mut s = session(&dir);
+    doc_on(&mut s, [200, 200, 200, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[0,0,0],"opacity":0.5}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [100, 100, 100, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[255,0,0],"mode":"Multiply"}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [200, 0, 0, 255]);
+    let top = add(&mut s);
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,0,255],"preserve_transparency":true}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [200, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,0,255]}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [0, 0, 255, 255]);
+    err(&mut s, json!({"cmd":"fill","layer":top,"color":[0,0,0],"opacity":2.0}));
+}
+
+#[test]
+fn photo_filter_tints_by_density_and_can_preserve_luminosity() {
+    let dir = temp("photofilter");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"PhotoFilterColor":[[236,138,0],100,false]}}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [236, 138, 0, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":63,"y1":31,"color":[100,100,100,255],"filled":true}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"PhotoFilterColor":[[236,138,0],25,true]}}));
+    let [r, g, b, _] = pixel(&mut s, &dir, 3, 3);
+    let luma = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    assert!((luma - 100.0).abs() <= 1.0 && r > b, "{r} {g} {b}");
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"PhotoFilterColor":[[0,0,0],101,false]}}));
+}

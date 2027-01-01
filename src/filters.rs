@@ -33,6 +33,14 @@ pub enum Filter {
     /// Red, green and blue shifts, -100 to 100.
     ColorBalance(i16, i16, i16),
     BlackWhite,
+    /// Black & White sliders in percent: reds, yellows, greens, cyans, blues, magentas.
+    BlackWhiteMix([i16; 6]),
+    /// Photo Filter: filter color, density in percent, preserve luminosity.
+    PhotoFilterColor([u8; 3], u8, bool),
+    /// Minimum with a radius in tenths of a pixel; true keeps roundness, false squareness.
+    MinimumShaped(u32, bool),
+    /// A gradient fill: start, end, style, angle in degrees, scale in percent, reverse.
+    GradientFill([u8; 3], [u8; 3], crate::gradient::GradientStyle, i16, u16, bool),
     /// Density of a warming filter in percent; negative cools.
     PhotoFilter(i16),
     /// Temperature, tint, vibrance and saturation, -100 to 100.
@@ -53,7 +61,7 @@ impl Filter {
             Filter::BoxBlur(_) => "Box Blur",
             Filter::UnsharpMask(_) => "Unsharp Mask",
             Filter::HighPass(_) => "High Pass",
-            Filter::Minimum(_) => "Minimum",
+            Filter::Minimum(_) | Filter::MinimumShaped(..) => "Minimum",
             Filter::Median(_) => "Median",
             Filter::Mosaic(_) => "Mosaic",
             Filter::AddNoise(_) => "Add Noise",
@@ -69,8 +77,9 @@ impl Filter {
             Filter::BrightnessContrast(..) => "Brightness/Contrast",
             Filter::Exposure(_) => "Exposure",
             Filter::ColorBalance(..) => "Color Balance",
-            Filter::BlackWhite => "Black & White",
-            Filter::PhotoFilter(_) => "Photo Filter",
+            Filter::BlackWhite | Filter::BlackWhiteMix(_) => "Black & White",
+            Filter::GradientFill(..) => "Gradient Fill",
+            Filter::PhotoFilter(_) | Filter::PhotoFilterColor(..) => "Photo Filter",
             Filter::Vibrance(..) => "Color and Vibrance",
             Filter::Light(..) => "Light",
             Filter::GradientMap(..) => "Gradient Map",
@@ -78,8 +87,17 @@ impl Filter {
         }
     }
 
+    /// Photoshop's starting values for the adjustments with their own controls.
+    pub const BLACK_WHITE: Filter = Filter::BlackWhiteMix([40, 60, 40, 60, 20, 80]);
+    pub const PHOTO_FILTER: Filter = Filter::PhotoFilterColor([236, 138, 0], 25, true);
+    pub const MINIMUM: Filter = Filter::MinimumShaped(10, true);
+
+    pub fn gradient_fill(from: [u8; 3], to: [u8; 3]) -> Filter {
+        Filter::GradientFill(from, to, crate::gradient::GradientStyle::Linear, 90, 100, false)
+    }
+
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::PhotoFilterColor(..))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -93,6 +111,7 @@ impl Filter {
             Filter::Vibrance(t, i, v, s) => vec![full("Temperature", t), full("Tint", i), full("Vibrance", v), full("Saturation", s)],
             Filter::Light(e, c, h, s, w, b) => vec![("Exposure ×100", e, -500, 500), full("Contrast", c), full("Highlights", h), full("Shadows", s), full("Whites", w), full("Blacks", b)],
             Filter::Grain(a, s, r) => vec![("Amount", a, 0, 100), ("Size", s, 0, 100), ("Roughness", r, 0, 100)],
+            Filter::BlackWhiteMix(m) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
             _ => Vec::new(),
         }
     }
@@ -132,6 +151,11 @@ impl Filter {
     /// `at` is where the layer's first pixel sits on the canvas, so that grain
     /// stays put when only a part is redrawn.
     pub fn apply_at(self, layer: &mut Layer, at: (usize, usize)) {
+        self.apply_on(layer, at, (layer.width as usize, layer.height as usize));
+    }
+
+    /// As `apply_at`, on a canvas of the given size, which a gradient fill spans.
+    pub fn apply_on(self, layer: &mut Layer, at: (usize, usize), canvas: (usize, usize)) {
         let (w, h) = (layer.width as usize, layer.height as usize);
         match self {
             Filter::BoxBlur(r) => layer.box_blur(r),
@@ -159,6 +183,49 @@ impl Filter {
                         low.min(f32::from(src[(yy as usize * w + xx as usize) * 4 + c]))
                     })
                 });
+            }
+            Filter::BlackWhiteMix(mix) => {
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let mut order = [0, 1, 2];
+                    order.sort_by_key(|&c| std::cmp::Reverse(p[c]));
+                    let [max, mid, min] = order.map(|c| f32::from(p[c]));
+                    // The strongest channel names the primary, the weakest the secondary.
+                    let primary = f32::from(mix[order[0] * 2]);
+                    let secondary = f32::from(mix[[3, 5, 1][order[2]]]);
+                    let gray = min + ((mid - min) * secondary + (max - mid) * primary) / 100.0;
+                    p[..3].fill(gray.round().clamp(0.0, 255.0) as u8);
+                }
+            }
+            Filter::MinimumShaped(tenths, round) => {
+                let radius = tenths as f32 / 10.0;
+                let low = minimum(layer, radius.floor() as isize, round);
+                let high = minimum(layer, radius.ceil() as isize, round);
+                let part = radius.fract();
+                each_rgb(layer, |i, c, _| {
+                    let (a, b) = (f32::from(low[i * 4 + c]), f32::from(high[i * 4 + c]));
+                    a + (b - a) * part
+                });
+            }
+            Filter::GradientFill(from, to, style, angle, scale, reverse) => {
+                use eframe::egui::{Pos2, Vec2};
+                let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
+                let radians = f32::from(angle).to_radians();
+                // 90 degrees runs from the bottom up.
+                let dir = Vec2::new(radians.cos(), -radians.sin());
+                let half = dir * ((cw * dir.x).abs() + (ch * dir.y).abs()) / 2.0 * f32::from(scale) / 100.0;
+                let centre = Pos2::new(cw / 2.0, ch / 2.0);
+                let start = if style == crate::gradient::GradientStyle::Linear { centre - half } else { centre };
+                for (i, p) in layer.pixels.chunks_exact_mut(4).enumerate() {
+                    let point = Pos2::new((at.0 + i % w) as f32 + 0.5, (at.1 + i / w) as f32 + 0.5);
+                    let mut t = style.position(start, centre + half, point);
+                    if reverse {
+                        t = 1.0 - t;
+                    }
+                    for c in 0..3 {
+                        p[c] = (f32::from(from[c]) + (f32::from(to[c]) - f32::from(from[c])) * t).round() as u8;
+                    }
+                    p[3] = 255;
+                }
             }
             Filter::Median(r) => {
                 let src = layer.pixels.clone();
@@ -282,6 +349,21 @@ impl Filter {
                 let k = f32::from(d) / 100.0;
                 each_rgb(layer, |_, c, v| v + k * [40.0, 8.0, -40.0][c]);
             }
+            Filter::PhotoFilterColor(color, density, preserve) => {
+                let d = f32::from(density) / 100.0;
+                let luma = |p: [f32; 3]| 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let old: [f32; 3] = std::array::from_fn(|c| f32::from(p[c]));
+                    let mut new: [f32; 3] = std::array::from_fn(|c| old[c] * (1.0 - d + d * f32::from(color[c]) / 255.0));
+                    if preserve {
+                        let lift = luma(old) - luma(new);
+                        new = new.map(|v| v + lift);
+                    }
+                    for (out, v) in p.iter_mut().zip(new) {
+                        *out = v.round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
             Filter::BlackWhite => {
                 for p in layer.pixels.chunks_exact_mut(4) {
                     let light = (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])).round() as u8;
@@ -390,6 +472,26 @@ pub fn curve(points: [u8; 5]) -> [u8; 256] {
         let value = (2.0 * t3 - 3.0 * t2 + 1.0) * y[i] + (t3 - 2.0 * t2 + t) * h * slope(i) + (-2.0 * t3 + 3.0 * t2) * y[i + 1] + (t3 - t2) * h * slope(i + 1);
         value.round().clamp(0.0, 255.0) as u8
     })
+}
+
+/// The pixels after each colour channel takes the darkest value within `r`.
+fn minimum(layer: &Layer, r: isize, round: bool) -> Vec<u8> {
+    let (w, h) = (layer.width as isize, layer.height as isize);
+    let reach: Vec<(isize, isize)> = (-r..=r).flat_map(|dy| (-r..=r).map(move |dx| (dx, dy))).filter(|(dx, dy)| !round || dx * dx + dy * dy <= r * r).collect();
+    let mut out = layer.pixels.clone();
+    for (i, px) in out.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as isize % w, i as isize / w);
+        for (dx, dy) in &reach {
+            let (xx, yy) = (x + dx, y + dy);
+            if xx >= 0 && yy >= 0 && xx < w && yy < h {
+                let j = (yy * w + xx) as usize * 4;
+                for c in 0..3 {
+                    px[c] = px[c].min(layer.pixels[j + c]);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn blurred(layer: &Layer, radius: u32) -> Vec<u8> {

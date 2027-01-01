@@ -101,7 +101,7 @@ Where an item extends one above, it adds what the new screen shows.
 Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
 - [x] Gradient Map adjustment layer (127, 134)
 - [x] Gradient editor: stops, opacity, presets, smoothness (128)
-- [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134)
+- [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134) Done: style, angle, scale, reverse (Layer menu). Missing: dither, multi-stop gradients.
 - [x] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
 - [ ] Filter Gallery (132)
 - [x] Clipping masks with Ctrl+Alt+G and the layer menu (133)
@@ -129,18 +129,18 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 "verify" means part of it may already exist.
 - [x] Edit > Fade after a filter or stroke (156)
 - [ ] Filter > Liquify workspace (164)
-- [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks
+- [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks Update 0.27.0: fractional radius and Preserve done; use on masks missing.
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
-- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify)
+- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing.
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)
 - [x] On-canvas brush size display and color picker (167, 180, verify)
 - [ ] Perspective crop with grid (168; extends Crop tool flyout)
 - [ ] Select and Mask workspace (172; same item as in Batch 6)
 - [x] Noise gradient type (161; extends Gradient editor): randomize, roughness, restrict and transparency; no per-channel ranges
-- [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171)
+- [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing.
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
 - [ ] Actions panel: record and play (190)

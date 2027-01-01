@@ -1179,7 +1179,7 @@ fn flattened(layer: &Layer, opacity: f32, base: Option<&Layer>) -> Layer {
 /// Runs an adjustment layer over what is already composited inside the box.
 fn adjust_rect(
     out: &mut [u8],
-    w: usize,
+    (w, h): (usize, usize),
     (x0, y0, x1, y1): (usize, usize, usize, usize),
     filter: crate::filters::Filter,
     opacity: f32,
@@ -1190,11 +1190,16 @@ fn adjust_rect(
     for (y, row) in changed.pixels.chunks_mut((x1 - x0 + 1) * 4).enumerate() {
         row.copy_from_slice(&out[((y0 + y) * w + x0) * 4..][..row.len()]);
     }
-    filter.apply_at(&mut changed, (x0, y0));
+    filter.apply_on(&mut changed, (x0, y0), (w, h));
     for (i, new) in changed.pixels.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (x0 + i % (x1 - x0 + 1), y0 + i / (x1 - x0 + 1));
         let cover = mask.filter(|m| !m.disabled).map_or(255, |m| m.coverage(x as i32, y as i32));
         let k = opacity * f32::from(cover) / 255.0 * clip_cover(base, x as i32, y as i32);
+        // A fill covers clear pixels too; an adjustment leaves the alpha alone.
+        if matches!(filter, crate::filters::Filter::GradientFill(..)) {
+            mix(&mut out[(y * w + x) * 4..][..4], &new[..], k);
+            continue;
+        }
         let old = &mut out[(y * w + x) * 4..][..3];
         for c in 0..3 {
             old[c] = (f32::from(old[c]) + (f32::from(new[c]) - f32::from(old[c])) * k).round() as u8;
@@ -1298,7 +1303,7 @@ fn draw_layer(
 ) {
         let w = width as usize;
         if let Some(filter) = layer.adjustment {
-            adjust_rect(out, w, (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref(), base);
+            adjust_rect(out, (w, height as usize), (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref(), base);
             return;
         }
         // Styled layers read their neighbors, so they are always drawn on a full canvas

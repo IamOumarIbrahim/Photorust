@@ -41,7 +41,7 @@ const ENTRIES: &[(&str, Run)] = &[
     ("Gaussian Blur", Run::Filter(Filter::GaussianBlur(4))),
     ("Unsharp Mask", Run::Filter(Filter::UnsharpMask(100))),
     ("High Pass", Run::Filter(Filter::HighPass(4))),
-    ("Minimum", Run::Filter(Filter::Minimum(1))),
+    ("Minimum", Run::Filter(Filter::MINIMUM)),
     ("Add Noise", Run::Filter(Filter::AddNoise(20))),
     ("Invert", Run::Filter(Filter::Invert)),
     ("Desaturate", Run::Filter(Filter::Desaturate)),

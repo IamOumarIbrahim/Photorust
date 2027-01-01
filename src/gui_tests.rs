@@ -1984,3 +1984,26 @@ fn click_label(h: &mut App, label: &str) {
     h.get_by_label(label).click();
     steps(h);
 }
+
+#[test]
+fn adjustment_dialogs_show_the_reference_controls() {
+    use crate::filters::Filter;
+    use egui_kittest::kittest::Queryable;
+    for (filter, label) in [(Filter::BLACK_WHITE, "Magentas"), (Filter::PHOTO_FILTER, "Preserve Luminosity"), (Filter::MINIMUM, "Preserve:"), (Filter::gradient_fill([0; 3], [255; 3]), "Reverse")] {
+        let mut h = app(&format!("controls_{}", label.trim_end_matches(':').replace(' ', "_")));
+        h.state_mut().start_filter(filter);
+        steps(&mut h);
+        assert!(h.query_by_label(label).is_some(), "{label}");
+    }
+}
+
+#[test]
+fn shift_f5_opens_fill_and_enter_fills_with_the_foreground_colour() {
+    let mut h = app("fill_dialog");
+    h.state_mut().fg_color = [10, 20, 30, 255];
+    key(&mut h, Key::F5, Modifiers::SHIFT);
+    assert!(h.state().fill_dialog.is_some());
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().fill_dialog.is_none());
+    assert_eq!(px(&mut h, 100, 100), [10, 20, 30]);
+}

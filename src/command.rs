@@ -92,6 +92,17 @@ pub enum Command {
         filled: bool,
         stroke: Option<u32>,
     },
+    /// Edit > Fill on a layer, inside the selection; `opacity` from 0 to 1.
+    Fill {
+        layer: String,
+        color: [u8; 3],
+        #[serde(default = "full")]
+        opacity: f32,
+        #[serde(default)]
+        mode: BlendMode,
+        #[serde(default)]
+        preserve_transparency: bool,
+    },
     ApplyFilter { layer: String, filter: Filter },
     AddAdjustment { filter: Filter },
     Undo {},
@@ -99,6 +110,10 @@ pub enum Command {
     /// Every edit up to `end_group` becomes one undo step.
     BeginGroup {},
     EndGroup {},
+}
+
+fn full() -> f32 {
+    1.0
 }
 
 const MAX_COORDINATE: i32 = 100_000;
@@ -307,6 +322,13 @@ impl Session {
                 self.select(&layer)?;
                 self.engine.draw_shape(shape == Shape::Ellipse, (x0, y0), (x1, y1), color, filled, stroke).map_err(text)?;
             }
+            Command::Fill { layer, color, opacity, mode, preserve_transparency } => {
+                if !(0.0..=1.0).contains(&opacity) {
+                    return Err("opacity must be from 0 to 1".to_string());
+                }
+                self.select(&layer)?;
+                self.engine.fill_with(color, opacity, mode, preserve_transparency).map_err(text)?;
+            }
             Command::ApplyFilter { layer, filter } => {
                 check_filter(filter)?;
                 self.select(&layer)?;
@@ -423,6 +445,9 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
     good &= match filter {
         Filter::Levels(black, gamma, white) => black < white && (10..=999).contains(&gamma),
         Filter::HueSaturation(h, s, l) => (-180..=180).contains(&h) && (-100..=100).contains(&s) && (-100..=100).contains(&l),
+        Filter::MinimumShaped(tenths, _) => (2..=200).contains(&tenths),
+        Filter::GradientFill(_, _, _, angle, scale, _) => (-180..=180).contains(&angle) && (10..=150).contains(&scale),
+        Filter::PhotoFilterColor(_, density, _) => density <= 100,
         _ => true,
     };
     if good { Ok(()) } else { Err(format!("{} has a value out of range", filter.label())) }

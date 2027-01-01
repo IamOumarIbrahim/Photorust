@@ -25,11 +25,12 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.26.0. UI pass against the references (Levels, Gaussian Blur, Gradient Editor, Properties,
-Channels, font list) plus toolbar order, top-right icons, icon strip and layer menu. Checked in
-offscreen renders, not by hand. To render screens: add "wgpu" to egui_kittest features and call
-Harness::render() in a temporary test. A saved workspace keeps its old panel sizes until Reset Workspace.
-Older features beyond those listed have not been compared screen by screen.
+Latest: 0.27.0. Black & White sliders, Photo Filter controls, Minimum radius and Preserve, Edit > Fill
+dialog (Shift+F5), gradient fill layer. Dialogs for the first three checked in offscreen renders; Fill,
+gradient fill and the Properties panel versions not checked by eye. The Photo Filter preset colors were
+entered from memory, not verified against Photoshop. To render screens: add "wgpu" to egui_kittest
+features and call Harness::render() in a temporary test. A saved workspace keeps its old panel sizes
+until Reset Workspace.
 
 Next step: continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
 

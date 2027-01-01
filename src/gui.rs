@@ -18,6 +18,10 @@ use crate::projects::ProjectMeta;
 mod layers_panel;
 #[path = "search.rs"]
 mod search;
+#[path = "adjust_controls.rs"]
+pub(crate) mod adjust_controls;
+#[path = "fill_dialog.rs"]
+mod fill_dialog;
 #[path = "fade_dialog.rs"]
 mod fade_dialog;
 #[path = "filter_menu.rs"]
@@ -305,6 +309,7 @@ pub struct PhotoRustApp {
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
     fade_dialog: Option<fade_dialog::FadeDialog>,
+    fill_dialog: Option<fill_dialog::FillDialog>,
     search: Option<search::Search>,
     pattern_preview: bool,
     /// View > Flip Horizontal: mirrors the screen, not the picture.
@@ -470,6 +475,7 @@ impl PhotoRustApp {
             color_picker: None,
             filter_dialog: None,
             fade_dialog: None,
+            fill_dialog: None,
             search: None,
             pattern_preview: false,
             view_flip: false,
@@ -1464,6 +1470,10 @@ impl PhotoRustApp {
             return;
         }
 
+        if shift && pressed(egui::Key::F5) {
+            self.start_fill();
+        }
+
         // Alt+Backspace = fill with Foreground color; Ctrl+Backspace = fill with Background color
         if alt && pressed(egui::Key::Backspace) {
             if self.engine.fill_active_layer(self.fg_color).is_ok() {
@@ -1651,6 +1661,10 @@ impl PhotoRustApp {
                             self.start_fade();
                         }
                         ui.separator();
+                        if ui.button("Fill…\tShift+F5").clicked() {
+                            ui.close_menu();
+                            self.start_fill();
+                        }
                         if ui.button("Fill with Foreground\tAlt+Backspace").clicked() {
                             ui.close_menu();
                             if self.engine.fill_active_layer(self.fg_color).is_ok() {
@@ -1704,6 +1718,10 @@ impl PhotoRustApp {
                     });
 
                     ui.menu_button("Layer", |ui| {
+                        if ui.button("New Gradient Fill Layer").clicked() {
+                            ui.close_menu();
+                            self.add_gradient_fill_layer();
+                        }
                         let typed = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.text.is_some());
                         if ui.add_enabled(typed, egui::Button::new("Rasterize Type")).clicked() {
                             self.finish_type();
@@ -3493,7 +3511,7 @@ impl eframe::App for PhotoRustApp {
             self.type_undo_taken = false;
         }
         self.type_keys(ctx);
-        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
+        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.fill_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             if self.text_session.is_none() {
@@ -3520,6 +3538,7 @@ impl eframe::App for PhotoRustApp {
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
+        self.render_fill_dialog(ctx);
         self.gradient_editor(ctx);
         self.hud_color_picker(ctx);
         self.render_search(ctx);

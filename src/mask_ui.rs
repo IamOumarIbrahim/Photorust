@@ -13,8 +13,8 @@ pub(super) const ADJUSTMENTS: [Filter; 14] = [
     Filter::BrightnessContrast(0, 0),
     Filter::Exposure(0),
     Filter::ColorBalance(0, 0, 0),
-    Filter::BlackWhite,
-    Filter::PhotoFilter(25),
+    Filter::BLACK_WHITE,
+    Filter::PHOTO_FILTER,
     Filter::Vibrance(0, 0, 0, 0),
     Filter::Levels(0, 100, 255),
     Filter::Curves(CURVE_INPUTS),
@@ -180,6 +180,9 @@ impl PhotoRustApp {
                     std::mem::swap(from, to);
                     started = true;
                 }
+            }
+            Filter::BlackWhiteMix(_) | Filter::PhotoFilterColor(..) | Filter::GradientFill(..) => {
+                started |= crate::gui::adjust_controls::controls(ui, &mut filter);
             }
             other => {
                 for (name, value, low, high) in other.fields() {

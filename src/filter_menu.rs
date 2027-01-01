@@ -47,7 +47,7 @@ impl PhotoRustApp {
             }
             ui.menu_button("Other", |ui| {
                 self.filter_item(ui, HighPass(4), "");
-                self.filter_item(ui, Minimum(1), "");
+                self.filter_item(ui, Filter::MINIMUM, "");
             });
         });
     }
@@ -57,7 +57,7 @@ impl PhotoRustApp {
             self.filter_item(ui, Filter::Levels(0, 100, 255), "Ctrl+L");
             self.filter_item(ui, Filter::Curves(CURVE_INPUTS), "Ctrl+M");
             self.filter_item(ui, Filter::HueSaturation(0, 0, 0), "Ctrl+U");
-            for f in [Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(0), Filter::Vibrance(0, 0, 0, 0), Filter::Light(0, 0, 0, 0, 0, 0), Filter::Grain(25, 25, 50)] {
+            for f in [Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BLACK_WHITE, Filter::PHOTO_FILTER, Filter::Vibrance(0, 0, 0, 0), Filter::Light(0, 0, 0, 0, 0, 0), Filter::Grain(25, 25, 50)] {
                 self.filter_item(ui, f, "");
             }
             let (fg, bg) = (self.fg_color, self.bg_color);
@@ -354,6 +354,9 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
         }
         Filter::Curves(points) => curve_editor(ui, points),
+        Filter::BlackWhiteMix(_) | Filter::PhotoFilterColor(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) => {
+            super::adjust_controls::controls(ui, filter);
+        }
         other => {
             for (name, value, low, high) in other.fields() {
                 ui.add(egui::Slider::new(value, low..=high).text(name));

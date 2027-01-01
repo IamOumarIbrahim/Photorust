@@ -1427,6 +1427,28 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Edit > Fill: the color over the selection with a blend mode and opacity.
+    pub fn fill_with(&mut self, color: [u8; 3], opacity: f32, mode: crate::style::BlendMode, preserve: bool) -> Result<()> {
+        self.ensure_paintable()?;
+        self.push_undo_snapshot("Fill");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        let Some(before) = active.current_layer().cloned() else { return Ok(()) };
+        if let Some(layer) = active.current_layer_mut() {
+            let mut filled = layer.clone();
+            filled.fill_canvas([color[0], color[1], color[2], 255], cw, ch);
+            layer.pixels = crate::fade::faded((layer.width, layer.height), &before.pixels, &filled.pixels, opacity, mode);
+            if preserve {
+                for (new, old) in layer.pixels.chunks_exact_mut(4).zip(before.pixels.chunks_exact(4)) {
+                    new[3] = old[3];
+                }
+            }
+            active.clip_to_selection(None);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     pub fn import_image_as_layer(&mut self, path: &Path) -> Result<usize> {
         let loaded = image::open(path)?.to_rgba8();
         let (cw, ch) = match &self.active {
