@@ -95,12 +95,40 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
 - [ ] Layer properties: W, H, X, Y, angle, flip, align and quick actions (123)
 
+## Batch 8: screens 127 to 155 (GTA poster and 2027 videos)
+Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
+- [ ] Gradient Map adjustment layer (127, 134)
+- [ ] Gradient editor: stops, opacity, presets, smoothness (128)
+- [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134)
+- [ ] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
+- [ ] Filter Gallery (132)
+- [ ] Clipping masks, Ctrl+Alt+G and Alt+click between layers (133)
+- [ ] Smart filters (133; needs Smart Objects)
+- [ ] Alt+click a mask to view it on the canvas (135)
+- [ ] Rotate View angle field and Reset View (136; extends Rotate View)
+- [ ] Brush preset picker (137; extends Brush tips)
+- [ ] Grain adjustment layer: amount, size, roughness (138)
+- [ ] Font picker with search and classes (139)
+- [ ] Smart Object file name and size (140, replaces 98)
+- [ ] Light adjustment layer: exposure, contrast, highlights, shadows, whites, blacks (141)
+- [ ] Type properties: dynamic fit and path layouts (142)
+- [ ] White balance picker in Color and vibrance (143, replaces 83)
+- [ ] Layer groups: Pass Through blend mode and group opacity (144, verify)
+- [ ] Customize the save format list (145; extends Save format options)
+- [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154)
+- [ ] Camera Raw glow: style, range, spread, warmth, direction (147)
+- [ ] Camera Raw info panel and histogram readout (148)
+- [ ] Camera Raw floating histogram and scope menu (150, 151)
+- [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152)
+- [ ] Alpha channels: view, and save selection as channel (155)
+
 ## Out of scope (online or AI services)
 Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.
 From screens 82 to 99: cloud processing choices (86, 87), Harmonize (88), partner-model AI Denoise and
 AI Sharpen (89, 90), stock image browser and Generate image (91, 93), generative reference image (96).
 From screens 100 to 126: reflection and people removal, AI edit status, Super Resolution, Select People
 (100, 101, 113, 114, 118), the 3D viewer, a separate app (119 to 121), Generative Workspace (124 to 126).
+From screens 127 to 155: reflection removal (149); subject, sky, background and landscape detection in Camera Raw.
 
 ## The "9 out of 10 cannot tell" gate
 Tests cannot show this. Only people can:
