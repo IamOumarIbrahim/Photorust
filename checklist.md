@@ -125,6 +125,37 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152)
 - [ ] Alpha channels: view, and save selection as channel (155)
 
+## Batch 9: screens 156 to 196 (100 tricks video)
+"verify" means part of it may already exist.
+- [ ] Edit > Fade after a filter or stroke (156)
+- [ ] Filter > Liquify workspace (164)
+- [ ] High Pass and Minimum filters (166, 175)
+- [ ] Blur Gallery (179)
+- [ ] Puppet Warp (196; extends Warp)
+- [ ] Levels dialog, also on masks (173, verify)
+- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify)
+- [ ] Adjustments panel presets (185)
+- [ ] Camera Raw geometry (181; extends Camera Raw)
+- [ ] On-canvas brush size display and color picker (167, 180, verify)
+- [ ] Perspective crop with grid (168; extends Crop tool flyout)
+- [ ] Select and Mask workspace (172; same item as in Batch 6)
+- [ ] Noise gradient type (161; extends Gradient editor)
+- [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171)
+- [ ] Pattern Preview (174)
+- [ ] History snapshots (165; extends History panel)
+- [ ] Actions panel: record and play (190)
+- [ ] Layer Style submenu and Drop Shadow settings (183, 194, verify)
+- [ ] Layers panel options: thumbnail size and contents (192)
+- [ ] Search panel for tools and commands (184)
+- [ ] Character panel menu: faux bold, italic, caps (182, verify)
+- [ ] Match Font, local fonts only (188)
+- [ ] Window > Arrange (160; extends tiled documents)
+- [ ] Keyboard shortcuts editor (163, verify)
+- [ ] View menu, including Flip Horizontal view (178, verify)
+- [ ] Preferences: export and file handling (186, 191)
+- [ ] Image > Mode: bit depth and color mode (193)
+- [ ] PDF export, PDF presentation and batch Image Processor (157, 158, 162)
+
 ## Out of scope (online or AI services)
 Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.
 From screens 82 to 99: cloud processing choices (86, 87), Harmonize (88), partner-model AI Denoise and
@@ -132,6 +163,8 @@ AI Sharpen (89, 90), stock image browser and Generate image (91, 93), generative
 From screens 100 to 126: reflection and people removal, AI edit status, Super Resolution, Select People
 (100, 101, 113, 114, 118), the 3D viewer, a separate app (119 to 121), Generative Workspace (124 to 126).
 From screens 127 to 155: reflection removal (149); subject, sky, background and landscape detection in Camera Raw.
+
+From screens 156 to 196: Neural Filters (159), Sky Replacement (187), pattern from image with online libraries (195).
 
 ## The "9 out of 10 cannot tell" gate
 Tests cannot show this. Only people can:
