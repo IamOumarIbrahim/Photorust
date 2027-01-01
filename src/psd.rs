@@ -107,12 +107,13 @@ fn record(r: &mut Reader) -> Result<Record> {
     }
     r.take(4)?;
     let key = r.take(4)?;
-    let (opacity, _clipping, flags, _) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
+    let (opacity, clipping, flags, _) = (r.u8()?, r.u8()?, r.u8()?, r.u8()?);
     let mut extra = r.block()?;
 
     let mut layer = Layer::new_transparent(String::new(), String::new(), 0, 0);
     layer.opacity = f32::from(opacity) / 255.0;
     layer.visible = flags & 2 == 0;
+    layer.clipped = clipping != 0;
     let blend = |key: &[u8]| KEYS.iter().find(|(_, k)| k.as_slice() == key).map(|(m, _)| *m);
     layer.style.blend = blend(key).unwrap_or_default();
 
@@ -290,7 +291,7 @@ fn write_record(records: &mut Vec<u8>, pixels: &mut Vec<u8>, layer: Option<&Laye
     records.extend(b"8BIM");
     records.extend_from_slice(key);
     let opacity = layer.map_or(255, |l| (l.opacity.clamp(0.0, 1.0) * 255.0).round() as u8);
-    records.extend([opacity, 0, if layer.is_some_and(|l| !l.visible) { 2 } else { 0 }, 0]);
+    records.extend([opacity, u8::from(layer.is_some_and(|l| l.clipped)), if layer.is_some_and(|l| !l.visible) { 2 } else { 0 }, 0]);
 
     let mut extra = Vec::new();
     let mut m_block = Vec::new();

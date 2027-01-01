@@ -60,6 +60,7 @@ cargo install --path . --force
 | `0`-`9` | Opacity of the brush or layer |
 | `Shift+[` / `Shift+]` | Brush hardness |
 | `Ctrl+N` / `Ctrl+O` | New / Open, in its own tab |
+| `Ctrl+Alt+G` | Create or release a clipping mask |
 | `Ctrl+2` to `Ctrl+5` | Picture, Red, Green, Blue |
 | `Ctrl+Shift+S` | Save As (PSD by default) |
 | `Ctrl+Alt+Shift+W` | Export As (format, JPEG quality) |

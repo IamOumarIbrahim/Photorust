@@ -724,6 +724,7 @@ impl RustEngine {
         merged.pixels = composite_layers(w, h, &active.layers[top - 1..=top]);
         (merged.locked, merged.background) = (locked, background);
         merged.parent = active.layers[top - 1].parent.clone();
+        merged.clipped = active.layers[top - 1].clipped;
         active.layers.splice(top - 1..=top, [merged]);
         active.active_layer = top - 1;
         active.mark_dirty();

@@ -215,6 +215,8 @@ pub struct Layer {
     /// A group's header row. Its members sit directly below it and name it in `parent`.
     pub group: bool,
     pub parent: Option<String>,
+    /// Shows only where the layer below has pixels (a clipping mask).
+    pub clipped: bool,
 }
 
 impl Layer {
@@ -242,6 +244,7 @@ impl Layer {
             adjustment: None,
             group: false,
             parent: None,
+            clipped: false,
         }
     }
 
@@ -1130,15 +1133,36 @@ pub fn effective(layers: &[Layer], layer: &Layer) -> (bool, f32) {
     group.map_or((layer.visible, layer.opacity), |g| (layer.visible && g.visible, layer.opacity * g.opacity))
 }
 
-/// A copy of a styled layer with its mask applied to the pixels.
-fn flattened(layer: &Layer, opacity: f32) -> Layer {
+/// The layer that clips `layers[i]`: the nearest unclipped one below it in the same group.
+fn clip_base(layers: &[Layer], i: usize) -> Option<&Layer> {
+    let layer = &layers[i];
+    if !layer.clipped {
+        return None;
+    }
+    layers[..i].iter().rev().find(|l| !l.clipped && l.parent == layer.parent).filter(|l| !l.is_empty_kind())
+}
+
+/// How much of a canvas pixel the clipping base lets through, 0 to 1.
+fn clip_cover(base: Option<&Layer>, x: i32, y: i32) -> f32 {
+    let Some(base) = base else { return 1.0 };
+    let (lx, ly) = (x - base.x, y - base.y);
+    if !base.visible || lx < 0 || ly < 0 || lx >= base.width as i32 || ly >= base.height as i32 {
+        return 0.0;
+    }
+    let mask = base.mask.as_deref().filter(|m| !m.disabled).map_or(255, |m| m.coverage(x, y));
+    f32::from(base.get_pixel(lx as u32, ly as u32)[3]) / 255.0 * f32::from(mask) / 255.0 * base.opacity
+}
+
+/// A copy of a styled layer with its mask and clipping applied to the pixels.
+fn flattened(layer: &Layer, opacity: f32, base: Option<&Layer>) -> Layer {
     let mut copy = layer.clone();
     copy.opacity = opacity;
-    if let Some(mask) = copy.mask.take().filter(|m| !m.disabled) {
+    let mask = copy.mask.take().filter(|m| !m.disabled);
+    if mask.is_some() || base.is_some() {
         for (i, px) in copy.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
-            let (x, y) = ((i % layer.width as usize) as i32, (i / layer.width as usize) as i32);
-            let cover = u32::from(mask.coverage(x + layer.x, y + layer.y));
-            px[3] = ((u32::from(px[3]) * cover + 127) / 255) as u8;
+            let (x, y) = ((i % layer.width as usize) as i32 + layer.x, (i / layer.width as usize) as i32 + layer.y);
+            let cover = mask.as_ref().map_or(255, |m| m.coverage(x, y));
+            px[3] = (f32::from(px[3]) * f32::from(cover) / 255.0 * clip_cover(base, x, y)).round() as u8;
         }
     }
     copy
@@ -1152,6 +1176,7 @@ fn adjust_rect(
     filter: crate::filters::Filter,
     opacity: f32,
     mask: Option<&crate::mask::Mask>,
+    base: Option<&Layer>,
 ) {
     let mut changed = Layer::new_transparent(String::new(), String::new(), (x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
     for (y, row) in changed.pixels.chunks_mut((x1 - x0 + 1) * 4).enumerate() {
@@ -1161,7 +1186,7 @@ fn adjust_rect(
     for (i, new) in changed.pixels.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (x0 + i % (x1 - x0 + 1), y0 + i / (x1 - x0 + 1));
         let cover = mask.filter(|m| !m.disabled).map_or(255, |m| m.coverage(x as i32, y as i32));
-        let k = opacity * f32::from(cover) / 255.0;
+        let k = opacity * f32::from(cover) / 255.0 * clip_cover(base, x as i32, y as i32);
         let old = &mut out[(y * w + x) * 4..][..3];
         for c in 0..3 {
             old[c] = (f32::from(old[c]) + (f32::from(new[c]) - f32::from(old[c])) * k).round() as u8;
@@ -1197,20 +1222,21 @@ pub fn composite_layers_rect(
         out[start..end].fill(0);
     }
 
-    for layer in layers {
+    for (index, layer) in layers.iter().enumerate() {
+        let base = clip_base(layers, index);
         let (visible, opacity) = effective(layers, layer);
         if !visible || opacity <= 0.001 || layer.group {
             continue;
         }
         if let Some(filter) = layer.adjustment {
-            adjust_rect(out, w, (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref());
+            adjust_rect(out, w, (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref(), base);
             continue;
         }
         // Styled layers read their neighbors, so they are always drawn on a full canvas
         // (`ActiveProject::mark_dirty_rect` keeps `rect` full in that case).
         if layer.style != LayerStyle::default() {
-            if opacity != layer.opacity || layer.mask.is_some() {
-                composite_styled(out, w, height as usize, &flattened(layer, opacity));
+            if opacity != layer.opacity || layer.mask.is_some() || base.is_some() {
+                composite_styled(out, w, height as usize, &flattened(layer, opacity, base));
             } else {
                 composite_styled(out, w, height as usize, layer);
             }
@@ -1235,7 +1261,7 @@ pub fn composite_layers_rect(
                     continue;
                 }
                 let cover = mask.map_or(1.0, |m| f32::from(m.coverage(x as i32, y as i32)) / 255.0);
-                let sa = (a_u8 as f32 / 255.0) * op * cover;
+                let sa = (a_u8 as f32 / 255.0) * op * cover * clip_cover(base, x as i32, y as i32);
                 if sa <= 0.001 {
                     continue;
                 }

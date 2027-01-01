@@ -1413,3 +1413,26 @@ fn channel_and_mask_views_show_gray_without_changing_the_picture() {
     assert_eq!(shown(&mut h), [255, 255, 255, 255]);
     assert_eq!(px(&mut h, 0, 0), [200, 100, 50]);
 }
+
+#[test]
+fn clipping_mask_shows_a_layer_only_where_the_one_below_has_pixels() {
+    let mut h = app("clipping");
+    filled_square(&mut h);
+    let (inside, outside) = ((60, 60), (150, 150));
+    h.state_mut().engine.active.as_mut().unwrap().layers.insert(0, crate::canvas::Layer::new_filled("bg".into(), "bg".into(), 200, 200, [255, 255, 255, 255]));
+    h.state_mut().engine.active.as_mut().unwrap().active_layer = 2;
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([0, 0, 255, 255]).unwrap();
+    let square = h.state().engine.active.as_ref().unwrap().layers[2].clone();
+    assert!(square.get_pixel(inside.0, inside.1)[3] > 0 && square.get_pixel(outside.0, outside.1)[3] == 0);
+    key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::ALT);
+    assert_eq!(px(&mut h, 150, 150), [255, 255, 255]);
+    assert_eq!(px(&mut h, 60, 60), [0, 0, 255]);
+    // It survives a PSD round trip.
+    let a = h.state().engine.active.as_ref().unwrap();
+    let merged = crate::canvas::composite_layers(200, 200, &a.layers);
+    let read = crate::psd::read(&crate::psd::write(200, 200, &a.layers, &merged)).unwrap().2;
+    assert_eq!(read.iter().map(|l| l.clipped).collect::<Vec<_>>(), [false, false, false, true]);
+    key(&mut h, Key::G, Modifiers::COMMAND | Modifiers::ALT);
+    assert_eq!(px(&mut h, 150, 150), [0, 0, 255]);
+}

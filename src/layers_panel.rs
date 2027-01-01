@@ -33,6 +33,7 @@ enum Action {
     Flatten,
     Group,
     Ungroup,
+    Clip(usize),
     AddMask,
     DeleteMask,
     InvertMask,
@@ -69,7 +70,8 @@ impl PhotoRustApp {
                         (layer.id.clone(), layer.name.clone(), layer.visible, layer.locked);
                     let style = layer.style.clone();
                     let (group, adjustment) = (layer.group, layer.adjustment.is_some());
-                    let indent = if layer.parent.is_some() { 14.0 } else { 0.0 };
+                    // Members of a group and clipped layers sit further in.
+                    let indent = if layer.parent.is_some() { 14.0 } else { 0.0 } + if layer.clipped { 14.0 } else { 0.0 };
                     let mask_off = layer.mask.as_ref().map(|m| m.disabled);
                     let mask_active = self.mask_edit.as_deref() == Some(id.as_str());
                     let (rect, row) = ui.allocate_exact_size(
@@ -447,6 +449,10 @@ impl PhotoRustApp {
             MergeVisible => self.engine.merge_visible(),
             Group => self.engine.group_active_layer(),
             Ungroup => self.engine.ungroup(),
+            Clip(idx) => {
+                self.engine.set_active_layer(idx);
+                self.engine.toggle_clipping()
+            }
             AddMask => {
                 let added = self.engine.add_mask();
                 self.mask_edit = self.engine.active.as_ref().and_then(|a| a.current_layer()).map(|l| l.id.clone());
@@ -633,6 +639,7 @@ fn layer_menu(
     item(ui, count > 1, "Merge Visible", Action::MergeVisible);
     item(ui, true, "Flatten Image", Action::Flatten);
     ui.separator();
+    item(ui, true, "Create or Release Clipping Mask  Ctrl+Alt+G", Action::Clip(idx));
     item(ui, true, "Group Layer", Action::Group);
     item(ui, true, "Ungroup Layers", Action::Ungroup);
     item(ui, true, "Add Layer Mask", Action::AddMask);

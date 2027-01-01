@@ -132,6 +132,23 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Makes or releases the active layer's clipping mask.
+    pub fn toggle_clipping(&mut self) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let layer = active.current_layer().ok_or(PhotoRustError::NoActiveProject)?;
+        // There must be a layer below in the same group to clip to.
+        let below = active.layers[..active.active_layer].iter().any(|l| l.parent == layer.parent);
+        if layer.group || (!layer.clipped && !below) {
+            return Err(PhotoRustError::NoPixels);
+        }
+        self.edit_layer("Clipping Mask", |a| {
+            if let Some(layer) = a.current_layer_mut() {
+                layer.clipped = !layer.clipped;
+            }
+            Ok(())
+        })
+    }
+
     /// Puts the active layer into a new group (Ctrl+G).
     pub fn group_active_layer(&mut self) -> Result<()> {
         self.edit_layer("Group Layers", |a| {
