@@ -598,3 +598,41 @@ fn crop_too_small_is_refused_and_escape_resets_the_box() {
     key(&mut h, Key::Enter, Modifiers::NONE);
     assert_eq!(size(&h), (200, 200));
 }
+
+#[test]
+fn move_tool_moves_or_copies_only_the_selected_pixels() {
+    for copy in [false, true] {
+        let mut h = app("move_selected");
+        // A black square from 20 to 60; only its left half gets selected.
+        {
+            let a = h.state_mut().engine.active.as_mut().unwrap();
+            for y in 20..60 {
+                for x in 20..60 {
+                    a.layers[0].set_pixel(x, y, [0, 0, 0, 255]);
+                }
+            }
+            a.mark_dirty();
+        }
+        h.state_mut().tool = ToolKind::MarqueeRect;
+        steps(&mut h);
+        drag(&mut h, (20.0, 20.0), (40.0, 60.0));
+        key(&mut h, Key::V, Modifiers::NONE);
+        if copy {
+            h.input_mut().modifiers = Modifiers::ALT;
+        }
+        drag(&mut h, (30.0, 40.0), (130.0, 40.0));
+        h.input_mut().modifiers = Modifiers::NONE;
+        let alpha = |h: &App, x, y| h.state().engine.active.as_ref().unwrap().layers[0].get_pixel(x, y)[3];
+        assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), 1);
+        assert_eq!((px(&mut h, 130, 40), px(&mut h, 50, 40)), (BLACK, BLACK));
+        assert_eq!(alpha(&h, 30, 40), if copy { 255 } else { 0 });
+        assert_eq!(selection(&h), Some((120, 20, 140, 60)));
+
+        assert!(h.state_mut().engine.undo());
+        assert_eq!((px(&mut h, 30, 40), px(&mut h, 130, 40)), (BLACK, WHITE));
+        assert_eq!(selection(&h), Some((20, 20, 40, 60)));
+        assert!(h.state_mut().engine.redo());
+        assert_eq!(px(&mut h, 130, 40), BLACK);
+        assert_eq!(selection(&h), Some((120, 20, 140, 60)));
+    }
+}

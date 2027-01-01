@@ -49,6 +49,8 @@ struct Snapshot {
     layers: Vec<Layer>,
     active_layer: usize,
     size: (u32, u32),
+    /// Set only for steps that moved the selection, so that undo moves it back.
+    selection: Option<Option<Selection>>,
 }
 
 #[derive(Debug, Clone)]
@@ -85,7 +87,7 @@ impl ActiveProject {
     }
 
     fn snapshot(&self) -> Snapshot {
-        Snapshot { layers: self.layers.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height) }
+        Snapshot { layers: self.layers.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
     }
 
     fn restore(&mut self, s: Snapshot) {
@@ -93,6 +95,9 @@ impl ActiveProject {
             self.selection = None;
         }
         (self.meta.width, self.meta.height) = s.size;
+        if let Some(selection) = s.selection {
+            self.selection = selection;
+        }
         self.layers = s.layers;
         self.active_layer = s.active_layer.min(self.layers.len().saturating_sub(1));
         self.mark_dirty();
@@ -374,12 +379,23 @@ impl RustEngine {
         }
     }
 
+    /// Starts an undo step for an edit that also moves the selection.
+    pub fn push_move_snapshot(&mut self) {
+        self.push_undo_snapshot();
+        if let Some(active) = self.active.as_mut()
+            && let Some(step) = active.undo_stack.last_mut()
+        {
+            step.selection = Some(active.selection);
+        }
+    }
+
     pub fn undo(&mut self) -> bool {
         self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.undo_stack.pop()
         {
-            let now = active.snapshot();
+            let mut now = active.snapshot();
+            now.selection = step.selection.map(|_| active.selection);
             active.redo_stack.push(now);
             active.restore(step);
             return true;
@@ -392,7 +408,8 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.redo_stack.pop()
         {
-            let now = active.snapshot();
+            let mut now = active.snapshot();
+            now.selection = step.selection.map(|_| active.selection);
             active.undo_stack.push(now);
             active.restore(step);
             return true;

@@ -239,6 +239,8 @@ pub struct PhotoRustApp {
     marquee_menu_open: bool,
     /// Where a marquee drag started, in canvas pixels.
     marquee_start: Option<Pos2>,
+    /// The selection being moved and whether its pixels are copied (Alt).
+    moving_selection: Option<(crate::canvas::Selection, bool)>,
     crop: select_crop::CropState,
     fill_tolerance: u8,
     shape_filled: bool,
@@ -340,6 +342,7 @@ impl PhotoRustApp {
             last_marquee_tool: ToolKind::MarqueeRect,
             marquee_menu_open: false,
             marquee_start: None,
+            moving_selection: None,
             crop: Default::default(),
             fill_tolerance: 18,
             shape_filled: false,
@@ -2497,6 +2500,7 @@ impl PhotoRustApp {
             || response.clicked_by(egui::PointerButton::Primary);
 
         if self.tool == ToolKind::Move && self.auto_select && begins
+            && self.engine.active.as_ref().is_some_and(|a| a.selection.is_none())
             && let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(pointer_pos)
         {
             let p = to_canvas(pos);
@@ -2523,14 +2527,19 @@ impl PhotoRustApp {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
                 {
-                    if alt_down {
+                    let selection = self.engine.active.as_ref().and_then(|a| a.selection);
+                    self.moving_selection = selection.map(|s| (s, alt_down));
+                    if selection.is_some() {
+                        // Only the selected pixels move, within the same layer.
+                        self.engine.push_move_snapshot();
+                    } else if alt_down {
                         // Alt + Left-click + Drag duplicates the active layer!
                         if self.engine.duplicate_active_layer().is_ok() {
                             self.force_full_upload = true;
                             self.set_status("Duplicated layer (Alt+Drag)", false);
                         }
                     }
-                    if !alt_down {
+                    if selection.is_none() && !alt_down {
                         self.engine.push_undo_snapshot();
                     }
                     if let Some(active) = self.engine.active.as_ref()
@@ -2551,7 +2560,7 @@ impl PhotoRustApp {
                 {
                     let cur = to_canvas(pos);
                     let (mut dx, mut dy) = (cur.x - start_c.x, cur.y - start_c.y);
-                    if self.layout.snap {
+                    if self.layout.snap && self.moving_selection.is_none() {
                         let reach = SNAP_PX / self.zoom;
                         dx += snap_delta(x0 + dx, x1 + dx, cw, reach);
                         dy += snap_delta(y0 + dy, y1 + dy, ch, reach);
@@ -2562,13 +2571,19 @@ impl PhotoRustApp {
                     {
                         let (cw, ch) = (active.meta.width, active.meta.height);
                         *layer = src.clone();
-                        layer.translate(dx, dy, cw, ch);
+                        if let Some((sel, copy)) = self.moving_selection {
+                            layer.move_selected(&sel, (dx, dy), copy);
+                            active.selection = Some(sel.translated(dx, dy));
+                        } else {
+                            layer.translate(dx, dy, cw, ch);
+                        }
                         active.mark_dirty();
                         self.force_full_upload = true;
                     }
                 }
                 if response.drag_stopped() {
                     self.move_dragging = None;
+                    self.moving_selection = None;
                 }
             }
             ToolKind::Brush | ToolKind::Eraser => {

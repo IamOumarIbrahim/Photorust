@@ -77,6 +77,10 @@ impl Selection {
         inside != self.inverted
     }
 
+    pub fn translated(self, dx: i32, dy: i32) -> Self {
+        Self { x0: self.x0 + dx, y0: self.y0 + dy, x1: self.x1 + dx, y1: self.y1 + dy, ..self }
+    }
+
     /// Puts back every unselected pixel of `layer` inside `area` (canvas coordinates)
     /// as it was in `before`.
     pub fn keep_outside(&self, layer: &mut Layer, before: &Layer, area: (i32, i32, i32, i32)) {
@@ -740,6 +744,39 @@ impl Layer {
         let (x0, y0) = ((bx0 as i32).min(0), (by0 as i32).min(0));
         let (x1, y1) = ((bx1 as i32).max(cw as i32), (by1 as i32).max(ch as i32));
         self.reframe(x0, y0, x1, y1);
+    }
+
+    /// Moves the selected pixels by `(dx, dy)`, leaving transparency behind unless `copy`
+    /// is set. The buffer grows if they land outside it.
+    pub fn move_selected(&mut self, sel: &Selection, (dx, dy): (i32, i32), copy: bool) {
+        let mut moved = Vec::new();
+        for y in 0..self.height {
+            for x in 0..self.width {
+                let pixel = self.get_pixel(x, y);
+                let (cx, cy) = (self.x + x as i32, self.y + y as i32);
+                if pixel[3] > 0 && sel.contains(cx, cy) {
+                    moved.push((cx, cy, pixel));
+                }
+            }
+        }
+        if moved.is_empty() || (dx, dy) == (0, 0) {
+            return;
+        }
+        let (mut x0, mut y0) = (self.x, self.y);
+        let (mut x1, mut y1) = (self.x + self.width as i32, self.y + self.height as i32);
+        for &(cx, cy, _) in &moved {
+            (x0, y0) = (x0.min(cx + dx), y0.min(cy + dy));
+            (x1, y1) = (x1.max(cx + dx + 1), y1.max(cy + dy + 1));
+        }
+        self.reframe(x0, y0, x1, y1);
+        if !copy {
+            for &(cx, cy, _) in &moved {
+                self.set_pixel((cx - x0) as u32, (cy - y0) as u32, [0; 4]);
+            }
+        }
+        for (cx, cy, pixel) in moved {
+            self.blend_pixel((cx + dx - x0) as u32, (cy + dy - y0) as u32, pixel, 1.0);
+        }
     }
 
     /// Moves the buffer to the canvas-coordinate frame `x0..x1`, `y0..y1`, keeping overlapping pixels.
