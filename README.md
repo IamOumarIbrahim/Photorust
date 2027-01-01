@@ -60,6 +60,7 @@ cargo install --path . --force
 | `0`-`9` | Opacity of the brush or layer |
 | `Shift+[` / `Shift+]` | Brush hardness |
 | `Ctrl+N` / `Ctrl+O` | New / Open, in its own tab |
+| `Ctrl+Shift+S` | Save As (PSD by default) |
 | `Ctrl+Alt+Shift+W` | Export As (format, JPEG quality) |
 | File > Open / Export As | PSD: layers, masks and groups (no effects or adjustments) |
 | `Ctrl+G` / `Ctrl+Shift+G` | Group layer / ungroup |

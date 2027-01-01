@@ -1290,3 +1290,42 @@ fn transform_menu_turns_and_flips_then_applies() {
     assert_eq!(bounds(&h), before);
     assert!(h.state().transform.is_none());
 }
+
+#[test]
+fn history_steps_are_named_and_keep_names_through_undo() {
+    let mut h = app("history_names");
+    key(&mut h, Key::N, Modifiers::COMMAND | Modifiers::SHIFT);
+    h.state_mut().tool = ToolKind::Brush;
+    drag(&mut h, (50.0, 50.0), (80.0, 50.0));
+    h.state_mut().tool = ToolKind::Eraser;
+    drag(&mut h, (50.0, 50.0), (60.0, 50.0));
+    let names = |h: &App| h.state().engine.active.as_ref().unwrap().history_names();
+    assert_eq!(names(&h), ["New Layer", "Brush Tool", "Eraser"]);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(names(&h), ["New Layer", "Brush Tool", "Eraser"]);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().history_len(), (1, 2));
+}
+
+#[test]
+fn save_as_binds_the_document_to_the_file_so_save_updates_it() {
+    let mut h = app("save_as");
+    let path = std::env::temp_dir().join(format!("photorust_saveas_{}.psd", std::process::id()));
+    let _ = std::fs::remove_file(&path);
+    h.state_mut().save_as(path.clone());
+    let layers = || crate::psd::read(&std::fs::read(&path).unwrap()).unwrap().2.len();
+    let doc = |h: &App| h.state().engine.active.as_ref().map(|a| (a.meta.name.clone(), a.dirty)).unwrap();
+    assert_eq!(layers(), 1);
+    assert_eq!(doc(&h), (path.file_stem().unwrap().to_string_lossy().into_owned(), false));
+    key(&mut h, Key::N, Modifiers::COMMAND | Modifiers::SHIFT);
+    key(&mut h, Key::S, Modifiers::COMMAND);
+    assert_eq!(layers(), 2);
+    assert!(!doc(&h).1);
+    // A flat format is a copy: the document keeps its name and file.
+    let copy = path.with_extension("png");
+    let name = doc(&h).0;
+    h.state_mut().save_as(copy.clone());
+    assert!(copy.exists());
+    assert_eq!(doc(&h).0, name);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().file.as_deref(), Some(path.as_path()));
+}

@@ -36,7 +36,7 @@ impl PhotoRustApp {
             && (starts || (response.dragged_by(primary) && self.is_painting))
         {
             if starts {
-                self.engine.push_undo_snapshot();
+                self.engine.push_undo_snapshot("Paint Mask");
                 self.is_painting = true;
                 self.last_paint_pos = None;
             }
@@ -121,7 +121,7 @@ impl PhotoRustApp {
         }
         // One undo step per drag, not one per frame.
         if started {
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Modify Adjustment");
         }
         if filter != before
             && let Some(active) = self.engine.active.as_mut()

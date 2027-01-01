@@ -49,6 +49,8 @@ impl SaveOutcome {
 /// One undo step: layers, active layer and canvas size.
 #[derive(Debug, Clone)]
 struct Snapshot {
+    /// What the edit after this state is called in the History panel.
+    name: &'static str,
     layers: Vec<Layer>,
     active_layer: usize,
     size: (u32, u32),
@@ -63,6 +65,8 @@ pub struct ActiveProject {
     pub active_layer: usize,
     pub dirty: bool,
     pub persisted: bool,
+    /// The PSD chosen with Save As; Save writes it too.
+    pub file: Option<std::path::PathBuf>,
     pub last_saved_at: Option<DateTime<Local>>,
     pub composite_dirty: bool,
     pub dirty_rect: Option<DirtyRect>,
@@ -86,6 +90,11 @@ impl ActiveProject {
         (self.undo_stack.len(), self.redo_stack.len())
     }
 
+    /// Names of all steps, oldest first, including those that were undone.
+    pub fn history_names(&self) -> Vec<&'static str> {
+        self.undo_stack.iter().chain(self.redo_stack.iter().rev()).map(|s| s.name).collect()
+    }
+
     pub fn current_layer(&self) -> Option<&Layer> {
         self.layers.get(self.active_layer)
     }
@@ -94,8 +103,8 @@ impl ActiveProject {
         self.layers.get_mut(self.active_layer)
     }
 
-    fn snapshot(&self) -> Snapshot {
-        Snapshot { layers: self.layers.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
+    fn snapshot(&self, name: &'static str) -> Snapshot {
+        Snapshot { name, layers: self.layers.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
     }
 
     fn restore(&mut self, s: Snapshot) {
@@ -312,6 +321,7 @@ impl RustEngine {
             active_layer: 0,
             dirty: true,
             persisted: false,
+            file: None,
             last_saved_at: None,
             composite_dirty: false,
             dirty_rect: None,
@@ -381,6 +391,7 @@ impl RustEngine {
             active_layer,
             dirty: false,
             persisted: true,
+            file: None,
             last_saved_at: Some(Local::now()),
             composite_dirty: false,
             dirty_rect: None,
@@ -419,10 +430,34 @@ impl RustEngine {
             }
         };
 
+        if let Some(file) = active.file.clone() {
+            let pixels = active.composite().to_vec();
+            std::fs::write(file, crate::psd::write(active.meta.width, active.meta.height, &active.layers, &pixels))?;
+        }
         active.dirty = false;
         active.persisted = true;
         active.last_saved_at = Some(outcome.timestamp());
         Ok(outcome)
+    }
+
+    /// Save As. A PSD becomes the document's file and gives it its name; any
+    /// other format is written as a copy.
+    pub fn save_as(&mut self, path: &Path, quality: u8) -> Result<()> {
+        if !path.extension().is_some_and(|x| x.eq_ignore_ascii_case("psd")) {
+            return self.export_with_quality(path, quality);
+        }
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let before = (active.meta.name.clone(), active.file.replace(path.to_path_buf()));
+        if let Some(stem) = path.file_stem() {
+            active.meta.name = stem.to_string_lossy().into_owned();
+        }
+        let saved = self.save_project();
+        if saved.is_err()
+            && let Some(active) = self.active.as_mut()
+        {
+            (active.meta.name, active.file) = before;
+        }
+        saved.map(|_| ())
     }
 
     /// UML: Eng::retireProject(save) — optionally saves then closes the active project.
@@ -457,12 +492,12 @@ impl RustEngine {
         self.running = false;
     }
 
-    pub fn push_undo_snapshot(&mut self) {
+    pub fn push_undo_snapshot(&mut self, name: &'static str) {
         // A pending adjustment preview becomes its own undo step before any other edit.
         self.commit_live_preview();
         let max_steps = self.config.max_undo_steps.max(1);
         if let Some(active) = self.active.as_mut() {
-            let now = active.snapshot();
+            let now = active.snapshot(name);
             active.undo_stack.push(now);
             if active.undo_stack.len() > max_steps {
                 active.undo_stack.remove(0);
@@ -472,8 +507,8 @@ impl RustEngine {
     }
 
     /// Starts an undo step for an edit that also moves the selection.
-    pub fn push_move_snapshot(&mut self) {
-        self.push_undo_snapshot();
+    pub fn push_move_snapshot(&mut self, name: &'static str) {
+        self.push_undo_snapshot(name);
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.undo_stack.last_mut()
         {
@@ -486,7 +521,7 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.undo_stack.pop()
         {
-            let mut now = active.snapshot();
+            let mut now = active.snapshot(step.name);
             now.selection = step.selection.as_ref().map(|_| active.selection.clone());
             active.redo_stack.push(now);
             active.restore(step);
@@ -500,7 +535,7 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.redo_stack.pop()
         {
-            let mut now = active.snapshot();
+            let mut now = active.snapshot(step.name);
             now.selection = step.selection.as_ref().map(|_| active.selection.clone());
             active.undo_stack.push(now);
             active.restore(step);
@@ -518,7 +553,7 @@ impl RustEngine {
         if width < MIN_CANVAS_DIM || height < MIN_CANVAS_DIM {
             return Err(PhotoRustError::InvalidCanvasSize { width, height });
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Crop");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         (active.meta.width, active.meta.height) = (width, height);
         for layer in &mut active.layers {
@@ -535,7 +570,7 @@ impl RustEngine {
         if (width, height) == (old_w, old_h) {
             return Ok(());
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Image Size");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (kx, ky) = (width as f32 / old_w as f32, height as f32 / old_h as f32);
         (active.meta.width, active.meta.height) = (width, height);
@@ -554,7 +589,7 @@ impl RustEngine {
         if (width, height) == (old_w, old_h) {
             return Ok(());
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Canvas Size");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let dx = (width as i32 - old_w as i32) * i32::from(anchor.0) / 2;
         let dy = (height as i32 - old_h as i32) * i32::from(anchor.1) / 2;
@@ -613,7 +648,7 @@ impl RustEngine {
 
     pub fn rasterize_type(&mut self) {
         if self.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.text.is_some()) {
-            self.push_undo_snapshot();
+            self.push_undo_snapshot("Rasterize Type");
             if let Some(layer) = self.active.as_mut().and_then(|a| a.current_layer_mut()) {
                 layer.text = None;
             }
@@ -634,7 +669,7 @@ impl RustEngine {
     /// Aligns the active layer's content to the canvas: 0 = start, 0.5 = center, 1 = end.
     pub fn align_active_layer(&mut self, x: Option<f32>, y: Option<f32>) -> Result<()> {
         self.ensure_unlocked()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Align");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (cw, ch) = (active.meta.width, active.meta.height);
         if let Some(layer) = active.current_layer_mut() {
@@ -652,7 +687,7 @@ impl RustEngine {
         if layer.ok_or(PhotoRustError::InvalidLayerIndex(idx))?.locked {
             return Err(PhotoRustError::LayerLocked);
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Layer Style");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         active.layers[idx].style = style;
         active.mark_dirty();
@@ -682,7 +717,7 @@ impl RustEngine {
             return Ok(());
         }
         let (name, locked, background) = (below.name.clone(), below.locked, below.background);
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Merge Down");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (w, h) = (active.meta.width, active.meta.height);
         let mut merged = Layer::new_transparent(active.next_layer_id(), name, w, h);
@@ -708,7 +743,7 @@ impl RustEngine {
         let Some(lowest) = active.layers.iter().position(|l| l.visible) else {
             return Ok(());
         };
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Merge Layers");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (w, h) = (active.meta.width, active.meta.height);
         let name = if flatten { "Background".to_string() } else { active.layers[lowest].name.clone() };
@@ -725,7 +760,7 @@ impl RustEngine {
     }
 
     pub fn add_layer(&mut self, name: Option<String>) -> Result<usize> {
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("New Layer");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let id = active.next_layer_id();
         let layer_name = name.unwrap_or_else(|| format!("Layer {}", active.layers.len()));
@@ -740,7 +775,7 @@ impl RustEngine {
     }
 
     pub fn duplicate_active_layer(&mut self) -> Result<usize> {
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Duplicate Layer");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let src = active
             .layers
@@ -770,7 +805,7 @@ impl RustEngine {
         if len <= 1 || self.active.as_ref().is_some_and(|a| a.block_len(a.active_layer) >= len) {
             return Err(PhotoRustError::CannotDeleteLastLayer);
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Delete Layer");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let removed = active.layers.remove(active.active_layer);
         if removed.group {
@@ -802,7 +837,7 @@ impl RustEngine {
         if from == to {
             return Ok(());
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Layer Order");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         active.move_block(from, to);
         active.mark_dirty();
@@ -814,7 +849,7 @@ impl RustEngine {
         if adj.is_neutral() {
             return Ok(());
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Adjustment");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             layer.apply_adjustments(adj);
@@ -826,7 +861,7 @@ impl RustEngine {
 
     pub fn apply_blur(&mut self, radius: u32) -> Result<()> {
         self.ensure_paintable()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Blur");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             layer.box_blur(radius);
@@ -839,7 +874,7 @@ impl RustEngine {
     /// Applies a filter to the active layer, inside the selection if there is one.
     pub fn apply_filter(&mut self, filter: crate::filters::Filter) -> Result<()> {
         self.ensure_paintable()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Filter");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             filter.apply(layer);
@@ -876,7 +911,7 @@ impl RustEngine {
         if active.layers.iter().any(|l| l.pixels_locked()) {
             return Err(PhotoRustError::LayerLocked);
         }
-        self.push_move_snapshot();
+        self.push_move_snapshot("Rotate Canvas");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let size = (active.meta.width, active.meta.height);
         for layer in &mut active.layers {
@@ -952,7 +987,7 @@ impl RustEngine {
             return;
         };
         if let Some((saved_idx, original_pixels)) = active.preview_original.take() {
-            let mut step = active.snapshot();
+            let mut step = active.snapshot("Adjustment");
             if let Some(layer) = step.layers.get_mut(saved_idx) {
                 layer.pixels = original_pixels;
             }
@@ -981,7 +1016,7 @@ impl RustEngine {
 
     pub fn flip_active_layer_horizontal(&mut self) -> Result<()> {
         self.ensure_unlocked()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Flip Horizontal");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             layer.flip_horizontal();
@@ -992,7 +1027,7 @@ impl RustEngine {
 
     pub fn flip_active_layer_vertical(&mut self) -> Result<()> {
         self.ensure_unlocked()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Flip Vertical");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             layer.flip_vertical();
@@ -1003,7 +1038,7 @@ impl RustEngine {
 
     pub fn clear_active_layer(&mut self) -> Result<()> {
         self.ensure_paintable()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Clear");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             layer.clear([0, 0, 0, 0]);
@@ -1015,7 +1050,7 @@ impl RustEngine {
 
     pub fn fill_active_layer(&mut self, color: [u8; 4]) -> Result<()> {
         self.ensure_paintable()?;
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Fill");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (cw, ch) = (active.meta.width, active.meta.height);
         if let Some(layer) = active.current_layer_mut() {
@@ -1032,7 +1067,7 @@ impl RustEngine {
             Some(a) => (a.meta.width, a.meta.height),
             None => return Err(PhotoRustError::NoActiveProject),
         };
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Place");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
 
         // Keep the image at full size, centered; what overhangs the canvas is hidden, not cut.
@@ -1064,7 +1099,7 @@ impl RustEngine {
         if w == 0 || h == 0 || rgba.len() != w as usize * h as usize * 4 {
             return Err(PhotoRustError::InvalidCanvasSize { width: w, height: h });
         }
-        self.push_undo_snapshot();
+        self.push_undo_snapshot("Paste");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let ox = (active.meta.width as i32 - w as i32) / 2;
         let oy = (active.meta.height as i32 - h as i32) / 2;

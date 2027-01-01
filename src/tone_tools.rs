@@ -98,7 +98,7 @@ impl PhotoRustApp {
         }
         let (fg, bg, opacity) = (self.fg_color, self.bg_color, self.brush_opacity);
         let masking = self.mask_target();
-        self.engine.push_undo_snapshot();
+        self.engine.push_undo_snapshot("Gradient");
         let Some(active) = self.engine.active.as_mut() else { return };
         let (cw, ch) = (active.meta.width, active.meta.height);
         let at = |x: i32, y: i32| {
@@ -144,7 +144,7 @@ impl PhotoRustApp {
             && (starts || (response.dragged_by(primary) && self.is_painting))
         {
             if starts {
-                self.engine.push_undo_snapshot();
+                self.engine.push_undo_snapshot(self.tool.history_name());
                 self.is_painting = true;
                 self.last_paint_pos = None;
                 let size = self.engine.check_project().map(|m| (m.width, m.height));

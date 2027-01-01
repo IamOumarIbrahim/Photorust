@@ -50,6 +50,11 @@ impl ToolKind {
         self.is_marquee() || matches!(self, Lasso | PolygonLasso | MagicWand)
     }
 
+    /// The tool's name without its shortcut, for History steps.
+    pub fn history_name(self) -> &'static str {
+        self.label().split(" (").next().unwrap_or_default()
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             ToolKind::Move => "Move (V)",

@@ -34,7 +34,7 @@ A box is ticked only when a test passes for it.
 ## Batch 3: documents
 - [x] Image > Image Size (Ctrl+Alt+I)
 - [x] Image > Canvas Size (Ctrl+Alt+C) with anchor
-- [ ] File > Save As to a chosen file
+- [x] File > Save As to a chosen file
 - [x] File > Export As (Ctrl+Alt+Shift+W) with JPEG quality
 - [x] Open and export WebP, TIFF, BMP, GIF
 - [x] Open and save PSD: 8-bit RGB layers, masks, groups, blend modes
@@ -51,7 +51,7 @@ A box is ticked only when a test passes for it.
 - [x] Blur, Sharpen, Smudge
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing
-- [ ] History panel steps are clickable (verify)
+- [ ] History panel steps are clickable (named steps; clicking not yet tested)
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
 - [ ] Type: wrapping text boxes (rotation works through Free Transform)
 - [ ] Pen and Paths

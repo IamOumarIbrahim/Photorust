@@ -116,7 +116,7 @@ impl PhotoRustApp {
             n => n.to_string(),
         };
         if keep && (name != old_name || ed.opacity != old_opacity || ed.style != old_style) {
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Layer Style");
             self.show_on_layer(ed.idx, ed.opacity, &ed.style);
             if let Some(active) = self.engine.active.as_mut() {
                 active.layers[ed.idx].name = name;

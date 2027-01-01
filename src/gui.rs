@@ -187,6 +187,7 @@ enum FileDialogKind {
     Export,
     /// An image file opened as a new project.
     Open,
+    SaveAs,
 }
 
 #[derive(Debug)]
@@ -561,7 +562,7 @@ impl PhotoRustApp {
             *layer = tr.src.clone();
         }
         if tr.dst_rect != tr.src_rect || tr.angle != 0.0 || tr.flipped {
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Free Transform");
         }
         if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.layers.get_mut(tr.layer_idx)
@@ -880,7 +881,8 @@ impl PhotoRustApp {
         }
     }
 
-    fn perform_save(&mut self) {
+    /// Finishes a transform or preview that is still open, so a save includes it.
+    fn settle_edits(&mut self) {
         if self.transform.is_some() {
             self.commit_transform();
         }
@@ -889,6 +891,22 @@ impl PhotoRustApp {
             self.adjustments = Adjustments::default();
             self.blur_radius = 0;
         }
+    }
+
+    fn save_as(&mut self, path: PathBuf) {
+        let path = if path.extension().is_none() { path.with_extension("psd") } else { path };
+        self.settle_edits();
+        match self.engine.save_as(&path, self.export_quality) {
+            Ok(()) => {
+                self.set_status(format!("Saved {}", path.display()), false);
+                self.refresh_projects();
+            }
+            Err(e) => self.set_status(format!("Save failed: {e}"), true),
+        }
+    }
+
+    fn perform_save(&mut self) {
+        self.settle_edits();
         match self.engine.save_project() {
             Ok(outcome) => {
                 let msg = outcome.status_message();
@@ -976,7 +994,10 @@ impl PhotoRustApp {
         if self.file_dialog_rx.is_some() {
             return;
         }
-        let default_ext = self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone());
+        let default_ext = match kind {
+            FileDialogKind::SaveAs => "psd".to_string(),
+            _ => self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone()),
+        };
         let project_name = self
             .engine
             .check_project()
@@ -989,12 +1010,13 @@ impl PhotoRustApp {
         thread::spawn(move || {
             let path = match kind {
                 FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
-                FileDialogKind::Export => {
+                FileDialogKind::Export | FileDialogKind::SaveAs => {
+                    let title = if kind == FileDialogKind::SaveAs { "Save As" } else { "Export Image" };
                     let start = dirs::picture_dir()
                         .or_else(dirs::home_dir)
                         .unwrap_or_else(|| PathBuf::from("."))
                         .join(format!("{project_name}.{default_ext}"));
-                    run_save_dialog(&start)
+                    run_save_dialog(&start, title)
                 }
             };
             let _ = tx.send(FileDialogResult { kind, path });
@@ -1024,6 +1046,7 @@ impl PhotoRustApp {
         {
             match res.kind {
                 FileDialogKind::Open => self.open_image_file(&path, ctx),
+                FileDialogKind::SaveAs => self.save_as(path),
                 FileDialogKind::Import => match self.engine.import_image_as_layer(&path) {
                     Ok(_) => {
                         self.force_full_upload = true;
@@ -1207,6 +1230,10 @@ impl PhotoRustApp {
         // Save, Close, Undo, Redo
         if ctrl && pressed(egui::Key::K) {
             self.open_preferences();
+        }
+        if ctrl && shift && pressed(egui::Key::S) {
+            self.open_native_file_dialog(FileDialogKind::SaveAs);
+            return;
         }
         if ctrl && pressed(egui::Key::S) {
             self.perform_save();
@@ -1400,6 +1427,10 @@ impl PhotoRustApp {
                         if ui.button("Save\tCtrl+S").clicked() {
                             ui.close_menu();
                             self.perform_save();
+                        }
+                        if ui.button("Save As...\tCtrl+Shift+S").clicked() {
+                            ui.close_menu();
+                            self.open_native_file_dialog(FileDialogKind::SaveAs);
                         }
                         if ui.button("Open...\tCtrl+O").clicked() {
                             ui.close_menu();
@@ -2502,7 +2533,7 @@ impl PhotoRustApp {
                     self.moving_selection = selection.clone().map(|s| (s, alt_down));
                     if selection.is_some() {
                         // Only the selected pixels move, within the same layer.
-                        self.engine.push_move_snapshot();
+                        self.engine.push_move_snapshot("Move");
                     } else if alt_down {
                         // Alt + Left-click + Drag duplicates the active layer!
                         if self.engine.duplicate_active_layer().is_ok() {
@@ -2511,7 +2542,7 @@ impl PhotoRustApp {
                         }
                     }
                     if selection.is_none() && !alt_down {
-                        self.engine.push_undo_snapshot();
+                        self.engine.push_undo_snapshot("Move");
                     }
                     if let Some(active) = self.engine.active.as_ref()
                         && let Some(layer) = active.current_layer()
@@ -2580,7 +2611,7 @@ impl PhotoRustApp {
                     let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
                     let cp = to_canvas(start);
                     if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                        self.engine.push_undo_snapshot();
+                        self.engine.push_undo_snapshot(if erase { "Eraser" } else { "Brush Tool" });
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                             && let Some(rect) = layer.stamp_brush(
@@ -2632,7 +2663,7 @@ impl PhotoRustApp {
                 {
                     let cp = to_canvas(pos);
                     if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                        self.engine.push_undo_snapshot();
+                        self.engine.push_undo_snapshot(if erase { "Eraser" } else { "Brush Tool" });
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                             && let Some(rect) = layer.stamp_brush(
@@ -2663,7 +2694,7 @@ impl PhotoRustApp {
                 {
                     let cp = to_canvas(pos);
                     if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                        self.engine.push_undo_snapshot();
+                        self.engine.push_undo_snapshot("Paint Bucket");
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                         {
@@ -2752,7 +2783,7 @@ impl PhotoRustApp {
                 if response.drag_stopped()
                     && let (Some(s), Some(e)) = (self.shape_start.take(), self.shape_current.take())
                 {
-                    self.engine.push_undo_snapshot();
+                    self.engine.push_undo_snapshot("Shape");
                     if let Some(active) = self.engine.active.as_mut()
                         && let Some(layer) = active.current_layer_mut()
                     {
@@ -3614,13 +3645,13 @@ fn run_open_dialog() -> Option<PathBuf> {
     None
 }
 
-fn run_save_dialog(start_path: &PathBuf) -> Option<PathBuf> {
+fn run_save_dialog(start_path: &PathBuf, title: &str) -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getsavefilename")
         .arg(start_path)
-        .arg("PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)")
+        .arg("Photoshop (*.psd);;PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)")
         .arg("--title")
-        .arg("Export Image")
+        .arg(title)
         .output()
         && out.status.success()
     {
@@ -3634,7 +3665,7 @@ fn run_save_dialog(start_path: &PathBuf) -> Option<PathBuf> {
         .arg("--file-selection")
         .arg("--save")
         .arg("--confirm-overwrite")
-        .arg("--title=Export Image")
+        .arg(format!("--title={title}"))
         .arg(format!("--filename={}", start_path.display()))
         .output()
         && out.status.success()

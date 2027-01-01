@@ -52,9 +52,9 @@ impl ActiveProject {
 }
 
 impl RustEngine {
-    fn edit_layer(&mut self, edit: impl FnOnce(&mut ActiveProject) -> Result<()>) -> Result<()> {
+    fn edit_layer(&mut self, name: &'static str, edit: impl FnOnce(&mut ActiveProject) -> Result<()>) -> Result<()> {
         self.commit_live_preview();
-        self.push_undo_snapshot();
+        self.push_undo_snapshot(name);
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let done = edit(active);
         if done.is_ok() {
@@ -67,7 +67,7 @@ impl RustEngine {
 
     /// Adds a mask to the active layer. A selection becomes what stays visible.
     pub fn add_mask(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Add Layer Mask", |a| {
             let (w, h) = (a.meta.width, a.meta.height);
             let selection = a.selection.take();
             let layer = a.layers.get_mut(a.active_layer).ok_or(PhotoRustError::NoActiveProject)?;
@@ -89,14 +89,14 @@ impl RustEngine {
     }
 
     pub fn delete_mask(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Delete Layer Mask", |a| {
             a.current_layer_mut().ok_or(PhotoRustError::NoActiveProject)?.mask = None;
             Ok(())
         })
     }
 
     pub fn invert_mask(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Invert Mask", |a| {
             let mask = a.current_layer_mut().and_then(|l| l.mask.as_mut());
             mask.ok_or(PhotoRustError::NoPixels)?.invert();
             Ok(())
@@ -104,7 +104,7 @@ impl RustEngine {
     }
 
     pub fn toggle_mask(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Enable/Disable Mask", |a| {
             let mask = a.current_layer_mut().and_then(|l| l.mask.as_mut());
             let mask = mask.ok_or(PhotoRustError::NoPixels)?;
             mask.disabled = !mask.disabled;
@@ -134,7 +134,7 @@ impl RustEngine {
 
     /// Puts the active layer into a new group (Ctrl+G).
     pub fn group_active_layer(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Group Layers", |a| {
             let idx = a.active_layer;
             let layer = a.layers.get(idx).ok_or(PhotoRustError::NoActiveProject)?;
             if layer.group || layer.parent.is_some() {
@@ -156,7 +156,7 @@ impl RustEngine {
 
     /// Dissolves the group of the active layer, keeping its members (Ctrl+Shift+G).
     pub fn ungroup(&mut self) -> Result<()> {
-        self.edit_layer(|a| {
+        self.edit_layer("Ungroup Layers", |a| {
             let layer = a.current_layer().ok_or(PhotoRustError::NoActiveProject)?;
             let id = if layer.group { Some(layer.id.clone()) } else { layer.parent.clone() };
             let id = id.ok_or(PhotoRustError::NestedGroup)?;

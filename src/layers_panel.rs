@@ -313,7 +313,7 @@ impl PhotoRustApp {
         });
         ui.separator();
         if blend_changed {
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Blend Change");
         }
         if (blend_changed || value_changed)
             && let Some(a) = self.engine.active.as_mut()

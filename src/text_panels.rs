@@ -174,13 +174,14 @@ impl PhotoRustApp {
     }
 
     pub(super) fn render_history_panel(&mut self, ui: &mut egui::Ui) {
-        let Some((done, undone)) = self.engine.active.as_ref().map(|a| a.history_len()) else {
+        let Some(((done, undone), names)) = self.engine.active.as_ref().map(|a| (a.history_len(), a.history_names())) else {
             return;
         };
         let mut go = None;
         for step in 0..=done + undone {
-            let name = if step == 0 { "Start".to_string() } else { format!("Edit {step}") };
-            if ui.selectable_label(step == done, name).clicked() {
+            let name = if step == 0 { "Open" } else { names[step - 1] };
+            // Two steps can share a name, so the row number keeps them apart.
+            if ui.push_id(step, |ui| ui.selectable_label(step == done, name)).inner.clicked() {
                 go = Some(step);
             }
         }

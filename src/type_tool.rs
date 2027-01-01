@@ -145,7 +145,7 @@ impl PhotoRustApp {
         let foreground = self.fg_color;
         if let Some((index, caret)) = self.type_at(p) {
             self.engine.set_active_layer(index);
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Edit Type Layer");
             let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
                 return;
             };
@@ -418,7 +418,7 @@ impl PhotoRustApp {
             return false;
         }
         if !self.type_undo_taken {
-            self.engine.push_undo_snapshot();
+            self.engine.push_undo_snapshot("Type");
             self.type_undo_taken = true;
         }
         true

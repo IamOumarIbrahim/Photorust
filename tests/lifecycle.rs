@@ -112,7 +112,7 @@ fn canvas_editing_layers_undo_redo_and_export() {
     .unwrap();
 
     // Paint and undo/redo
-    eng.push_undo_snapshot();
+    eng.push_undo_snapshot("Edit");
     eng.active
         .as_mut()
         .unwrap()
