@@ -37,7 +37,7 @@ A box is ticked only when a test passes for it.
 - [ ] File > Save As to a chosen file, File > Export As (Ctrl+Alt+Shift+W) with quality
 - [x] Open and export WebP, TIFF, BMP, GIF
 - [ ] Open and save PSD
-- [ ] Several documents open in tabs
+- [x] Several documents open in tabs
 
 ## Batch 4: editing
 - [x] Layer masks

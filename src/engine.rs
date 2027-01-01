@@ -205,6 +205,10 @@ pub struct RustEngine {
     pub config_store: ConfigStore,
     pub config: EngineConfig,
     pub active: Option<ActiveProject>,
+    /// Open documents behind the active one, in tab order.
+    pub others: Vec<ActiveProject>,
+    /// Tab position of the active document.
+    pub slot: usize,
     pub running: bool,
 }
 
@@ -216,6 +220,8 @@ impl RustEngine {
             config_store,
             config,
             active: None,
+            others: Vec::new(),
+            slot: 0,
             running: true,
         }
     }
@@ -229,6 +235,35 @@ impl RustEngine {
             return Err(PhotoRustError::EngineStopped);
         }
         Ok(())
+    }
+
+    /// Puts the active document back among the others, ahead of a new one.
+    fn park_active(&mut self) {
+        if let Some(active) = self.active.take() {
+            self.others.insert(self.slot.min(self.others.len()), active);
+        }
+        self.slot = self.others.len();
+    }
+
+    /// Names of the open documents in tab order.
+    pub fn document_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = self.others.iter().map(|d| d.meta.name.clone()).collect();
+        if let Some(a) = &self.active {
+            names.insert(self.slot.min(names.len()), a.meta.name.clone());
+        }
+        names
+    }
+
+    /// Makes the document in tab `tab` the active one.
+    pub fn switch_to(&mut self, tab: usize) {
+        if tab == self.slot || tab > self.others.len() || self.active.is_none() {
+            return;
+        }
+        self.park_active();
+        self.slot = tab;
+        let mut next = self.others.remove(tab);
+        next.mark_dirty();
+        self.active = Some(next);
     }
 
     /// UML: Eng::runProject() — reads engine config and initializes a new active project.
@@ -270,6 +305,7 @@ impl RustEngine {
 
         let composite_cache = composite_layers(meta.width, meta.height, std::slice::from_ref(&bg_layer));
 
+        self.park_active();
         self.active = Some(ActiveProject {
             meta,
             layers: vec![bg_layer],
@@ -310,11 +346,20 @@ impl RustEngine {
         let cfg = self.config_store.read_config()?;
         self.config = cfg.clone();
 
+        // A document that is already open is shown, not loaded a second time.
+        if self.active.as_ref().is_some_and(|a| a.meta.id == project_id) {
+            return Ok(cfg);
+        }
+        if let Some(i) = self.others.iter().position(|d| d.meta.id == project_id) {
+            self.switch_to(if i < self.slot { i } else { i + 1 });
+            return Ok(cfg);
+        }
         let (meta, layers) = self.projects.load_project(project_id)?;
         let active_layer = layers.len().saturating_sub(1);
         let layer_counter = layers.len() + 1;
         let composite_cache = composite_layers(meta.width, meta.height, &layers);
 
+        self.park_active();
         self.active = Some(ActiveProject {
             meta,
             layers,
@@ -377,6 +422,12 @@ impl RustEngine {
             None
         };
         self.active = None;
+        if !self.others.is_empty() {
+            self.slot = self.slot.min(self.others.len() - 1);
+            let mut next = self.others.remove(self.slot);
+            next.mark_dirty();
+            self.active = Some(next);
+        }
         Ok(saved)
     }
 

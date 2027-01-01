@@ -321,6 +321,8 @@ pub struct PhotoRustApp {
     tone: tone_tools::ToneState,
     last_fill_tool: ToolKind,
     last_tone_tool: ToolKind,
+    /// Zoom and pan of each document that is not showing.
+    views: std::collections::HashMap<String, (f32, Vec2)>,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -442,6 +444,7 @@ impl PhotoRustApp {
             tone: Default::default(),
             last_fill_tool: ToolKind::Gradient,
             last_tone_tool: ToolKind::Dodge,
+            views: Default::default(),
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -565,11 +568,8 @@ impl PhotoRustApp {
 
     fn new_project(&mut self) {
         self.canvas_error = None;
-        if self.engine.active.is_some() {
-            self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::NewProject };
-        } else {
-            self.screen = Screen::CanvasPicker;
-        }
+        self.leave_document();
+        self.screen = Screen::CanvasPicker;
     }
 
     fn clipboard(&mut self) -> Result<&mut arboard::Clipboard, arboard::Error> {
@@ -712,6 +712,7 @@ impl PhotoRustApp {
             background: bg,
         };
 
+        self.leave_document();
         // UML: GUI -> Eng : runProject() -> Config::readConfig() -> projectRunning
         match self.engine.run_project(spec) {
             Ok(_engine_cfg) => {
@@ -725,6 +726,7 @@ impl PhotoRustApp {
     }
 
     fn open_image_file(&mut self, path: &std::path::Path, ctx: &egui::Context) {
+        self.leave_document();
         match self.engine.open_image(path) {
             Ok(()) => {
                 self.enter_new_project(ctx);
@@ -759,6 +761,7 @@ impl PhotoRustApp {
     }
 
     fn open_existing_project(&mut self, id: &str, ctx: &egui::Context) {
+        self.leave_document();
         match self.engine.open_project(id) {
             Ok(_cfg) => {
                 if let Ok(layout) = self.engine.config_store.read_layout_config() {
@@ -774,6 +777,7 @@ impl PhotoRustApp {
                 self.adjustments = Adjustments::default();
                 self.blur_radius = 0;
                 self.transform = None;
+                self.restore_view();
                 self.screen = Screen::Editor;
                 if let Some(meta) = self.engine.check_project() {
                     let name = meta.name.clone();
@@ -784,6 +788,55 @@ impl PhotoRustApp {
                 self.set_status(format!("Failed to open project: {e}"), true);
             }
         }
+    }
+
+    /// Applies work in progress and remembers the view before another document shows.
+    fn leave_document(&mut self) {
+        self.finish_type();
+        if self.transform.is_some() {
+            self.commit_transform();
+        }
+        if self.engine.active.as_ref().is_some_and(|a| a.has_live_preview()) {
+            self.engine.commit_live_preview();
+        }
+        self.adjustments = Adjustments::default();
+        self.blur_radius = 0;
+        self.mask_edit = None;
+        if let Some(a) = &self.engine.active {
+            self.views.insert(a.meta.id.clone(), (self.zoom, self.pan));
+        }
+    }
+
+    fn restore_view(&mut self) {
+        let Some(a) = &self.engine.active else { return };
+        match self.views.get(&a.meta.id) {
+            Some(&(zoom, pan)) => (self.zoom, self.pan) = (zoom, pan),
+            None => (self.zoom, self.pan) = (self.fit_zoom_for_default(), Vec2::ZERO),
+        }
+        self.canvas_texture = None;
+        self.force_full_upload = true;
+    }
+
+    fn switch_document(&mut self, tab: usize) {
+        self.leave_document();
+        self.engine.switch_to(tab);
+        self.restore_view();
+    }
+
+    /// One tab per open document, shown once there is more than one.
+    fn document_tabs(&mut self, ui: &mut egui::Ui) {
+        let names = self.engine.document_names();
+        if names.len() < 2 {
+            return;
+        }
+        let shown = self.engine.slot;
+        ui.horizontal_wrapped(|ui| {
+            for (tab, name) in names.iter().enumerate() {
+                if ui.selectable_label(tab == shown, name).clicked() && tab != shown {
+                    self.switch_document(tab);
+                }
+            }
+        });
     }
 
     /// Title of the document tab, e.g. "name @ 50.0% (RGB/8*)".
@@ -842,8 +895,15 @@ impl PhotoRustApp {
                 } else {
                     self.last_saved_label = None;
                 }
-                if then == AfterClose::Exit {
+                if then == AfterClose::Exit && self.engine.active.is_none() {
                     self.perform_stop_engine_and_exit(ctx);
+                } else if self.engine.active.is_some() {
+                    // Other documents stay open: show the next one.
+                    self.restore_view();
+                    self.screen = Screen::Editor;
+                    if then == AfterClose::Exit {
+                        self.dialog = Dialog::ConfirmCloseProject { then };
+                    }
                 } else {
                     if then == AfterClose::Open {
                         self.open_native_file_dialog(FileDialogKind::Open);

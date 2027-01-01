@@ -148,7 +148,7 @@ impl PhotoRustApp {
                     ui.painter().line_segment([cross.left_top(), cross.right_bottom()], stroke);
                     ui.painter().line_segment([cross.right_top(), cross.left_bottom()], stroke);
                     if resp.on_hover_text("Close (Esc)").clicked() {
-                        self.screen = Screen::Projects;
+                        self.screen = self.after_new_doc();
                     }
                 });
             });
@@ -192,7 +192,7 @@ impl PhotoRustApp {
         if create {
             self.create_project_from_picker(ctx);
         } else if close {
-            self.screen = Screen::Projects;
+            self.screen = self.after_new_doc();
         }
     }
 
@@ -321,5 +321,12 @@ mod tests {
         assert_eq!(Unit::Pixels.pixels(300.0), 1.0);
         assert_eq!(Unit::Inches.pixels(300.0), 300.0);
         assert_eq!(Unit::Centimetres.pixels(254.0), 100.0);
+    }
+}
+
+impl PhotoRustApp {
+    /// Closing New Document returns to the open document, if there is one.
+    fn after_new_doc(&self) -> Screen {
+        if self.engine.active.is_some() { Screen::Editor } else { Screen::Projects }
     }
 }

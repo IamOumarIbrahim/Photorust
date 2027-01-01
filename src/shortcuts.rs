@@ -10,11 +10,7 @@ const DIGITS: [Key; 10] = [
 
 impl PhotoRustApp {
     pub(super) fn open_picture(&mut self) {
-        if self.engine.active.is_some() {
-            self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::Open };
-        } else {
-            self.open_native_file_dialog(FileDialogKind::Open);
-        }
+        self.open_native_file_dialog(FileDialogKind::Open);
     }
 
     pub(super) fn fit_on_screen(&mut self) {

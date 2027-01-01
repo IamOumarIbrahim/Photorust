@@ -175,16 +175,38 @@ fn adjustment_then_delete_layer_leaves_other_layers_alone() {
 }
 
 #[test]
-fn new_project_asks_before_closing_the_open_one() {
+fn ctrl_n_keeps_the_open_document_and_closing_returns_to_it() {
     let mut h = app("new");
+    let first = h.state().engine.active.as_ref().unwrap().meta.id.clone();
     key(&mut h, Key::N, Modifiers::CTRL);
-    assert!(matches!(h.state().dialog, Dialog::ConfirmCloseProject { then: AfterClose::NewProject }));
-    assert!(h.state().engine.active.is_some());
-    let ctx = h.ctx.clone();
-    h.state_mut().dialog = Dialog::None;
-    h.state_mut().perform_retire_project(true, AfterClose::NewProject, &ctx);
     assert_eq!(h.state().screen, Screen::CanvasPicker);
-    assert_eq!(h.state().projects_cache.len(), 1);
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.run();
+    assert_eq!(h.state().engine.document_names().len(), 2);
+    h.state_mut().switch_document(0);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().meta.id, first);
+    h.state_mut().switch_document(1);
+    h.state_mut().perform_retire_project(true, AfterClose::Projects, &ctx);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().meta.id, first);
+    assert_eq!(h.state().screen, Screen::Editor);
+    h.state_mut().perform_retire_project(false, AfterClose::Projects, &ctx);
+    assert_eq!(h.state().screen, Screen::Projects);
+}
+
+#[test]
+fn each_document_keeps_its_pixels_and_zoom() {
+    let mut h = app("two_docs");
+    h.state_mut().engine.fill_active_layer([200, 0, 0, 255]).unwrap();
+    h.state_mut().zoom = 3.0;
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.state_mut().zoom = 0.5;
+    h.run();
+    assert_eq!(px(&mut h, 10, 10), WHITE);
+    h.state_mut().switch_document(0);
+    h.run();
+    assert_eq!((px(&mut h, 10, 10), h.state().zoom), ([200, 0, 0], 3.0));
 }
 
 fn filled_square(h: &mut App) {
@@ -927,10 +949,12 @@ fn ctrl_0_fits_the_canvas_to_the_viewport() {
 }
 
 #[test]
-fn ctrl_o_asks_to_save_before_opening_over_a_document() {
+fn ctrl_o_opens_the_file_dialog_without_closing_the_document() {
     let mut h = app("open_key");
     key(&mut h, Key::O, Modifiers::COMMAND);
-    assert!(matches!(h.state().dialog, Dialog::ConfirmCloseProject { then: AfterClose::Open }));
+    assert!(matches!(h.state().dialog, Dialog::None));
+    assert!(h.state().file_dialog_rx.is_some());
+    assert!(h.state().engine.active.is_some());
 }
 
 #[test]
