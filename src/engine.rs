@@ -10,6 +10,9 @@ use crate::error::{PhotoRustError, Result};
 use crate::projects::{ProjectMeta, ProjectsStore};
 use crate::style::LayerStyle;
 
+#[path = "layer_ops.rs"]
+mod layer_ops;
+
 #[derive(Debug, Clone)]
 pub enum SaveOutcome {
     Added {
@@ -525,6 +528,7 @@ impl RustEngine {
         match self.active.as_ref().and_then(|a| a.current_layer()) {
             Some(l) if l.pixels_locked() => Err(PhotoRustError::LayerLocked),
             Some(l) if l.text.is_some() => Err(PhotoRustError::TypeLayer),
+            Some(l) if l.is_empty_kind() => Err(PhotoRustError::NoPixels),
             _ => Ok(()),
         }
     }
@@ -597,6 +601,9 @@ impl RustEngine {
         else {
             return Ok(());
         };
+        if below.is_empty_kind() || upper.group {
+            return Err(PhotoRustError::NoPixels);
+        }
         if below.pixels_locked() || upper.pixels_locked() {
             return Err(PhotoRustError::LayerLocked);
         }
@@ -610,6 +617,7 @@ impl RustEngine {
         let mut merged = Layer::new_transparent(active.next_layer_id(), name, w, h);
         merged.pixels = composite_layers(w, h, &active.layers[top - 1..=top]);
         (merged.locked, merged.background) = (locked, background);
+        merged.parent = active.layers[top - 1].parent.clone();
         active.layers.splice(top - 1..=top, [merged]);
         active.active_layer = top - 1;
         active.mark_dirty();
@@ -635,7 +643,9 @@ impl RustEngine {
         let name = if flatten { "Background".to_string() } else { active.layers[lowest].name.clone() };
         let mut merged = Layer::new_transparent(active.next_layer_id(), name, w, h);
         merged.pixels = composite_layers(w, h, &active.layers);
-        active.layers.retain(|l| !flatten && !l.visible);
+        let keep: Vec<bool> = active.layers.iter().map(|l| !flatten && !crate::canvas::effective(&active.layers, l).0).collect();
+        let mut keep = keep.into_iter();
+        active.layers.retain(|_| keep.next() == Some(true));
         let at = if flatten { 0 } else { lowest.min(active.layers.len()) };
         active.layers.insert(at, merged);
         active.active_layer = at;
@@ -649,7 +659,9 @@ impl RustEngine {
         let id = active.next_layer_id();
         let layer_name = name.unwrap_or_else(|| format!("Layer {}", active.layers.len()));
         let layer = Layer::new_transparent(id, layer_name, active.meta.width, active.meta.height);
-        let insert_at = (active.active_layer + 1).min(active.layers.len());
+        let (insert_at, parent) = active.insertion_point();
+        let mut layer = layer;
+        layer.parent = parent;
         active.layers.insert(insert_at, layer);
         active.active_layer = insert_at;
         active.mark_dirty();
@@ -684,12 +696,21 @@ impl RustEngine {
             .ok_or(PhotoRustError::NoActiveProject)?
             .layers
             .len();
-        if len <= 1 {
+        if len <= 1 || self.active.as_ref().is_some_and(|a| a.block_len(a.active_layer) >= len) {
             return Err(PhotoRustError::CannotDeleteLastLayer);
         }
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
-        active.layers.remove(active.active_layer);
+        let removed = active.layers.remove(active.active_layer);
+        if removed.group {
+            // Members sit directly below their header.
+            while active.active_layer > 0
+                && active.layers[active.active_layer - 1].parent.as_deref() == Some(removed.id.as_str())
+            {
+                active.active_layer -= 1;
+                active.layers.remove(active.active_layer);
+            }
+        }
         if active.active_layer >= active.layers.len() {
             active.active_layer = active.layers.len().saturating_sub(1);
         }
@@ -712,9 +733,7 @@ impl RustEngine {
         }
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
-        let layer = active.layers.remove(from);
-        active.layers.insert(to, layer);
-        active.active_layer = to;
+        active.move_block(from, to);
         active.mark_dirty();
         Ok(())
     }

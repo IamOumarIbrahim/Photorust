@@ -73,6 +73,9 @@ impl PhotoRustApp {
         } else if ctrl && shift && pressed(Key::N) {
             let added = self.engine.add_layer(None).map(|_| ());
             self.report(added);
+        } else if ctrl && pressed(Key::G) {
+            let done = if shift { self.engine.ungroup() } else { self.engine.group_active_layer() };
+            self.report(done);
         } else if ctrl && pressed(Key::E) {
             let merged = if shift { self.engine.merge_visible() } else { self.engine.merge_down() };
             self.report(merged);

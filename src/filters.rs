@@ -1,7 +1,7 @@
 //! Destructive pixel filters and canvas rotation and resizing. No GUI code.
 use crate::canvas::Layer;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(serde::Serialize, serde::Deserialize, Debug, Clone, Copy, PartialEq)]
 pub enum Filter {
     GaussianBlur(u32),
     BoxBlur(u32),
@@ -273,6 +273,20 @@ pub enum Turn {
 
 /// Turns `layer` with its canvas of size `(cw, ch)`.
 pub fn rotate_layer(layer: &mut Layer, turn: Turn, (cw, ch): (u32, u32)) {
+    if let Some(mask) = &mut layer.mask {
+        // Rotate the mask by way of a picture the same size.
+        let mut picture = Layer::new_transparent(String::new(), String::new(), mask.width, mask.height);
+        (picture.x, picture.y) = (mask.x, mask.y);
+        for (px, &v) in picture.pixels.as_chunks_mut::<4>().0.iter_mut().zip(&mask.data) {
+            *px = [v; 4];
+        }
+        rotate_layer(&mut picture, turn, (cw, ch));
+        (mask.x, mask.y, mask.width, mask.height) = (picture.x, picture.y, picture.width, picture.height);
+        mask.data = picture.pixels.iter().step_by(4).copied().collect();
+    }
+    if layer.is_empty_kind() {
+        return;
+    }
     let (w, h, x, y) = (layer.width, layer.height, layer.x, layer.y);
     let (nw, nh) = if turn == Turn::Half { (w, h) } else { (h, w) };
     let mut out = vec![0; layer.pixels.len()];

@@ -59,6 +59,7 @@ cargo install --path . --force
 | `Ctrl+[` / `Ctrl+]` | Move layer down / up (`Shift`: to the end) |
 | `0`-`9` | Opacity of the brush or layer |
 | `Shift+[` / `Shift+]` | Brush hardness |
+| `Ctrl+G` / `Ctrl+Shift+G` | Group layer / ungroup |
 | `Tab` | Hide or show tools and panels |
 | `Shift+M` / `Shift+L` / `Shift+U` | Cycle marquee / lasso / shape tools |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |

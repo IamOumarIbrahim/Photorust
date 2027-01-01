@@ -2,6 +2,7 @@
 
 use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 
+use super::mask_ui::ADJUSTMENTS;
 use super::{Icon, PhotoRustApp, draw_icon, icon_button};
 use crate::style::{BlendMode, EffectKind, LayerStyle};
 
@@ -30,6 +31,14 @@ enum Action {
     ToggleEffect(usize, Option<EffectKind>),
     MergeVisible,
     Flatten,
+    Group,
+    Ungroup,
+    AddMask,
+    DeleteMask,
+    InvertMask,
+    ToggleMask,
+    EditMask(usize, bool),
+    Adjust(crate::filters::Filter),
 }
 
 impl PhotoRustApp {
@@ -57,6 +66,10 @@ impl PhotoRustApp {
                     let (id, name, visible, locked) =
                         (layer.id.clone(), layer.name.clone(), layer.visible, layer.locked);
                     let style = layer.style.clone();
+                    let (group, adjustment) = (layer.group, layer.adjustment.is_some());
+                    let indent = if layer.parent.is_some() { 14.0 } else { 0.0 };
+                    let mask_off = layer.mask.as_ref().map(|m| m.disabled);
+                    let mask_active = self.mask_edit.as_deref() == Some(id.as_str());
                     let (rect, row) = ui.allocate_exact_size(
                         Vec2::new(ui.available_width(), 52.0),
                         Sense::click_and_drag(),
@@ -80,9 +93,13 @@ impl PhotoRustApp {
                     if eye.clicked() {
                         action = Some(Action::ToggleVisible(idx));
                     }
-                    if let Some(t) = thumb {
+                    if group || adjustment {
+                        let glyph = if group { Small::Group } else { Small::Adjustment };
+                        paint_glyph(ui.painter(), Pos2::new(rect.left() + 50.0 + indent, rect.center().y), glyph, color);
+                    } else if let Some(t) = thumb {
                         let size = self.thumbs.values().find(|h| h.id() == t).map_or(Vec2::splat(40.0), |h| h.size_vec2());
-                        let at = Rect::from_center_size(Pos2::new(rect.left() + 58.0, rect.center().y), size);
+                        let size = size * (36.0 / size.x.max(size.y)).min(1.0);
+                        let at = Rect::from_center_size(Pos2::new(rect.left() + 52.0 + indent, rect.center().y), size);
                         ui.painter().image(t, at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     }
                     let lock = ui
@@ -124,9 +141,31 @@ impl PhotoRustApp {
                         }
                     }
                     let name_rect = Rect::from_min_max(
-                        Pos2::new(rect.left() + 88.0, rect.top() + 12.0),
+                        Pos2::new(rect.left() + indent + if mask_off.is_some() { 112.0 } else { 78.0 }, rect.top() + 12.0),
                         Pos2::new(rect.right() - 70.0, rect.bottom() - 12.0),
                     );
+                    let mut on_mask = false;
+                    if let Some(off) = mask_off {
+                        let at = Rect::from_center_size(Pos2::new(rect.left() + 90.0 + indent, rect.center().y), Vec2::splat(30.0));
+                        let mask = ui
+                            .interact(at, ui.id().with(("mask", idx)), Sense::click())
+                            .on_hover_text("Layer mask: click to paint on it, Shift+click to disable");
+                        ui.painter().rect_filled(at, 0.0, Color32::from_gray(225));
+                        paint_glyph(ui.painter(), at.center(), Small::Mask, Color32::from_gray(40));
+                        if mask_active {
+                            ui.painter().rect_stroke(at, 0.0, Stroke::new(2.0_f32, Color32::WHITE), egui::StrokeKind::Outside);
+                        }
+                        if off {
+                            let red = Stroke::new(2.0_f32, Color32::RED);
+                            ui.painter().line_segment([at.left_top(), at.right_bottom()], red);
+                            ui.painter().line_segment([at.right_top(), at.left_bottom()], red);
+                        }
+                        if mask.clicked() {
+                            on_mask = true;
+                            action = Some(if ui.input(|i| i.modifiers.shift) { Action::ToggleMask } else { Action::EditMask(idx, true) });
+                            select = Some(idx);
+                        }
+                    }
                     match self.editing_layer_name.as_mut() {
                         Some((edit, draft)) if *edit == idx => {
                             let field = ui.put(name_rect, egui::TextEdit::singleline(draft));
@@ -149,6 +188,10 @@ impl PhotoRustApp {
                     }
                     if row.clicked() || row.secondary_clicked() {
                         select = Some(idx);
+                        // Clicking the picture or name goes back to painting pixels.
+                        if !on_mask && row.clicked() {
+                            action = Some(Action::EditMask(idx, false));
+                        }
                     }
                     // Double-click: the name renames, anywhere else on the row opens Layer Style.
                     if row.double_clicked() {
@@ -299,9 +342,22 @@ impl PhotoRustApp {
                 result = self.engine.add_layer(None).map(|_| ());
                 self.force_full_upload = true;
             }
-            later_icon(ui, Small::Group, "New group");
-            later_icon(ui, Small::Adjustment, "New adjustment layer");
-            later_icon(ui, Small::Mask, "Add mask");
+            if glyph_button(ui, Small::Group, "Group layer (Ctrl+G)") {
+                *action = Some(Action::Group);
+            }
+            ui.menu_button("Adj", |ui| {
+                for filter in ADJUSTMENTS {
+                    if ui.button(filter.label()).clicked() {
+                        *action = Some(Action::Adjust(filter));
+                        ui.close_menu();
+                    }
+                }
+            })
+            .response
+            .on_hover_text("New adjustment layer");
+            if glyph_button(ui, Small::Mask, "Add layer mask") {
+                *action = Some(Action::AddMask);
+            }
             ui.menu_button("fx", |ui| {
                 if ui.button("Blending Options…").clicked() {
                     *action = Some(Action::Style(current, None));
@@ -382,6 +438,22 @@ impl PhotoRustApp {
                 }
             }
             MergeVisible => self.engine.merge_visible(),
+            Group => self.engine.group_active_layer(),
+            Ungroup => self.engine.ungroup(),
+            AddMask => {
+                let added = self.engine.add_mask();
+                self.mask_edit = self.engine.active.as_ref().and_then(|a| a.current_layer()).map(|l| l.id.clone());
+                added
+            }
+            DeleteMask => self.engine.delete_mask(),
+            InvertMask => self.engine.invert_mask(),
+            ToggleMask => self.engine.toggle_mask(),
+            EditMask(idx, on) => {
+                let id = self.engine.active.as_ref().and_then(|a| a.layers.get(idx)).map(|l| l.id.clone());
+                self.mask_edit = id.filter(|_| on);
+                Ok(())
+            }
+            Adjust(filter) => self.engine.add_adjustment_layer(filter),
             Flatten => self.engine.flatten(),
         };
         if let Err(e) = result {
@@ -405,13 +477,22 @@ enum Small {
     Link,
 }
 
+/// A footer button drawn with one of the small icons.
+fn glyph_button(ui: &mut egui::Ui, glyph: Small, tip: &str) -> bool {
+    let (rect, response) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::click());
+    let color = ui.visuals().text_color();
+    paint_glyph(ui.painter(), rect.center(), glyph, color);
+    response.on_hover_text(tip).clicked()
+}
+
 /// A greyed-out control from the reference screens that is not built yet.
 fn later_icon(ui: &mut egui::Ui, glyph: Small, name: &str) {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
     resp.on_hover_text(format!("{name}: not available yet"));
-    let p = ui.painter();
-    let c = rect.center();
-    let col = Color32::from_gray(140);
+    paint_glyph(ui.painter(), rect.center(), glyph, Color32::from_gray(140));
+}
+
+fn paint_glyph(p: &egui::Painter, c: Pos2, glyph: Small, col: Color32) {
     let pen = Stroke::new(1.4_f32, col);
     let at = |x: f32, y: f32| c + Vec2::new(x, y);
     let boxed = |a: Pos2, b: Pos2| {
@@ -525,6 +606,12 @@ fn layer_menu(
     ui.separator();
     item(ui, count > 1, "Merge Visible", Action::MergeVisible);
     item(ui, true, "Flatten Image", Action::Flatten);
+    ui.separator();
+    item(ui, true, "Group Layer", Action::Group);
+    item(ui, true, "Ungroup Layers", Action::Ungroup);
+    item(ui, true, "Add Layer Mask", Action::AddMask);
+    item(ui, true, "Invert Layer Mask", Action::InvertMask);
+    item(ui, true, "Delete Layer Mask", Action::DeleteMask);
 }
 
 /// "Effects" and one line per effect under a layer row, each with its own eye.

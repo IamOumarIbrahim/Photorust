@@ -42,6 +42,8 @@ mod style_dialog;
 mod shortcuts;
 #[path = "image_size.rs"]
 mod image_size;
+#[path = "mask_ui.rs"]
+mod mask_ui;
 
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
@@ -312,6 +314,8 @@ pub struct PhotoRustApp {
     panels_hidden: bool,
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
+    /// Id of the layer whose mask is being painted instead of its pixels.
+    mask_edit: Option<String>,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -429,6 +433,7 @@ impl PhotoRustApp {
             panels_hidden: false,
             tab_used: false,
             size_dialog: None,
+            mask_edit: None,
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -2254,6 +2259,8 @@ impl PhotoRustApp {
         let copying = self.tool == ToolKind::Move && alt_down;
         let stays = matches!(self.tool, ToolKind::Move);
         let blocked = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| if stays { l.locked } else { l.pixels_locked() || (l.text.is_some() && self.tool != ToolKind::Type) });
+        let masking = self.mask_target() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
+        let blocked = blocked && !masking;
         if edits && !copying && blocked {
             if begins {
                 let message = if self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) { "The layer is locked" } else { "Rasterize the type layer first (Layer > Rasterize Type)" };
@@ -2337,6 +2344,10 @@ impl PhotoRustApp {
                     self.move_dragging = None;
                     self.moving_selection = None;
                 }
+            }
+            ToolKind::Brush | ToolKind::Eraser if masking => {
+                let at = pointer_pos.map(&to_canvas);
+                self.paint_mask_input(response, at);
             }
             ToolKind::Brush | ToolKind::Eraser => {
                 let erase = self.tool == ToolKind::Eraser;

@@ -40,8 +40,8 @@ A box is ticked only when a test passes for it.
 - [ ] Several documents open in tabs
 
 ## Batch 4: editing
-- [ ] Layer masks
-- [ ] Layer groups (Ctrl+G)
+- [x] Layer masks
+- [x] Layer groups (Ctrl+G), one level deep
 - [ ] Gradient tool
 - [ ] Rotate in Free Transform
 - [ ] Rotate View (R), which then takes R from the rectangle tool
@@ -50,7 +50,7 @@ A box is ticked only when a test passes for it.
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing
 - [ ] History panel steps are clickable (verify)
-- [ ] Adjustment layers
+- [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
 - [ ] Type: rotate and wrapping text boxes
 - [ ] Pen and Paths
 - [ ] Warp

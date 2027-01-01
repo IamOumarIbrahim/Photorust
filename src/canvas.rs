@@ -189,6 +189,13 @@ pub struct Layer {
     pub style: LayerStyle,
     /// Present on a type layer: the pixels are then only a drawing of this.
     pub text: Option<Box<crate::text::TextData>>,
+    /// Hides parts of the layer without erasing them.
+    pub mask: Option<Box<crate::mask::Mask>>,
+    /// Present on an adjustment layer, which has no pixels and changes what is below it.
+    pub adjustment: Option<crate::filters::Filter>,
+    /// A group's header row. Its members sit directly below it and name it in `parent`.
+    pub group: bool,
+    pub parent: Option<String>,
 }
 
 impl Layer {
@@ -212,11 +219,20 @@ impl Layer {
             pixels,
             style: LayerStyle::default(),
             text: None,
+            mask: None,
+            adjustment: None,
+            group: false,
+            parent: None,
         }
     }
 
     pub fn new_transparent(id: String, name: String, width: u32, height: u32) -> Self {
         Self::new_filled(id, name, width, height, [0, 0, 0, 0])
+    }
+
+    /// Adjustment layers and group headers hold no pixels.
+    pub fn is_empty_kind(&self) -> bool {
+        self.group || self.adjustment.is_some()
     }
 
     /// The Background is locked in place but can still be painted.
@@ -801,6 +817,12 @@ impl Layer {
 
     /// Scales the layer with the document. Type is redrawn from its outlines.
     pub fn resample(&mut self, kx: f32, ky: f32, cw: u32, ch: u32) {
+        if let Some(mask) = &mut self.mask {
+            mask.resample(kx, ky);
+        }
+        if self.is_empty_kind() {
+            return;
+        }
         if let Some(mut text) = self.text.take() {
             text.matrix = crate::text::then(text.matrix, [kx, 0.0, 0.0, ky, 0.0, 0.0]);
             text.render(self, cw, ch);
@@ -832,6 +854,9 @@ impl Layer {
 
     /// Grows the buffer so that it covers the canvas, filling new pixels with `fill`.
     pub fn cover(&mut self, cw: u32, ch: u32, fill: [u8; 4]) {
+        if self.is_empty_kind() {
+            return;
+        }
         if let Some(text) = self.text.take() {
             text.render(self, cw, ch);
             self.text = Some(text);
@@ -856,6 +881,10 @@ impl Layer {
     pub fn shift(&mut self, dx: i32, dy: i32) {
         self.x += dx;
         self.y += dy;
+        if let Some(mask) = &mut self.mask {
+            mask.x += dx;
+            mask.y += dy;
+        }
         self.transform_text([1.0, 0.0, 0.0, 1.0, dx as f32, dy as f32]);
     }
 
@@ -1053,6 +1082,51 @@ pub fn composite_layers(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
     out
 }
 
+/// Visibility and opacity of a layer once its group is taken into account.
+pub fn effective(layers: &[Layer], layer: &Layer) -> (bool, f32) {
+    let group = layer.parent.as_ref().and_then(|id| layers.iter().find(|l| l.group && l.id == *id));
+    group.map_or((layer.visible, layer.opacity), |g| (layer.visible && g.visible, layer.opacity * g.opacity))
+}
+
+/// A copy of a styled layer with its mask applied to the pixels.
+fn flattened(layer: &Layer, opacity: f32) -> Layer {
+    let mut copy = layer.clone();
+    copy.opacity = opacity;
+    if let Some(mask) = copy.mask.take().filter(|m| !m.disabled) {
+        for (i, px) in copy.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = ((i % layer.width as usize) as i32, (i / layer.width as usize) as i32);
+            let cover = u32::from(mask.coverage(x + layer.x, y + layer.y));
+            px[3] = ((u32::from(px[3]) * cover + 127) / 255) as u8;
+        }
+    }
+    copy
+}
+
+/// Runs an adjustment layer over what is already composited inside the box.
+fn adjust_rect(
+    out: &mut [u8],
+    w: usize,
+    (x0, y0, x1, y1): (usize, usize, usize, usize),
+    filter: crate::filters::Filter,
+    opacity: f32,
+    mask: Option<&crate::mask::Mask>,
+) {
+    let mut changed = Layer::new_transparent(String::new(), String::new(), (x1 - x0 + 1) as u32, (y1 - y0 + 1) as u32);
+    for (y, row) in changed.pixels.chunks_mut((x1 - x0 + 1) * 4).enumerate() {
+        row.copy_from_slice(&out[((y0 + y) * w + x0) * 4..][..row.len()]);
+    }
+    filter.apply(&mut changed);
+    for (i, new) in changed.pixels.as_chunks::<4>().0.iter().enumerate() {
+        let (x, y) = (x0 + i % (x1 - x0 + 1), y0 + i / (x1 - x0 + 1));
+        let cover = mask.filter(|m| !m.disabled).map_or(255, |m| m.coverage(x as i32, y as i32));
+        let k = opacity * f32::from(cover) / 255.0;
+        let old = &mut out[(y * w + x) * 4..][..3];
+        for c in 0..3 {
+            old[c] = (f32::from(old[c]) + (f32::from(new[c]) - f32::from(old[c])) * k).round() as u8;
+        }
+    }
+}
+
 /// Re-composites only `rect` inside an existing full-canvas RGBA8 buffer (`out`).
 /// Makes interactive brushing on large canvases (1080p+) virtually instantaneous.
 pub fn composite_layers_rect(
@@ -1082,16 +1156,26 @@ pub fn composite_layers_rect(
     }
 
     for layer in layers {
-        if !layer.visible || layer.opacity <= 0.001 {
+        let (visible, opacity) = effective(layers, layer);
+        if !visible || opacity <= 0.001 || layer.group {
+            continue;
+        }
+        if let Some(filter) = layer.adjustment {
+            adjust_rect(out, w, (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref());
             continue;
         }
         // Styled layers read their neighbors, so they are always drawn on a full canvas
         // (`ActiveProject::mark_dirty_rect` keeps `rect` full in that case).
         if layer.style != LayerStyle::default() {
-            composite_styled(out, w, height as usize, layer);
+            if opacity != layer.opacity || layer.mask.is_some() {
+                composite_styled(out, w, height as usize, &flattened(layer, opacity));
+            } else {
+                composite_styled(out, w, height as usize, layer);
+            }
             continue;
         }
-        let op = layer.opacity.clamp(0.0, 1.0);
+        let op = opacity.clamp(0.0, 1.0);
+        let mask = layer.mask.as_deref().filter(|m| !m.disabled);
         for y in y0..=y1 {
             let ly = y as i32 - layer.y;
             if ly < 0 || ly >= layer.height as i32 {
@@ -1108,7 +1192,8 @@ pub fn composite_layers_rect(
                 if a_u8 == 0 {
                     continue;
                 }
-                let sa = (a_u8 as f32 / 255.0) * op;
+                let cover = mask.map_or(1.0, |m| f32::from(m.coverage(x as i32, y as i32)) / 255.0);
+                let sa = (a_u8 as f32 / 255.0) * op * cover;
                 if sa <= 0.001 {
                     continue;
                 }

@@ -1,0 +1,126 @@
+//! On-screen side of masks and adjustment layers: painting a mask and the Properties sliders.
+use eframe::egui::{self, Pos2};
+
+use super::PhotoRustApp;
+use crate::canvas::{DirtyRect, Layer};
+use crate::filters::{CURVE_INPUTS, Filter};
+
+/// The adjustments offered at the foot of the Layers panel.
+pub(super) const ADJUSTMENTS: [Filter; 5] = [
+    Filter::Levels(0, 100, 255),
+    Filter::Curves(CURVE_INPUTS),
+    Filter::HueSaturation(0, 0, 0),
+    Filter::Invert,
+    Filter::Desaturate,
+];
+
+impl PhotoRustApp {
+    /// Whether painting goes to the active layer's mask.
+    pub(super) fn mask_target(&self) -> bool {
+        self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| {
+            l.mask.is_some() && (l.adjustment.is_some() || self.mask_edit.as_deref() == Some(l.id.as_str()))
+        })
+    }
+
+    /// Brush paints the foreground's gray into the mask, Eraser the background's.
+    pub(super) fn paint_mask_input(&mut self, response: &egui::Response, pointer: Option<Pos2>) {
+        let primary = egui::PointerButton::Primary;
+        let starts = response.drag_started_by(primary) || response.clicked_by(primary);
+        if let Some(at) = pointer
+            && (starts || (response.dragged_by(primary) && self.is_painting))
+        {
+            if starts {
+                self.engine.push_undo_snapshot();
+                self.is_painting = true;
+                self.last_paint_pos = None;
+            }
+            let from = self.last_paint_pos.unwrap_or(at);
+            self.paint_mask(from, at);
+            self.last_paint_pos = Some(at);
+        }
+        if response.drag_stopped() || response.clicked_by(primary) {
+            self.is_painting = false;
+            self.last_paint_pos = None;
+        }
+    }
+
+    fn paint_mask(&mut self, from: Pos2, to: Pos2) {
+        let color = if self.tool == crate::canvas::ToolKind::Eraser { self.bg_color } else { self.fg_color };
+        let gray = ((u32::from(color[0]) * 299 + u32::from(color[1]) * 587 + u32::from(color[2]) * 114 + 500) / 1000) as u8;
+        let radius = self.brush_size * 0.5;
+        let (opacity, hardness) = (self.brush_opacity, self.brush_hardness);
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let (cw, ch) = (active.meta.width as f32, active.meta.height as f32);
+        let x0 = (from.x.min(to.x) - radius - 1.0).clamp(0.0, cw) as i32;
+        let y0 = (from.y.min(to.y) - radius - 1.0).clamp(0.0, ch) as i32;
+        let x1 = (from.x.max(to.x) + radius + 2.0).clamp(0.0, cw) as i32;
+        let y1 = (from.y.max(to.y) + radius + 2.0).clamp(0.0, ch) as i32;
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let selection = active.selection.clone();
+        let Some(mask) = active.current_layer_mut().and_then(|l| l.mask.as_mut()) else { return };
+        // The brush engine paints pictures, so lend it the touched patch of the mask as gray.
+        let mut patch = Layer::new_transparent(String::new(), String::new(), (x1 - x0) as u32, (y1 - y0) as u32);
+        for (i, px) in patch.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let v = mask.coverage(x0 + i as i32 % (x1 - x0), y0 + i as i32 / (x1 - x0));
+            *px = [v, v, v, 255];
+        }
+        patch.draw_stroke(
+            from.x - x0 as f32, from.y - y0 as f32, to.x - x0 as f32, to.y - y0 as f32,
+            radius, [gray, gray, gray, 255], opacity, hardness, false,
+        );
+        for (i, px) in patch.pixels.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (x0 + i as i32 % (x1 - x0), y0 + i as i32 / (x1 - x0));
+            if selection.as_ref().is_none_or(|s| s.contains(x, y)) {
+                mask.set(x, y, px[0]);
+            }
+        }
+        active.mark_dirty_rect(DirtyRect { x0: x0 as u32, y0: y0 as u32, x1: x1 as u32 - 1, y1: y1 as u32 - 1 });
+    }
+
+    /// Properties of an adjustment layer. Returns false for other layers.
+    pub(super) fn adjustment_properties(&mut self, ui: &mut egui::Ui) -> bool {
+        let Some(mut filter) = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|l| l.adjustment) else {
+            return false;
+        };
+        ui.strong(filter.label());
+        let before = filter;
+        let mut started = false;
+        let mut slider = |ui: &mut egui::Ui, slider: egui::Slider<'_>| {
+            let response = ui.add(slider);
+            started |= response.drag_started() || (response.changed() && !response.dragged());
+        };
+        match &mut filter {
+            Filter::Levels(black, gamma, white) => {
+                slider(ui, egui::Slider::new(black, 0..=253).text("Black"));
+                slider(ui, egui::Slider::new(gamma, 10..=999).text("Gamma ×100"));
+                slider(ui, egui::Slider::new(white, 2..=255).text("White"));
+            }
+            Filter::Curves(points) => {
+                for (input, point) in CURVE_INPUTS.iter().zip(points) {
+                    slider(ui, egui::Slider::new(point, 0..=255).text(format!("at {input}")));
+                }
+            }
+            Filter::HueSaturation(hue, saturation, lightness) => {
+                slider(ui, egui::Slider::new(hue, -180..=180).text("Hue"));
+                slider(ui, egui::Slider::new(saturation, -100..=100).text("Saturation"));
+                slider(ui, egui::Slider::new(lightness, -100..=100).text("Lightness"));
+            }
+            _ => {}
+        }
+        // One undo step per drag, not one per frame.
+        if started {
+            self.engine.push_undo_snapshot();
+        }
+        if filter != before
+            && let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.current_layer_mut()
+        {
+            layer.adjustment = Some(filter);
+            active.mark_dirty();
+            self.force_full_upload = true;
+        }
+        true
+    }
+}

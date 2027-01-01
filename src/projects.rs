@@ -40,6 +40,14 @@ struct LayerManifestEntry {
     style: LayerStyle,
     #[serde(default)]
     text: Option<Box<crate::text::TextData>>,
+    #[serde(default)]
+    mask: Option<Box<crate::mask::Mask>>,
+    #[serde(default)]
+    adjustment: Option<crate::filters::Filter>,
+    #[serde(default)]
+    group: bool,
+    #[serde(default)]
+    parent: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -147,6 +155,9 @@ impl ProjectsStore {
         for entry in entries {
             let img_path = dir.join(&entry.file);
             let img = image::open(&img_path)?.to_rgba8();
+            let empty = entry.group || entry.adjustment.is_some();
+            let (width, height, pixels) =
+                if empty { (0, 0, Vec::new()) } else { (img.width(), img.height(), img.into_raw()) };
             layers.push(Layer {
                 id: entry.id,
                 name: entry.name,
@@ -154,13 +165,23 @@ impl ProjectsStore {
                 locked: entry.locked,
                 background: entry.background,
                 opacity: entry.opacity,
-                width: img.width(),
-                height: img.height(),
+                width,
+                height,
                 x: entry.x,
                 y: entry.y,
-                pixels: img.into_raw(),
+                pixels,
                 style: entry.style,
                 text: entry.text,
+                mask: match entry.mask {
+                    Some(mut mask) => {
+                        mask.data = image::open(dir.join(format!("{}.mask.png", entry.file)))?.to_luma8().into_raw();
+                        Some(mask)
+                    }
+                    None => None,
+                },
+                adjustment: entry.adjustment,
+                group: entry.group,
+                parent: entry.parent,
             });
         }
 
@@ -281,7 +302,14 @@ impl ProjectsStore {
         for (idx, layer) in layers.iter().enumerate() {
             let file = format!("layer_{idx}.png");
             let img_path = dir.join(&file);
-            let img = RgbaImage::from_raw(layer.width, layer.height, layer.pixels.clone())
+            if let Some(mask) = &layer.mask {
+                image::GrayImage::from_raw(mask.width, mask.height, mask.data.clone())
+                    .ok_or(PhotoRustError::InvalidCanvasSize { width: mask.width, height: mask.height })?
+                    .save_with_format(dir.join(format!("{file}.mask.png")), ImageFormat::Png)?;
+            }
+            // PNG cannot be 0 x 0, so layers without pixels store one clear pixel.
+            let (w, h, pixels) = if layer.is_empty_kind() { (1, 1, vec![0; 4]) } else { (layer.width, layer.height, layer.pixels.clone()) };
+            let img = RgbaImage::from_raw(w, h, pixels)
                 .ok_or_else(|| PhotoRustError::InvalidCanvasSize {
                     width: layer.width,
                     height: layer.height,
@@ -299,6 +327,10 @@ impl ProjectsStore {
                 y: layer.y,
                 style: layer.style.clone(),
                 text: layer.text.clone(),
+                mask: layer.mask.clone(),
+                adjustment: layer.adjustment,
+                group: layer.group,
+                parent: layer.parent.clone(),
             });
         }
 

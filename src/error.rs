@@ -35,6 +35,10 @@ pub enum PhotoRustError {
     LayerLocked,
     #[error("Rasterize the type layer first (Layer > Rasterize Type)")]
     TypeLayer,
+    #[error("This layer has no pixels")]
+    NoPixels,
+    #[error("Groups cannot be nested, and only grouped layers can be ungrouped")]
+    NestedGroup,
 
     #[error("Engine is already stopped")]
     EngineStopped,

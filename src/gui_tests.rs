@@ -1038,3 +1038,87 @@ fn every_offered_format_exports_and_opens_again() {
         let _ = std::fs::remove_file(path);
     }
 }
+
+#[test]
+fn mask_hides_without_erasing_and_brush_paints_it() {
+    let mut h = app("mask");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    h.state_mut().engine.add_mask().unwrap();
+    let id = h.state().engine.active.as_ref().unwrap().layers[1].id.clone();
+    h.state_mut().mask_edit = Some(id);
+    h.state_mut().fg_color = [0, 0, 0, 255];
+    h.state_mut().force_full_upload = true;
+    key(&mut h, Key::B, Modifiers::NONE);
+    (h.state_mut().brush_size, h.state_mut().brush_hardness) = (40.0, 1.0);
+    drag(&mut h, (100.0, 100.0), (110.0, 100.0));
+    assert_eq!(px(&mut h, 100, 100), WHITE, "black on the mask hides the layer");
+    assert_eq!(px(&mut h, 20, 20), BLACK);
+    h.state_mut().engine.toggle_mask().unwrap();
+    assert_eq!(px(&mut h, 100, 100), BLACK, "disabling the mask shows the pixels again");
+    h.state_mut().engine.toggle_mask().unwrap();
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(px(&mut h, 100, 100), BLACK, "undo removes the paint on the mask");
+}
+
+#[test]
+fn adjustment_layer_changes_what_is_below_only_where_its_mask_allows() {
+    let mut h = app("adjustment");
+    h.state_mut().engine.active.as_mut().unwrap().selection = Some(crate::canvas::Selection::shape(0, 0, 100, 200, false));
+    h.state_mut().engine.add_adjustment_layer(crate::filters::Filter::Invert).unwrap();
+    assert_eq!(px(&mut h, 50, 100), BLACK);
+    assert_eq!(px(&mut h, 150, 100), WHITE);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers[0].pixels[0], 255, "pixels are untouched");
+    h.state_mut().engine.active.as_mut().unwrap().layers[1].visible = false;
+    h.state_mut().engine.active.as_mut().unwrap().mark_dirty();
+    assert_eq!(px(&mut h, 50, 100), WHITE);
+}
+
+#[test]
+fn ctrl_g_groups_and_hiding_the_group_hides_its_members() {
+    let mut h = app("group");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    key(&mut h, Key::G, Modifiers::COMMAND);
+    assert_eq!((layer_count(&h), active_index(&h)), (3, 2));
+    let a = h.state_mut().engine.active.as_mut().unwrap();
+    assert!(a.layers[2].group && a.layers[1].parent.as_deref() == Some(a.layers[2].id.as_str()));
+    a.layers[2].visible = false;
+    a.mark_dirty();
+    assert_eq!(px(&mut h, 5, 5), WHITE);
+    key(&mut h, Key::G, CTRL_SHIFT);
+    assert_eq!(layer_count(&h), 2);
+    assert_eq!(px(&mut h, 5, 5), BLACK);
+}
+
+#[test]
+fn deleting_and_moving_a_group_take_its_members() {
+    let mut h = app("group_move");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.group_active_layer().unwrap();
+    h.state_mut().engine.move_layer(2, 1).unwrap();
+    let a = h.state().engine.active.as_ref().unwrap();
+    assert!(a.layers[1].group && a.layers[0].parent.is_some());
+    h.state_mut().engine.delete_active_layer().unwrap();
+    assert_eq!(layer_count(&h), 1);
+}
+
+#[test]
+fn masks_adjustments_and_groups_survive_save_and_reopen() {
+    let mut h = app("persist_layers");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    h.state_mut().engine.add_mask().unwrap();
+    h.state_mut().engine.invert_mask().unwrap();
+    h.state_mut().engine.group_active_layer().unwrap();
+    h.state_mut().engine.add_adjustment_layer(crate::filters::Filter::Invert).unwrap();
+    let before = h.state_mut().engine.active.as_mut().unwrap().composite().to_vec();
+    h.state_mut().engine.save_project().unwrap();
+    let id = h.state().engine.check_project().unwrap().id.clone();
+    h.state_mut().engine.open_project(&id).unwrap();
+    assert_eq!(h.state_mut().engine.active.as_mut().unwrap().composite(), before);
+    let a = h.state().engine.active.as_ref().unwrap();
+    assert!(a.layers.iter().any(|l| l.group) && a.layers.iter().any(|l| l.adjustment.is_some()));
+}

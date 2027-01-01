@@ -125,6 +125,9 @@ impl PhotoRustApp {
     }
 
     pub(super) fn render_properties_panel(&mut self, ui: &mut egui::Ui) {
+        if self.adjustment_properties(ui) {
+            return;
+        }
         let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
             return;
         };
