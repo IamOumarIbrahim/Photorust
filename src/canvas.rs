@@ -129,6 +129,9 @@ pub struct Layer {
     pub opacity: f32,
     pub width: u32,
     pub height: u32,
+    /// Canvas position of the buffer's top-left pixel. A layer may extend past the canvas.
+    pub x: i32,
+    pub y: i32,
     /// RGBA8 row-major pixel buffer (length = width * height * 4)
     pub pixels: Vec<u8>,
 }
@@ -147,6 +150,8 @@ impl Layer {
             opacity: 1.0,
             width,
             height,
+            x: 0,
+            y: 0,
             pixels,
         }
     }
@@ -585,17 +590,19 @@ impl Layer {
                 for ky in (y - r).max(0)..=(y + r).min(h - 1) {
                     for kx in (x - r).max(0)..=(x + r).min(w - 1) {
                         let i = ((ky * w + kx) * 4) as usize;
-                        sr += src[i] as u32;
-                        sg += src[i + 1] as u32;
-                        sb += src[i + 2] as u32;
-                        sa += src[i + 3] as u32;
+                        let a = src[i + 3] as u32;
+                        sr += src[i] as u32 * a;
+                        sg += src[i + 1] as u32 * a;
+                        sb += src[i + 2] as u32 * a;
+                        sa += a;
                         count += 1;
                     }
                 }
                 let out = ((y * w + x) * 4) as usize;
-                self.pixels[out] = (sr / count) as u8;
-                self.pixels[out + 1] = (sg / count) as u8;
-                self.pixels[out + 2] = (sb / count) as u8;
+                let weight = sa.max(1);
+                self.pixels[out] = ((sr + weight / 2) / weight) as u8;
+                self.pixels[out + 1] = ((sg + weight / 2) / weight) as u8;
+                self.pixels[out + 2] = ((sb + weight / 2) / weight) as u8;
                 self.pixels[out + 3] = (sa / count) as u8;
             }
         }
@@ -649,54 +656,120 @@ impl Layer {
                 }
             }
         }
+        let (ox, oy) = (self.x as f32, self.y as f32);
         if found {
-            (min_x as f32, min_y as f32, (max_x + 1) as f32, (max_y + 1) as f32)
+            (ox + min_x as f32, oy + min_y as f32, ox + (max_x + 1) as f32, oy + (max_y + 1) as f32)
         } else {
-            (0.0, 0.0, self.width as f32, self.height as f32)
+            (ox, oy, ox + self.width as f32, oy + self.height as f32)
         }
     }
 
-    /// Samples a cropped region `src_rect` from `src_pixels` and draws it scaled into `dst_rect` on this layer.
-    pub fn apply_transformed_region(
+    /// Resizes the buffer to cover the canvas plus all painted pixels, so nothing
+    /// outside the canvas is lost and every canvas pixel can still be painted.
+    pub fn fit_to_canvas(&mut self, cw: u32, ch: u32) {
+        let (bx0, by0, bx1, by1) = self.content_bounds();
+        let (x0, y0) = ((bx0 as i32).min(0), (by0 as i32).min(0));
+        let (x1, y1) = ((bx1 as i32).max(cw as i32), (by1 as i32).max(ch as i32));
+        let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
+        if (x0, y0, w, h) == (self.x, self.y, self.width, self.height) {
+            return;
+        }
+        let mut pixels = vec![0u8; w as usize * h as usize * 4];
+        // Overlap of the old and new frames, in canvas coordinates.
+        let (l, r) = (self.x.max(x0), (self.x + self.width as i32).min(x1));
+        let (t, b) = (self.y.max(y0), (self.y + self.height as i32).min(y1));
+        let row = (r - l).max(0) as usize * 4;
+        for cy in t..b {
+            let src = ((cy - self.y) as usize * self.width as usize + (l - self.x) as usize) * 4;
+            let dst = ((cy - y0) as usize * w as usize + (l - x0) as usize) * 4;
+            pixels[dst..dst + row].copy_from_slice(&self.pixels[src..src + row]);
+        }
+        (self.x, self.y, self.width, self.height, self.pixels) = (x0, y0, w, h, pixels);
+    }
+
+    /// Moves the layer. Pixels pushed off the canvas are kept.
+    pub fn translate(&mut self, dx: i32, dy: i32, cw: u32, ch: u32) {
+        self.x += dx;
+        self.y += dy;
+        self.fit_to_canvas(cw, ch);
+    }
+
+    /// Redraws this layer as `src` with its `src_rect` scaled into `dst_rect` (canvas coordinates).
+    pub fn transform_from(
         &mut self,
-        src_pixels: &[u8],
+        src: &Layer,
         src_rect: (f32, f32, f32, f32),
         dst_rect: (f32, f32, f32, f32),
+        cw: u32,
+        ch: u32,
     ) {
-        self.clear([0, 0, 0, 0]);
         let (sx0, sy0, sx1, sy1) = src_rect;
         let (dx0, dy0, dx1, dy1) = dst_rect;
-        let sw = (sx1 - sx0).max(1.0);
-        let sh = (sy1 - sy0).max(1.0);
-        let dw = (dx1 - dx0).max(1.0);
-        let dh = (dy1 - dy0).max(1.0);
+        let (sw, sh) = ((sx1 - sx0).max(1.0), (sy1 - sy0).max(1.0));
+        let (dw, dh) = ((dx1 - dx0).max(1.0), (dy1 - dy0).max(1.0));
+        let x0 = (dx0.floor() as i32).min(0);
+        let y0 = (dy0.floor() as i32).min(0);
+        let w = ((dx1.ceil() as i32).max(cw as i32) - x0) as u32;
+        let h = ((dy1.ceil() as i32).max(ch as i32) - y0) as u32;
+        (self.x, self.y, self.width, self.height) = (x0, y0, w, h);
+        self.pixels = vec![0u8; w as usize * h as usize * 4];
 
-        let min_x = dx0.floor().max(0.0) as i32;
-        let max_x = dx1.ceil().min(self.width as f32) as i32;
-        let min_y = dy0.floor().max(0.0) as i32;
-        let max_y = dy1.ceil().min(self.height as f32) as i32;
-        let w = self.width as i32;
-        let h = self.height as i32;
-
-        for y in min_y..max_y {
-            let v = (y as f32 + 0.5 - dy0) / dh;
-            let sy = (sy0 + v * sh).floor() as i32;
-            if sy < 0 || sy >= h {
+        for cy in dy0.floor() as i32..dy1.ceil() as i32 {
+            let sy = (sy0 + (cy as f32 + 0.5 - dy0) / dh * sh).floor() as i32 - src.y;
+            if sy < 0 || sy >= src.height as i32 {
                 continue;
             }
-            for x in min_x..max_x {
-                let u = (x as f32 + 0.5 - dx0) / dw;
-                let sx = (sx0 + u * sw).floor() as i32;
-                if sx < 0 || sx >= w {
+            for cx in dx0.floor() as i32..dx1.ceil() as i32 {
+                let sx = (sx0 + (cx as f32 + 0.5 - dx0) / dw * sw).floor() as i32 - src.x;
+                if sx < 0 || sx >= src.width as i32 {
                     continue;
                 }
-                let si = ((sy * w + sx) * 4) as usize;
-                let di = ((y * w + x) * 4) as usize;
-                if si + 3 < src_pixels.len() && di + 3 < self.pixels.len() {
-                    self.pixels[di..di + 4].copy_from_slice(&src_pixels[si..si + 4]);
+                self.set_pixel((cx - x0) as u32, (cy - y0) as u32, src.get_pixel(sx as u32, sy as u32));
+            }
+        }
+    }
+
+    /// Converts a dirty rectangle from layer to canvas coordinates, clipped to the canvas.
+    pub fn to_canvas_rect(&self, r: DirtyRect, cw: u32, ch: u32) -> Option<DirtyRect> {
+        let x0 = (r.x0 as i32 + self.x).max(0);
+        let y0 = (r.y0 as i32 + self.y).max(0);
+        let x1 = (r.x1 as i32 + self.x).min(cw as i32 - 1);
+        let y1 = (r.y1 as i32 + self.y).min(ch as i32 - 1);
+        (x0 <= x1 && y0 <= y1).then(|| DirtyRect {
+            x0: x0 as u32,
+            y0: y0 as u32,
+            x1: x1 as u32,
+            y1: y1 as u32,
+        })
+    }
+
+    /// Fills the canvas area only; pixels outside the canvas are kept.
+    pub fn fill_canvas(&mut self, color: [u8; 4], cw: u32, ch: u32) {
+        for y in 0..ch {
+            for x in 0..cw {
+                self.set_pixel((x as i32 - self.x) as u32, (y as i32 - self.y) as u32, color);
+            }
+        }
+    }
+
+    /// Flood fill from a canvas point, bounded by the canvas edges.
+    pub fn flood_fill_canvas(&mut self, sx: u32, sy: u32, fill: [u8; 4], tol: u8, cw: u32, ch: u32) -> usize {
+        let (ox, oy) = ((-self.x) as u32, (-self.y) as u32);
+        let mut window = Layer::new_transparent(String::new(), String::new(), cw, ch);
+        for y in 0..ch {
+            for x in 0..cw {
+                window.set_pixel(x, y, self.get_pixel(ox + x, oy + y));
+            }
+        }
+        let changed = window.flood_fill(sx, sy, fill, tol);
+        if changed > 0 {
+            for y in 0..ch {
+                for x in 0..cw {
+                    self.set_pixel(ox + x, oy + y, window.get_pixel(x, y));
                 }
             }
         }
+        changed
     }
 }
 
@@ -769,43 +842,9 @@ impl DirtyRect {
 
 /// Flattens visible layers from bottom (index 0) to top into an RGBA8 buffer.
 pub fn composite_layers(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
-    let total = (width as usize) * (height as usize) * 4;
-    let mut out = vec![0u8; total];
-
-    for layer in layers {
-        if !layer.visible || layer.opacity <= 0.001 {
-            continue;
-        }
-        let op = layer.opacity.clamp(0.0, 1.0);
-        let len = total.min(layer.pixels.len());
-        for i in (0..len).step_by(4) {
-            let sa = (layer.pixels[i + 3] as f32 / 255.0) * op;
-            if sa <= 0.0001 {
-                continue;
-            }
-            let sr = layer.pixels[i] as f32 / 255.0;
-            let sg = layer.pixels[i + 1] as f32 / 255.0;
-            let sb = layer.pixels[i + 2] as f32 / 255.0;
-
-            let dr = out[i] as f32 / 255.0;
-            let dg = out[i + 1] as f32 / 255.0;
-            let db = out[i + 2] as f32 / 255.0;
-            let da = out[i + 3] as f32 / 255.0;
-
-            let oa = sa + da * (1.0 - sa);
-            if oa <= 0.0001 {
-                continue;
-            }
-            let or = (sr * sa + dr * da * (1.0 - sa)) / oa;
-            let og = (sg * sa + dg * da * (1.0 - sa)) / oa;
-            let ob = (sb * sa + db * da * (1.0 - sa)) / oa;
-
-            out[i] = (or.clamp(0.0, 1.0) * 255.0).round() as u8;
-            out[i + 1] = (og.clamp(0.0, 1.0) * 255.0).round() as u8;
-            out[i + 2] = (ob.clamp(0.0, 1.0) * 255.0).round() as u8;
-            out[i + 3] = (oa.clamp(0.0, 1.0) * 255.0).round() as u8;
-        }
-    }
+    let mut out = vec![0u8; (width as usize) * (height as usize) * 4];
+    let all = DirtyRect { x0: 0, y0: 0, x1: width.saturating_sub(1), y1: height.saturating_sub(1) };
+    composite_layers_rect(width, height, layers, all, &mut out);
     out
 }
 
@@ -843,10 +882,18 @@ pub fn composite_layers_rect(
         }
         let op = layer.opacity.clamp(0.0, 1.0);
         for y in y0..=y1 {
-            let row = y * w;
+            let ly = y as i32 - layer.y;
+            if ly < 0 || ly >= layer.height as i32 {
+                continue;
+            }
             for x in x0..=x1 {
-                let i = (row + x) * 4;
-                let a_u8 = layer.pixels[i + 3];
+                let lx = x as i32 - layer.x;
+                if lx < 0 || lx >= layer.width as i32 {
+                    continue;
+                }
+                let i = (y * w + x) * 4;
+                let li = (ly as usize * layer.width as usize + lx as usize) * 4;
+                let a_u8 = layer.pixels[li + 3];
                 if a_u8 == 0 {
                     continue;
                 }
@@ -856,15 +903,15 @@ pub fn composite_layers_rect(
                 }
                 let da_u8 = out[i + 3];
                 if da_u8 == 0 || sa >= 0.999 {
-                    out[i] = layer.pixels[i];
-                    out[i + 1] = layer.pixels[i + 1];
-                    out[i + 2] = layer.pixels[i + 2];
+                    out[i] = layer.pixels[li];
+                    out[i + 1] = layer.pixels[li + 1];
+                    out[i + 2] = layer.pixels[li + 2];
                     out[i + 3] = (sa * 255.0).round() as u8;
                     continue;
                 }
-                let sr = layer.pixels[i] as f32 / 255.0;
-                let sg = layer.pixels[i + 1] as f32 / 255.0;
-                let sb = layer.pixels[i + 2] as f32 / 255.0;
+                let sr = layer.pixels[li] as f32 / 255.0;
+                let sg = layer.pixels[li + 1] as f32 / 255.0;
+                let sb = layer.pixels[li + 2] as f32 / 255.0;
 
                 let dr = out[i] as f32 / 255.0;
                 let dg = out[i + 1] as f32 / 255.0;

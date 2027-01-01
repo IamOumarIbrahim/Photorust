@@ -27,6 +27,10 @@ struct LayerManifestEntry {
     visible: bool,
     opacity: f32,
     file: String,
+    #[serde(default)]
+    x: i32,
+    #[serde(default)]
+    y: i32,
 }
 
 #[derive(Debug, Clone)]
@@ -141,6 +145,8 @@ impl ProjectsStore {
                 opacity: entry.opacity,
                 width: img.width(),
                 height: img.height(),
+                x: entry.x,
+                y: entry.y,
                 pixels: img.into_raw(),
             });
         }
@@ -197,7 +203,8 @@ impl ProjectsStore {
     }
 
     fn write_project_layers(&self, id: &str, layers: &[Layer]) -> Result<()> {
-        let dir = self.project_dir(id);
+        let target = self.project_dir(id);
+        let dir = target.with_extension("tmp");
         if dir.exists() {
             fs::remove_dir_all(&dir)?;
         }
@@ -219,12 +226,26 @@ impl ProjectsStore {
                 visible: layer.visible,
                 opacity: layer.opacity,
                 file,
+                x: layer.x,
+                y: layer.y,
             });
         }
 
         let manifest_path = dir.join("layers.json");
         let serialized = serde_json::to_string_pretty(&manifest)?;
         fs::write(manifest_path, serialized)?;
+
+        let old = target.with_extension("old");
+        if old.exists() {
+            fs::remove_dir_all(&old)?;
+        }
+        if target.exists() {
+            fs::rename(&target, &old)?;
+        }
+        fs::rename(&dir, &target)?;
+        if old.exists() {
+            fs::remove_dir_all(old)?;
+        }
         Ok(())
     }
 }

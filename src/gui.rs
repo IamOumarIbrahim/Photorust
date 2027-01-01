@@ -9,7 +9,7 @@ use eframe::egui::{
     TextureOptions, Vec2, ViewportCommand,
 };
 
-use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, ToolKind, default_presets};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, default_presets};
 use crate::config::LayoutConfig;
 use crate::engine::RustEngine;
 use crate::projects::ProjectMeta;
@@ -39,11 +39,18 @@ struct FileDialogResult {
     path: Option<PathBuf>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum AfterClose {
+    Projects,
+    NewProject,
+    Exit,
+}
+
 #[derive(Debug, Clone)]
 enum Dialog {
     None,
-    ConfirmCloseProject { then_exit_app: bool },
-    SavePrompt { then_exit_app: bool },
+    ConfirmCloseProject { then: AfterClose },
+    SavePrompt { then: AfterClose },
     ConfirmCloseApp,
     DeleteProject { id: String, name: String },
     RenameProject { id: String, name: String },
@@ -61,7 +68,7 @@ enum TransformHandle {
 #[derive(Debug, Clone)]
 struct TransformState {
     layer_idx: usize,
-    src_pixels: Vec<u8>,
+    src: Layer,
     src_rect: (f32, f32, f32, f32),
     dst_rect: (f32, f32, f32, f32),
     dragging: Option<TransformHandle>,
@@ -114,7 +121,7 @@ pub struct PhotoRustApp {
     shape_start: Option<Pos2>,
     shape_current: Option<Pos2>,
     is_painting: bool,
-    move_dragging: Option<(usize, Vec<u8>, (f32, f32, f32, f32), Pos2, (f32, f32, f32, f32))>,
+    move_dragging: Option<(usize, Layer, Pos2)>,
     transform: Option<TransformState>,
     editing_layer_name: Option<(usize, String)>,
 
@@ -128,6 +135,9 @@ pub struct PhotoRustApp {
 
     // Async native file explorer dialog
     file_dialog_rx: Option<Receiver<FileDialogResult>>,
+
+    #[cfg(test)]
+    canvas_rect: Rect,
 
     // Dialog / shutdown state
     dialog: Dialog,
@@ -199,6 +209,8 @@ impl PhotoRustApp {
             paint_menu_open: false,
             shapes_menu_open: false,
             file_dialog_rx: None,
+            #[cfg(test)]
+            canvas_rect: Rect::NOTHING,
             dialog: Dialog::None,
             allow_close: false,
         }
@@ -233,6 +245,7 @@ impl PhotoRustApp {
         if self.transform.is_some() {
             return;
         }
+        self.engine.commit_live_preview();
         let Some(active) = self.engine.active.as_ref() else {
             return;
         };
@@ -243,7 +256,7 @@ impl PhotoRustApp {
         let bounds = layer.content_bounds();
         self.transform = Some(TransformState {
             layer_idx,
-            src_pixels: layer.pixels.clone(),
+            src: layer.clone(),
             src_rect: bounds,
             dst_rect: bounds,
             dragging: None,
@@ -257,11 +270,22 @@ impl PhotoRustApp {
         let Some(tr) = self.transform.take() else {
             return;
         };
-        self.engine.push_undo_snapshot();
+        // Restore the original first, so the undo step holds the untransformed layer.
         if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.layers.get_mut(tr.layer_idx)
         {
-            layer.apply_transformed_region(&tr.src_pixels, tr.src_rect, tr.dst_rect);
+            *layer = tr.src.clone();
+        }
+        if tr.dst_rect != tr.src_rect {
+            self.engine.push_undo_snapshot();
+        }
+        if let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.layers.get_mut(tr.layer_idx)
+        {
+            if tr.dst_rect != tr.src_rect {
+                let (cw, ch) = (active.meta.width, active.meta.height);
+                layer.transform_from(&tr.src, tr.src_rect, tr.dst_rect, cw, ch);
+            }
             active.mark_dirty();
             self.force_full_upload = true;
         }
@@ -275,11 +299,20 @@ impl PhotoRustApp {
         if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.layers.get_mut(tr.layer_idx)
         {
-            layer.pixels = tr.src_pixels;
+            *layer = tr.src;
             active.composite_dirty = true;
             self.force_full_upload = true;
         }
         self.set_status("Transform cancelled", false);
+    }
+
+    fn new_project(&mut self) {
+        self.canvas_error = None;
+        if self.engine.active.is_some() {
+            self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::NewProject };
+        } else {
+            self.screen = Screen::CanvasPicker;
+        }
     }
 
     fn refresh_projects(&mut self) {
@@ -395,7 +428,7 @@ impl PhotoRustApp {
         }
     }
 
-    fn perform_retire_project(&mut self, save: bool, then_exit_app: bool, ctx: &egui::Context) {
+    fn perform_retire_project(&mut self, save: bool, then: AfterClose, ctx: &egui::Context) {
         self.transform = None;
         self.engine.cancel_live_preview();
         self.adjustments = Adjustments::default();
@@ -412,10 +445,14 @@ impl PhotoRustApp {
                 } else {
                     self.last_saved_label = None;
                 }
-                if then_exit_app {
+                if then == AfterClose::Exit {
                     self.perform_stop_engine_and_exit(ctx);
                 } else {
-                    self.screen = Screen::Projects;
+                    self.screen = if then == AfterClose::NewProject {
+                        Screen::CanvasPicker
+                    } else {
+                        Screen::Projects
+                    };
                     self.set_status(
                         if save {
                             "Project saved and closed"
@@ -598,6 +635,13 @@ impl PhotoRustApp {
             }
         }
 
+        if self.transform.is_some() {
+            if ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command) && i.key_pressed(egui::Key::S)) {
+                self.perform_save();
+            }
+            return;
+        }
+
         let typing = ctx.wants_keyboard_input();
 
         let (ctrl, alt, shift) = ctx.input(|i| {
@@ -616,8 +660,7 @@ impl PhotoRustApp {
             return;
         }
         if ctrl && pressed(egui::Key::N) && self.screen != Screen::CanvasPicker {
-            self.canvas_error = None;
-            self.screen = Screen::CanvasPicker;
+            self.new_project();
             return;
         }
 
@@ -656,7 +699,7 @@ impl PhotoRustApp {
         }
         if ctrl && pressed(egui::Key::W) {
             self.dialog = Dialog::ConfirmCloseProject {
-                then_exit_app: false,
+                then: AfterClose::Projects,
             };
             return;
         }
@@ -1201,16 +1244,18 @@ impl PhotoRustApp {
             .frame(egui::Frame::side_top_panel(&ctx.style()).inner_margin(egui::Margin::symmetric(8, 3)))
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
+                    if self.transform.is_some() {
+                        ui.disable();
+                    }
                     ui.menu_button("File", |ui| {
                         if ui.button("New Project\tCtrl+N").clicked() {
                             ui.close_menu();
-                            self.canvas_error = None;
-                            self.screen = Screen::CanvasPicker;
+                            self.new_project();
                         }
                         if ui.button("Projects / Home").clicked() {
                             ui.close_menu();
                             self.dialog = Dialog::ConfirmCloseProject {
-                                then_exit_app: false,
+                                then: AfterClose::Projects,
                             };
                         }
                         ui.separator();
@@ -1230,7 +1275,7 @@ impl PhotoRustApp {
                         if ui.button("Close Project\tCtrl+W").clicked() {
                             ui.close_menu();
                             self.dialog = Dialog::ConfirmCloseProject {
-                                then_exit_app: false,
+                                then: AfterClose::Projects,
                             };
                         }
                         if ui.button("Quit\tCtrl+Q").clicked() {
@@ -1426,6 +1471,7 @@ impl PhotoRustApp {
                             ui.label("Stroke:");
                             ui.add(
                                 egui::Slider::new(&mut self.brush_size, 1.0..=80.0)
+                                    .clamping(egui::SliderClamping::Never)
                                     .logarithmic(true)
                                     .suffix(" px")
                                     .max_decimals(0),
@@ -1496,6 +1542,9 @@ impl PhotoRustApp {
                         .inner_margin(egui::Margin::symmetric(6, 8)),
                 )
                 .show(ctx, |ui| {
+                    if self.transform.is_some() {
+                        ui.disable();
+                    }
                     self.render_vertical_tool_rail(ui);
                 });
         }
@@ -1520,6 +1569,9 @@ impl PhotoRustApp {
                 panel.default_width(self.layout.layers_panel_width.clamp(240.0, 520.0))
             };
             let resp = panel.show(ctx, |ui| {
+                if self.transform.is_some() {
+                    ui.disable();
+                }
                 self.render_right_dock(ui);
             });
             if !force_widths {
@@ -1562,7 +1614,7 @@ impl PhotoRustApp {
                             .clicked()
                         {
                             self.dialog = Dialog::ConfirmCloseProject {
-                                then_exit_app: false,
+                                then: AfterClose::Projects,
                             };
                         }
                     });
@@ -1952,6 +2004,11 @@ impl PhotoRustApp {
         let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
         let canvas_rect = Rect::from_center_size(viewport_rect.center() + self.pan, display_size);
 
+        #[cfg(test)]
+        {
+            self.canvas_rect = canvas_rect;
+        }
+
         // Clip canvas drawing inside viewport (so rulers never get painted over)
         let clipped_painter = ui.painter().with_clip_rect(viewport_rect);
 
@@ -2101,7 +2158,7 @@ impl PhotoRustApp {
 
         let pointer = response.interact_pointer_pos();
         if response.drag_started_by(egui::PointerButton::Primary)
-            && let Some(pos) = pointer
+            && let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(pointer)
         {
             let mut hit = None;
             for &(handle, hpos) in &corners {
@@ -2118,7 +2175,8 @@ impl PhotoRustApp {
                 tr.drag_start_canvas = to_canvas(pos);
                 tr.drag_start_dst = tr.dst_rect;
             }
-        } else if response.dragged_by(egui::PointerButton::Primary)
+        }
+        if response.dragged_by(egui::PointerButton::Primary)
             && let (Some(handle), Some(pos)) = (tr.dragging, pointer)
         {
             let cur = to_canvas(pos);
@@ -2137,7 +2195,8 @@ impl PhotoRustApp {
             if let Some(active) = self.engine.active.as_mut()
                 && let Some(layer) = active.layers.get_mut(tr.layer_idx)
             {
-                layer.apply_transformed_region(&tr.src_pixels, tr.src_rect, tr.dst_rect);
+                let (cw, ch) = (active.meta.width, active.meta.height);
+                layer.transform_from(&tr.src, tr.src_rect, tr.dst_rect, cw, ch);
                 active.composite_dirty = true;
                 self.force_full_upload = true;
             }
@@ -2171,36 +2230,30 @@ impl PhotoRustApp {
                             self.set_status("Duplicated layer (Alt+Drag)", false);
                         }
                     }
+                    if !alt_down {
+                        self.engine.push_undo_snapshot();
+                    }
                     if let Some(active) = self.engine.active.as_ref()
                         && let Some(layer) = active.current_layer()
                     {
-                        let bounds = layer.content_bounds();
-                        self.move_dragging = Some((
-                            active.active_layer,
-                            layer.pixels.clone(),
-                            bounds,
-                            to_canvas(pos),
-                            bounds,
-                        ));
+                        let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                        self.move_dragging =
+                            Some((active.active_layer, layer.clone(), to_canvas(start)));
                     }
-                } else if response.dragged_by(egui::PointerButton::Primary)
+                }
+                if response.dragged_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
-                    && let Some((layer_idx, ref src_pixels, src_rect, start_c, start_dst)) =
-                        self.move_dragging
+                    && let Some((layer_idx, ref src, start_c)) = self.move_dragging
                 {
                     let cur = to_canvas(pos);
-                    let dx = cur.x - start_c.x;
-                    let dy = cur.y - start_c.y;
-                    let dst = (
-                        start_dst.0 + dx,
-                        start_dst.1 + dy,
-                        start_dst.2 + dx,
-                        start_dst.3 + dy,
-                    );
+                    let dx = (cur.x - start_c.x).round() as i32;
+                    let dy = (cur.y - start_c.y).round() as i32;
                     if let Some(active) = self.engine.active.as_mut()
                         && let Some(layer) = active.layers.get_mut(layer_idx)
                     {
-                        layer.apply_transformed_region(src_pixels, src_rect, dst);
+                        let (cw, ch) = (active.meta.width, active.meta.height);
+                        *layer = src.clone();
+                        layer.translate(dx, dy, cw, ch);
                         active.mark_dirty();
                         self.force_full_upload = true;
                     }
@@ -2214,14 +2267,15 @@ impl PhotoRustApp {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
                 {
-                    let cp = to_canvas(pos);
+                    let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    let cp = to_canvas(start);
                     if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
                         self.engine.push_undo_snapshot();
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                             && let Some(rect) = layer.stamp_brush(
-                                cp.x,
-                                cp.y,
+                                cp.x - layer.x as f32,
+                                cp.y - layer.y as f32,
                                 self.brush_size * 0.5,
                                 self.fg_color,
                                 self.brush_opacity,
@@ -2229,7 +2283,9 @@ impl PhotoRustApp {
                                 erase,
                             )
                         {
-                            active.mark_dirty_rect(rect);
+                            if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.mark_dirty_rect(r);
+                            }
                         }
                         self.is_painting = true;
                         self.last_paint_pos = Some(cp);
@@ -2243,10 +2299,10 @@ impl PhotoRustApp {
                     if let Some(active) = self.engine.active.as_mut()
                         && let Some(layer) = active.current_layer_mut()
                         && let Some(rect) = layer.draw_stroke(
-                            prev.x,
-                            prev.y,
-                            cp.x,
-                            cp.y,
+                            prev.x - layer.x as f32,
+                            prev.y - layer.y as f32,
+                            cp.x - layer.x as f32,
+                            cp.y - layer.y as f32,
                             self.brush_size * 0.5,
                             self.fg_color,
                             self.brush_opacity,
@@ -2254,7 +2310,9 @@ impl PhotoRustApp {
                             erase,
                         )
                     {
-                        active.mark_dirty_rect(rect);
+                        if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.mark_dirty_rect(r);
+                            }
                     }
                     self.last_paint_pos = Some(cp);
                 } else if response.clicked_by(egui::PointerButton::Primary)
@@ -2266,8 +2324,8 @@ impl PhotoRustApp {
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                             && let Some(rect) = layer.stamp_brush(
-                                cp.x,
-                                cp.y,
+                                cp.x - layer.x as f32,
+                                cp.y - layer.y as f32,
                                 self.brush_size * 0.5,
                                 self.fg_color,
                                 self.brush_opacity,
@@ -2275,7 +2333,9 @@ impl PhotoRustApp {
                                 erase,
                             )
                         {
-                            active.mark_dirty_rect(rect);
+                            if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
+                                active.mark_dirty_rect(r);
+                            }
                         }
                     }
                 }
@@ -2294,11 +2354,13 @@ impl PhotoRustApp {
                         if let Some(active) = self.engine.active.as_mut()
                             && let Some(layer) = active.current_layer_mut()
                         {
-                            let count = layer.flood_fill(
+                            let count = layer.flood_fill_canvas(
                                 cp.x as u32,
                                 cp.y as u32,
                                 self.fg_color,
                                 self.fill_tolerance,
+                                cw as u32,
+                                ch as u32,
                             );
                             if count > 0 {
                                 active.mark_dirty();
@@ -2339,7 +2401,8 @@ impl PhotoRustApp {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
                 {
-                    self.shape_start = Some(to_canvas(pos));
+                    let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
+                    self.shape_start = Some(to_canvas(start));
                     self.shape_current = Some(to_canvas(pos));
                 } else if response.dragged_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
@@ -2365,11 +2428,11 @@ impl PhotoRustApp {
                             egui::StrokeKind::Middle,
                         );
                     } else {
-                        painter.circle_stroke(
+                        painter.add(egui::epaint::EllipseShape::stroke(
                             sr.center(),
-                            sr.width().min(sr.height()) * 0.5,
+                            sr.size() * 0.5,
                             Stroke::new(2.0_f32, preview_color),
-                        );
+                        ));
                     }
                 }
                 if response.drag_stopped()
@@ -2382,20 +2445,20 @@ impl PhotoRustApp {
                         let stroke_w = self.brush_size.max(1.0) as u32;
                         if self.tool == ToolKind::Rect {
                             layer.draw_rect(
-                                s.x as i32,
-                                s.y as i32,
-                                e.x as i32,
-                                e.y as i32,
+                                s.x as i32 - layer.x,
+                                s.y as i32 - layer.y,
+                                e.x as i32 - layer.x,
+                                e.y as i32 - layer.y,
                                 self.fg_color,
                                 self.shape_filled,
                                 stroke_w,
                             );
                         } else {
                             layer.draw_ellipse(
-                                s.x as i32,
-                                s.y as i32,
-                                e.x as i32,
-                                e.y as i32,
+                                s.x as i32 - layer.x,
+                                s.y as i32 - layer.y,
+                                e.x as i32 - layer.x,
+                                e.y as i32 - layer.y,
                                 self.fg_color,
                                 self.shape_filled,
                                 stroke_w,
@@ -2441,6 +2504,7 @@ impl PhotoRustApp {
 
         let count = active.layers.len();
         let mut move_req: Option<(usize, usize)> = None;
+        let mut select_req = None;
 
         egui::ScrollArea::vertical()
             .max_height(ui.available_height() - 34.0)
@@ -2482,7 +2546,7 @@ impl PhotoRustApp {
                                 let label =
                                     ui.selectable_label(is_active, &active.layers[idx].name);
                                 if label.clicked() {
-                                    active.active_layer = idx;
+                                    select_req = Some(idx);
                                 }
                                 if label.double_clicked() {
                                     self.editing_layer_name =
@@ -2518,6 +2582,11 @@ impl PhotoRustApp {
                     ui.add_space(3.0);
                 }
             });
+
+        if let Some(idx) = select_req {
+            self.engine.set_active_layer(idx);
+            self.force_full_upload = true;
+        }
 
         if let Some((from, to)) = move_req
             && self.engine.move_layer(from, to).is_ok()
@@ -2576,6 +2645,13 @@ impl PhotoRustApp {
     }
 
     fn render_adjustments_tab(&mut self, ui: &mut egui::Ui) {
+        // Another edit may have committed the preview; the sliders must then return to zero.
+        if !self.engine.active.as_ref().is_some_and(|a| a.has_live_preview())
+            && (!self.adjustments.is_neutral() || self.blur_radius > 0)
+        {
+            self.adjustments = Adjustments::default();
+            self.blur_radius = 0;
+        }
         let mut changed = false;
         changed |= ui
             .add(egui::Slider::new(&mut self.adjustments.brightness, -100.0..=100.0).text("Bright"))
@@ -2690,7 +2766,7 @@ impl PhotoRustApp {
         let dialog = self.dialog.clone();
         match dialog {
             Dialog::None => {}
-            Dialog::ConfirmCloseProject { then_exit_app } => {
+            Dialog::ConfirmCloseProject { then } => {
                 egui::Window::new("Confirm Close Project")
                     .collapsible(false)
                     .resizable(false)
@@ -2705,7 +2781,7 @@ impl PhotoRustApp {
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
                             if ui.button(RichText::new("Continue").strong()).clicked() {
-                                self.dialog = Dialog::SavePrompt { then_exit_app };
+                                self.dialog = Dialog::SavePrompt { then };
                             }
                             if ui.button("Cancel").clicked() {
                                 self.dialog = Dialog::None;
@@ -2713,7 +2789,7 @@ impl PhotoRustApp {
                         });
                     });
             }
-            Dialog::SavePrompt { then_exit_app } => {
+            Dialog::SavePrompt { then } => {
                 egui::Window::new("Save Changes?")
                     .collapsible(false)
                     .resizable(false)
@@ -2724,11 +2800,11 @@ impl PhotoRustApp {
                         ui.horizontal(|ui| {
                             if ui.button(RichText::new("Save & Close").strong()).clicked() {
                                 self.dialog = Dialog::None;
-                                self.perform_retire_project(true, then_exit_app, ctx);
+                                self.perform_retire_project(true, then, ctx);
                             }
                             if ui.button("Don't Save").clicked() {
                                 self.dialog = Dialog::None;
-                                self.perform_retire_project(false, then_exit_app, ctx);
+                                self.perform_retire_project(false, then, ctx);
                             }
                             if ui.button("Cancel").clicked() {
                                 self.dialog = Dialog::None;
@@ -2748,7 +2824,7 @@ impl PhotoRustApp {
                             if ui.button(RichText::new("Confirm Close").strong()).clicked() {
                                 if self.engine.check_project().is_some() {
                                     self.dialog = Dialog::ConfirmCloseProject {
-                                        then_exit_app: true,
+                                        then: AfterClose::Exit,
                                     };
                                 } else {
                                     self.dialog = Dialog::None;
@@ -3207,3 +3283,7 @@ fn run_save_dialog(start_path: &PathBuf) -> Option<PathBuf> {
 
     None
 }
+
+#[cfg(test)]
+#[path = "gui_tests.rs"]
+mod tests;

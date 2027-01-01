@@ -10,7 +10,7 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 - **Tools**: Move, Hand, Zoom, Brush, Eraser, Flood Fill, Eyedropper, Rectangle, and Ellipse (outline or filled).
 - **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.
-- **Import / Export**: import PNG/JPEG into a new layer (larger images are scaled to fit); export as PNG or JPEG (transparency becomes white in JPEG).
+- **Import / Export**: import PNG/JPEG into a new layer (larger images keep their full size; the part outside the canvas is hidden, and Move or Free Transform brings it back); export as PNG or JPEG (transparency becomes white in JPEG).
 - **Persistent Layout**: panel visibility, grid overlay, and dark/light theme saved to TOML config.
 - **Full UML Lifecycle**: Launch → Create/Open → Edit/Save (with timestamp) → Close Project (confirm + save prompt) → Close App (check active project + clean engine shutdown).
 

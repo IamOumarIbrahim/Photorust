@@ -1,0 +1,185 @@
+//! Drives the real app off-screen with simulated pointer and keyboard input.
+use eframe::egui::{Event, Key, Modifiers, PointerButton, Pos2, Vec2};
+use egui_kittest::Harness;
+
+use super::*;
+use crate::config::ConfigStore;
+use crate::projects::ProjectsStore;
+
+type App = Harness<'static, PhotoRustApp>;
+
+fn app(name: &str) -> App {
+    let root = std::env::temp_dir().join(format!("photorust_gui_{name}_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let mut h = Harness::builder()
+        .with_size(Vec2::new(1400.0, 900.0))
+        .build_eframe(move |cc| {
+            let mut app = PhotoRustApp::new(cc);
+            app.engine = RustEngine::new(
+                ProjectsStore::new(root.join("projects")),
+                ConfigStore::new(root.join("config.toml")),
+            );
+            app.projects_cache = Vec::new();
+            app.layout = LayoutConfig::default();
+            (app.new_width, app.new_height) = (200, 200);
+            app.new_bg_transparent = false;
+            app.new_bg_rgb = [255, 255, 255];
+            app
+        });
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    steps(&mut h);
+    h
+}
+
+fn steps(h: &mut App) {
+    for _ in 0..4 {
+        h.step();
+    }
+}
+
+/// Screen position of a canvas pixel.
+fn at(h: &App, x: f32, y: f32) -> Pos2 {
+    h.state().canvas_rect.min + Vec2::new(x, y) * h.state().zoom
+}
+
+fn button(h: &mut App, pos: Pos2, pressed: bool) {
+    h.input_mut().events.push(Event::PointerButton {
+        pos,
+        button: PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    });
+    h.step();
+}
+
+fn move_to(h: &mut App, pos: Pos2) {
+    h.input_mut().events.push(Event::PointerMoved(pos));
+    h.step();
+}
+
+fn drag(h: &mut App, from: (f32, f32), to: (f32, f32)) {
+    let (a, b) = (at(h, from.0, from.1), at(h, to.0, to.1));
+    move_to(h, a);
+    button(h, a, true);
+    move_to(h, a.lerp(b, 0.5));
+    move_to(h, b);
+    button(h, b, false);
+    steps(h);
+}
+
+fn key(h: &mut App, key: Key, modifiers: Modifiers) {
+    for pressed in [true, false] {
+        h.input_mut().modifiers = modifiers;
+        h.input_mut().events.push(Event::Key { key, physical_key: None, pressed, repeat: false, modifiers });
+        h.step();
+    }
+    h.input_mut().modifiers = Modifiers::NONE;
+    steps(h);
+}
+
+fn px(h: &mut App, x: usize, y: usize) -> [u8; 3] {
+    let c = h.state_mut().engine.active.as_mut().unwrap().composite();
+    <[u8; 3]>::try_from(&c[(y * 200 + x) * 4..][..3]).unwrap()
+}
+
+const BLACK: [u8; 3] = [0, 0, 0];
+const WHITE: [u8; 3] = [255, 255, 255];
+
+#[test]
+fn brush_eraser_fill_picker_and_undo_redo() {
+    let mut h = app("paint");
+    key(&mut h, Key::B, Modifiers::NONE);
+    drag(&mut h, (50.0, 100.0), (150.0, 100.0));
+    assert_eq!((px(&mut h, 51, 100), px(&mut h, 100, 100)), (BLACK, BLACK));
+    key(&mut h, Key::Z, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 100, 100), WHITE);
+    key(&mut h, Key::Y, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 100, 100), BLACK);
+    key(&mut h, Key::E, Modifiers::NONE);
+    drag(&mut h, (50.0, 100.0), (150.0, 100.0));
+    let a = h.state_mut().engine.active.as_mut().unwrap().composite()[(100 * 200 + 100) * 4 + 3];
+    assert_eq!(a, 0);
+    key(&mut h, Key::G, Modifiers::NONE);
+    let p = at(&h, 10.0, 10.0);
+    move_to(&mut h, p);
+    button(&mut h, p, true);
+    button(&mut h, p, false);
+    assert_eq!(px(&mut h, 10, 190), BLACK);
+    h.state_mut().fg_color = [9, 9, 9, 255];
+    key(&mut h, Key::I, Modifiers::NONE);
+    button(&mut h, p, true);
+    button(&mut h, p, false);
+    assert_eq!(h.state().fg_color, [0, 0, 0, 255]);
+}
+
+#[test]
+fn shapes_draw_where_dragged() {
+    let mut h = app("shapes");
+    key(&mut h, Key::R, Modifiers::NONE);
+    drag(&mut h, (20.0, 20.0), (80.0, 80.0));
+    assert_eq!((px(&mut h, 21, 50), px(&mut h, 50, 50)), (BLACK, WHITE));
+    key(&mut h, Key::O, Modifiers::NONE);
+    h.state_mut().shape_filled = true;
+    drag(&mut h, (100.0, 100.0), (180.0, 140.0));
+    assert_eq!((px(&mut h, 140, 120), px(&mut h, 102, 102)), (BLACK, WHITE));
+}
+
+#[test]
+fn move_keeps_hidden_pixels_and_can_be_undone() {
+    let mut h = app("move");
+    key(&mut h, Key::R, Modifiers::NONE);
+    h.state_mut().shape_filled = true;
+    h.state_mut().engine.add_layer(None).unwrap();
+    drag(&mut h, (10.0, 10.0), (40.0, 40.0));
+    key(&mut h, Key::V, Modifiers::NONE);
+    drag(&mut h, (100.0, 100.0), (60.0, 100.0));
+    assert_eq!(px(&mut h, 25, 25), WHITE);
+    drag(&mut h, (60.0, 100.0), (100.0, 100.0));
+    assert_eq!((px(&mut h, 11, 25), px(&mut h, 38, 25)), (BLACK, BLACK));
+    key(&mut h, Key::Z, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 25, 25), WHITE);
+}
+
+#[test]
+fn free_transform_applies_and_undoes() {
+    let mut h = app("transform");
+    key(&mut h, Key::R, Modifiers::NONE);
+    h.state_mut().shape_filled = true;
+    h.state_mut().engine.add_layer(None).unwrap();
+    drag(&mut h, (50.0, 50.0), (90.0, 90.0));
+    key(&mut h, Key::T, Modifiers::CTRL);
+    drag(&mut h, (70.0, 70.0), (150.0, 70.0));
+    key(&mut h, Key::Delete, Modifiers::NONE);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), 2);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!((px(&mut h, 70, 70), px(&mut h, 150, 70)), (WHITE, BLACK));
+    key(&mut h, Key::Z, Modifiers::CTRL);
+    assert_eq!((px(&mut h, 70, 70), px(&mut h, 150, 70)), (BLACK, WHITE));
+}
+
+#[test]
+fn adjustment_then_delete_layer_leaves_other_layers_alone() {
+    let mut h = app("adjust");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([255, 0, 0, 255]).unwrap();
+    let adj = Adjustments { invert: true, ..Default::default() };
+    h.state_mut().adjustments = adj.clone();
+    h.state_mut().engine.update_live_preview(&adj, 0);
+    key(&mut h, Key::Delete, Modifiers::NONE);
+    assert!(h.state().adjustments.is_neutral());
+    assert_eq!(px(&mut h, 100, 100), WHITE);
+}
+
+#[test]
+fn new_project_asks_before_closing_the_open_one() {
+    let mut h = app("new");
+    key(&mut h, Key::N, Modifiers::CTRL);
+    assert!(matches!(h.state().dialog, Dialog::ConfirmCloseProject { then: AfterClose::NewProject }));
+    assert!(h.state().engine.active.is_some());
+    let ctx = h.ctx.clone();
+    h.state_mut().dialog = Dialog::None;
+    h.state_mut().perform_retire_project(true, AfterClose::NewProject, &ctx);
+    assert_eq!(h.state().screen, Screen::CanvasPicker);
+    assert_eq!(h.state().projects_cache.len(), 1);
+}

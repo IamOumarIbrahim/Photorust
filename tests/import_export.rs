@@ -21,21 +21,91 @@ fn engine(name: &str) -> (std::path::PathBuf, RustEngine) {
     (root, eng)
 }
 
-#[test]
-fn test_import_larger_than_canvas_keeps_whole_image() {
-    let (root, mut eng) = engine("import");
-    // 128x64: left half red, right half blue. Must fit as 64x32, centered.
+// 128x64 on a 64x64 canvas: left half red, right half blue.
+fn import_big(eng: &mut RustEngine, root: &std::path::Path) -> usize {
     let src = RgbaImage::from_fn(128, 64, |x, _| {
         if x < 64 { Rgba([255, 0, 0, 255]) } else { Rgba([0, 0, 255, 255]) }
     });
     let path = root.join("big.png");
     src.save(&path).unwrap();
-    let idx = eng.import_image_as_layer(&path).unwrap();
+    eng.import_image_as_layer(&path).unwrap()
+}
+
+#[test]
+fn test_import_larger_than_canvas_keeps_full_size_through_move_and_save() {
+    let (root, mut eng) = engine("import");
+    let idx = import_big(&mut eng, &root);
     let layer = &eng.active.as_ref().unwrap().layers[idx];
-    assert_eq!(layer.get_pixel(5, 32), [255, 0, 0, 255]);
-    assert_eq!(layer.get_pixel(58, 32), [0, 0, 255, 255]);
-    assert_eq!(layer.get_pixel(5, 5), [0, 0, 0, 0]);
+    assert_eq!((layer.x, layer.y, layer.width, layer.height), (-32, 0, 128, 64));
+    let px = |eng: &mut RustEngine, x: usize| {
+        let c = eng.active.as_mut().unwrap().composite();
+        <[u8; 4]>::try_from(&c[(32 * 64 + x) * 4..][..4]).unwrap()
+    };
+    assert_eq!((px(&mut eng, 0), px(&mut eng, 63)), ([255, 0, 0, 255], [0, 0, 255, 255]));
+
+    // Drag far right and back: hidden pixels survive.
+    let a = eng.active.as_mut().unwrap();
+    a.layers[idx].translate(500, 0, 64, 64);
+    a.layers[idx].translate(-468, 0, 64, 64);
+    a.mark_dirty();
+    assert_eq!(px(&mut eng, 0), [255, 0, 0, 255]);
+    assert_eq!(px(&mut eng, 63), [255, 0, 0, 255]);
+
+    eng.save_project().unwrap();
+    let id = eng.check_project().unwrap().id.clone();
+    eng.open_project(&id).unwrap();
+    let l = &eng.active.as_ref().unwrap().layers[idx];
+    assert_eq!(l.content_bounds(), (0.0, 0.0, 128.0, 64.0));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn test_shrinking_big_layer_shows_whole_image() {
+    let (root, mut eng) = engine("shrink");
+    let idx = import_big(&mut eng, &root);
+    let a = eng.active.as_mut().unwrap();
+    let src = a.layers[idx].clone();
+    a.layers[idx].transform_from(&src, src.content_bounds(), (0.0, 16.0, 64.0, 48.0), 64, 64);
+    a.mark_dirty();
+    let c = a.composite();
+    assert_eq!(&c[(32 * 64 + 2) * 4..][..4], [255, 0, 0, 255]);
+    assert_eq!(&c[(32 * 64 + 61) * 4..][..4], [0, 0, 255, 255]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn test_fill_keeps_hidden_pixels() {
+    let (root, mut eng) = engine("fill");
+    let idx = import_big(&mut eng, &root);
+    eng.fill_active_layer([0, 255, 0, 255]).unwrap();
+    let l = &eng.active.as_ref().unwrap().layers[idx];
+    assert_eq!(l.get_pixel(0, 0), [255, 0, 0, 255]);
+    assert_eq!(l.get_pixel(64, 0), [0, 255, 0, 255]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn test_edit_during_preview_keeps_both_and_undoes_in_order() {
+    use photorust::canvas::Adjustments;
+    let (root, mut eng) = engine("preview");
+    eng.fill_active_layer([255, 0, 0, 255]).unwrap();
+    eng.update_live_preview(&Adjustments { invert: true, ..Default::default() }, 0);
+    eng.add_layer(None).unwrap();
+    let px = |e: &RustEngine| e.active.as_ref().unwrap().layers[0].get_pixel(0, 0);
+    assert_eq!(px(&eng), [0, 255, 255, 255]);
+    assert!(eng.undo());
+    assert!(eng.undo());
+    assert_eq!(px(&eng), [255, 0, 0, 255]);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn test_blur_does_not_darken_transparent_edges() {
+    use photorust::canvas::Layer;
+    let mut l = Layer::new_transparent("a".into(), "a".into(), 3, 1);
+    l.set_pixel(0, 0, [200, 100, 50, 255]);
+    l.box_blur(1);
+    assert_eq!(l.get_pixel(1, 0), [200, 100, 50, 85]);
 }
 
 #[test]

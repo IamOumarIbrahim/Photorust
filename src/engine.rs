@@ -319,6 +319,8 @@ impl RustEngine {
     }
 
     pub fn push_undo_snapshot(&mut self) {
+        // A pending adjustment preview becomes its own undo step before any other edit.
+        self.commit_live_preview();
         let max_steps = self.config.max_undo_steps.max(1);
         if let Some(active) = self.active.as_mut() {
             active
@@ -332,6 +334,7 @@ impl RustEngine {
     }
 
     pub fn undo(&mut self) -> bool {
+        self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
             && let Some((layers, layer_idx)) = active.undo_stack.pop()
         {
@@ -347,6 +350,7 @@ impl RustEngine {
     }
 
     pub fn redo(&mut self) -> bool {
+        self.commit_live_preview();
         if let Some(active) = self.active.as_mut()
             && let Some((layers, layer_idx)) = active.redo_stack.pop()
         {
@@ -359,6 +363,15 @@ impl RustEngine {
             return true;
         }
         false
+    }
+
+    pub fn set_active_layer(&mut self, idx: usize) {
+        if self.active.as_ref().is_some_and(|a| idx != a.active_layer && idx < a.layers.len()) {
+            self.commit_live_preview();
+            if let Some(active) = self.active.as_mut() {
+                active.active_layer = idx;
+            }
+        }
     }
 
     pub fn add_layer(&mut self, name: Option<String>) -> Result<usize> {
@@ -570,47 +583,38 @@ impl RustEngine {
     pub fn fill_active_layer(&mut self, color: [u8; 4]) -> Result<()> {
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (cw, ch) = (active.meta.width, active.meta.height);
         if let Some(layer) = active.current_layer_mut() {
-            layer.clear(color);
+            layer.fill_canvas(color, cw, ch);
             active.mark_dirty();
         }
         Ok(())
     }
 
     pub fn import_image_as_layer(&mut self, path: &Path) -> Result<usize> {
-        let mut loaded = image::open(path)?.to_rgba8();
+        let loaded = image::open(path)?.to_rgba8();
         let (cw, ch) = match &self.active {
             Some(a) => (a.meta.width, a.meta.height),
             None => return Err(PhotoRustError::NoActiveProject),
         };
-        // Scale oversized images down so nothing is cut off.
-        if loaded.width() > cw || loaded.height() > ch {
-            loaded = image::DynamicImage::ImageRgba8(loaded)
-                .resize(cw, ch, image::imageops::FilterType::Lanczos3)
-                .to_rgba8();
-        }
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
 
+        // Keep the image at full size, centered; what overhangs the canvas is hidden, not cut.
+        let (w, h) = loaded.dimensions();
         let mut layer = Layer::new_transparent(
             active.next_layer_id(),
             path.file_stem()
                 .and_then(|s| s.to_str())
                 .unwrap_or("Imported")
                 .to_string(),
-            cw,
-            ch,
+            w,
+            h,
         );
-
-        let ox = (cw - loaded.width()) / 2;
-        let oy = (ch - loaded.height()) / 2;
-
-        for y in 0..loaded.height() {
-            for x in 0..loaded.width() {
-                let p = loaded.get_pixel(x, y).0;
-                layer.set_pixel(ox + x, oy + y, p);
-            }
-        }
+        layer.pixels = loaded.into_raw();
+        layer.x = (cw as i32 - w as i32) / 2;
+        layer.y = (ch as i32 - h as i32) / 2;
+        layer.fit_to_canvas(cw, ch);
 
         let insert_at = (active.active_layer + 1).min(active.layers.len());
         active.layers.insert(insert_at, layer);
