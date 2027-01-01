@@ -84,6 +84,8 @@ pub struct ActiveProject {
     pub dirty_rect: Option<DirtyRect>,
     pub composite_cache: Vec<u8>,
     preview_original: Option<(usize, Vec<u8>)>,
+    /// The picture as it was opened or created: width, height, pixels.
+    pub original: (u32, u32, Vec<u8>),
     /// Edits are limited to this part of the canvas; `None` means all of it.
     pub selection: Option<Selection>,
     undo_stack: Vec<Snapshot>,
@@ -362,8 +364,10 @@ impl RustEngine {
 
         let composite_cache = composite_layers(meta.width, meta.height, std::slice::from_ref(&bg_layer));
 
+        let original = (meta.width, meta.height, composite_cache.clone());
         self.park_active();
         self.active = Some(ActiveProject {
+            original,
             meta,
             layers: vec![bg_layer],
             active_layer: 0,
@@ -401,6 +405,7 @@ impl RustEngine {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         active.layers[0].pixels = picture.into_raw();
         active.mark_dirty();
+        active.original.2 = active.layers[0].pixels.clone();
         Ok(())
     }
 
@@ -412,6 +417,7 @@ impl RustEngine {
         active.active_layer = layers.len() - 1;
         active.layer_counter = next_counter(&layers);
         active.layers = layers;
+        active.original.2 = composite_layers(width, height, &active.layers);
         active.mark_dirty();
         Ok(())
     }
@@ -439,8 +445,10 @@ impl RustEngine {
         let layer_counter = next_counter(&layers);
         let composite_cache = composite_layers(meta.width, meta.height, &layers);
 
+        let original = (meta.width, meta.height, composite_cache.clone());
         self.park_active();
         self.active = Some(ActiveProject {
+            original,
             meta,
             layers,
             active_layer,

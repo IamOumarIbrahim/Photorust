@@ -2167,3 +2167,29 @@ fn dragging_the_type_tool_makes_a_text_box_and_a_click_makes_point_text() {
         }
     }
 }
+
+#[test]
+fn quick_compare_keeps_the_opened_picture_and_blocks_painting_until_done() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("compare");
+    h.state_mut().tool = ToolKind::Brush;
+    let opened = px(&mut h, 120, 100);
+    drag(&mut h, (100.0, 100.0), (140.0, 100.0));
+    let painted = px(&mut h, 120, 100);
+    assert_ne!(painted, opened);
+    let ctx = h.ctx.clone();
+    h.state_mut().start_compare(&ctx, compare::Mode::LeftRight);
+    steps(&mut h);
+    let original = &h.state().engine.active.as_ref().unwrap().original;
+    let i = (100 * original.0 as usize + 120) * 4;
+    assert_eq!(original.2[i..i + 3], opened);
+    // A drag moves the divider and paints nothing.
+    let quarter = h.state().engine.active.as_ref().unwrap().meta.width as f32 / 4.0;
+    drag(&mut h, (100.0, 150.0), (quarter, 150.0));
+    assert!((h.state().compare.as_ref().unwrap().split - 0.25).abs() < 0.01);
+    assert_eq!(px(&mut h, 60, 150), opened);
+    h.get_by_label("Done").click();
+    steps(&mut h);
+    assert!(h.state().compare.is_none());
+    assert_eq!(px(&mut h, 120, 100), painted);
+}

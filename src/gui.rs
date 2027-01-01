@@ -63,6 +63,8 @@ mod export_as;
 
 #[path = "view_turn.rs"]
 mod view_turn;
+#[path = "compare.rs"]
+mod compare;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -340,6 +342,7 @@ pub struct PhotoRustApp {
     pattern_preview: bool,
     /// View > Flip Horizontal: mirrors the screen, not the picture.
     view_flip: bool,
+    compare: Option<compare::Compare>,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
     /// Font list search text and class.
@@ -519,6 +522,7 @@ impl PhotoRustApp {
             search: None,
             pattern_preview: false,
             view_flip: false,
+            compare: None,
             tiled: false,
             font_search: Default::default(),
             layer_angle: 0.0,
@@ -1899,6 +1903,7 @@ impl PhotoRustApp {
                         self.guides_menu(ui);
                         ui.checkbox(&mut self.pattern_preview, "Pattern Preview");
                         ui.checkbox(&mut self.view_flip, "Flip Horizontal");
+                        self.compare_menu(ui);
                         if ui.checkbox(&mut self.layout.snap, "Snap to Canvas").changed() {
                             let on = if self.layout.snap { "on" } else { "off" };
                             match self.engine.config_store.save_layout_config(&self.layout) {
@@ -2552,6 +2557,10 @@ impl PhotoRustApp {
             }
             mesh.indices = vec![0, 1, 2, 0, 2, 3];
             clipped_painter.add(mesh);
+        }
+
+        if self.show_compare(&response, &clipped_painter, canvas_rect, pan_mode) {
+            return;
         }
 
         // Adaptive grid overlay
@@ -3627,6 +3636,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
+        self.compare_bar(ctx);
         self.render_guide_dialog(ctx);
         self.gradient_editor(ctx);
         self.hud_color_picker(ctx);
