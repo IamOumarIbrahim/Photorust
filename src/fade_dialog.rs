@@ -17,7 +17,7 @@ pub(super) struct FadeDialog {
 impl PhotoRustApp {
     pub(super) fn start_fade(&mut self) {
         match self.engine.fade_source() {
-            Some((size, before, after)) => {
+            Some(crate::engine::FadeSource { size, before, after }) => {
                 self.fade_dialog = Some(FadeDialog { opacity: 100.0, mode: BlendMode::Normal, size, before, after, shown: None });
             }
             None => self.set_status("Nothing to fade", true),
@@ -25,12 +25,12 @@ impl PhotoRustApp {
     }
 
     fn show_pixels(&mut self, pixels: Vec<u8>) {
-        if let Some(active) = self.engine.active.as_mut() {
-            if let Some(layer) = active.current_layer_mut() {
-                layer.pixels = pixels;
-                active.mark_dirty();
-                self.force_full_upload = true;
-            }
+        if let Some(active) = self.engine.active.as_mut()
+            && let Some(layer) = active.current_layer_mut()
+        {
+            layer.pixels = pixels;
+            active.mark_dirty();
+            self.force_full_upload = true;
         }
     }
 

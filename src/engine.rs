@@ -227,6 +227,13 @@ pub struct RustEngine {
     pub running: bool,
 }
 
+/// What Fade works from: the active layer before and after the last edit.
+pub struct FadeSource {
+    pub size: (u32, u32),
+    pub before: Vec<u8>,
+    pub after: Vec<u8>,
+}
+
 impl RustEngine {
     pub fn new(projects: ProjectsStore, config_store: ConfigStore) -> Self {
         let config = config_store.read_config().unwrap_or_default();
@@ -960,7 +967,7 @@ impl RustEngine {
     /// Applies a filter to the active layer, inside the selection if there is one.
     /// The active layer's size and its pixels before and after the last edit,
     /// if that edit changed nothing but those pixels.
-    pub fn fade_source(&self) -> Option<((u32, u32), Vec<u8>, Vec<u8>)> {
+    pub fn fade_source(&self) -> Option<FadeSource> {
         let active = self.active.as_ref()?;
         let step = active.undo_stack.last()?;
         let now = active.layers.get(active.active_layer)?;
@@ -968,11 +975,11 @@ impl RustEngine {
         let same = step.layers.len() == active.layers.len()
             && (&old.id, old.width, old.height, old.x, old.y) == (&now.id, now.width, now.height, now.x, now.y);
         (same && !now.pixels_locked() && old.pixels != now.pixels)
-            .then(|| ((now.width, now.height), old.pixels.clone(), now.pixels.clone()))
+            .then(|| FadeSource { size: (now.width, now.height), before: old.pixels.clone(), after: now.pixels.clone() })
     }
 
     pub fn fade(&mut self, opacity: f32, mode: crate::style::BlendMode) -> Result<()> {
-        let (size, before, after) = self.fade_source().ok_or(PhotoRustError::NothingToFade)?;
+        let FadeSource { size, before, after } = self.fade_source().ok_or(PhotoRustError::NothingToFade)?;
         let pixels = crate::fade::faded(size, &before, &after, opacity, mode);
         self.push_undo_snapshot("Fade");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
