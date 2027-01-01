@@ -43,7 +43,7 @@ A box is ticked only when a test passes for it.
 - [x] Layer masks
 - [x] Layer groups (Ctrl+G), one level deep
 - [x] Gradient tool: linear, foreground to background
-- [ ] Rotate in Free Transform
+- [x] Rotate in Free Transform (drag outside the box, Shift snaps to 15°)
 - [ ] Rotate View (R), which then takes R from the rectangle tool
 - [x] Dodge, Burn, Sponge (O); shapes are on U
 - [ ] Blur, Sharpen, Smudge
@@ -51,7 +51,7 @@ A box is ticked only when a test passes for it.
 - [ ] Brush tips, flow, smoothing
 - [ ] History panel steps are clickable (verify)
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
-- [ ] Type: rotate and wrapping text boxes
+- [ ] Type: wrapping text boxes (rotation works through Free Transform)
 - [ ] Pen and Paths
 - [ ] Warp
 - [ ] Channels panel shows real channels (verify)

@@ -1182,3 +1182,21 @@ fn o_tools_dodge_burn_and_sponge_once_per_stroke() {
         assert_eq!(px(&mut h, 10, 10), [160, 100, 60]);
     }
 }
+
+#[test]
+fn dragging_outside_the_transform_box_rotates() {
+    let mut h = app("rotate");
+    filled_square(&mut h);
+    let (x0, y0, x1, y1) = bounds(&h);
+    let (mx, my) = ((x0 + x1) * 0.5, (y0 + y1) * 0.5);
+    key(&mut h, Key::T, Modifiers::COMMAND);
+    // A quarter turn would look the same for a square, so turn 45 degrees.
+    drag(&mut h, (mx + 60.0, my), (mx + 42.4, my + 42.4));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let (a, b, c, d) = bounds(&h);
+    let diagonal = (x1 - x0) * std::f32::consts::SQRT_2;
+    assert!((c - a - diagonal).abs() < 3.0 && (d - b - diagonal).abs() < 3.0, "{a} {b} {c} {d}");
+    assert!(((a + c) * 0.5 - mx).abs() < 2.0 && ((b + d) * 0.5 - my).abs() < 2.0);
+    key(&mut h, Key::Z, Modifiers::CTRL);
+    assert_eq!(bounds(&h), (x0, y0, x1, y1));
+}

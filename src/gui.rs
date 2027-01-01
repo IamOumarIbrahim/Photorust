@@ -214,6 +214,7 @@ enum Dialog {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum TransformHandle {
     Move,
+    Rotate,
     TopLeft,
     TopRight,
     BottomLeft,
@@ -229,6 +230,9 @@ struct TransformState {
     dragging: Option<TransformHandle>,
     drag_start_canvas: Pos2,
     drag_start_dst: (f32, f32, f32, f32),
+    /// Radians clockwise about the middle of `dst_rect`.
+    angle: f32,
+    drag_start_angle: f32,
 }
 
 pub struct PhotoRustApp {
@@ -522,6 +526,8 @@ impl PhotoRustApp {
             dragging: None,
             drag_start_canvas: Pos2::ZERO,
             drag_start_dst: bounds,
+            angle: 0.0,
+            drag_start_angle: 0.0,
         });
         self.set_status("Free Transform — drag corners/body, Enter to apply, Esc to cancel", false);
     }
@@ -536,15 +542,15 @@ impl PhotoRustApp {
         {
             *layer = tr.src.clone();
         }
-        if tr.dst_rect != tr.src_rect {
+        if tr.dst_rect != tr.src_rect || tr.angle != 0.0 {
             self.engine.push_undo_snapshot();
         }
         if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.layers.get_mut(tr.layer_idx)
         {
-            if tr.dst_rect != tr.src_rect {
+            if tr.dst_rect != tr.src_rect || tr.angle != 0.0 {
                 let (cw, ch) = (active.meta.width, active.meta.height);
-                layer.transform_from(&tr.src, tr.src_rect, tr.dst_rect, cw, ch);
+                layer.transform_rotated(&tr.src, tr.src_rect, tr.dst_rect, tr.angle, cw, ch);
             }
             active.mark_dirty();
             self.force_full_upload = true;
@@ -2234,7 +2240,12 @@ impl PhotoRustApp {
 
         let (x0, y0, x1, y1) = tr.dst_rect;
         let box_rect = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
-        draw_dashed_rect(painter, box_rect, Color32::from_rgb(56, 189, 248));
+        let middle = box_rect.center();
+        let turn = egui::emath::Rot2::from_angle(tr.angle);
+        let outline: Vec<Pos2> = [box_rect.left_top(), box_rect.right_top(), box_rect.right_bottom(), box_rect.left_bottom(), box_rect.left_top()]
+            .map(|p| middle + turn * (p - middle))
+            .into();
+        painter.extend(egui::Shape::dashed_line(&outline, Stroke::new(1.5_f32, Color32::from_rgb(56, 189, 248)), 6.0, 4.0));
 
         let corners = [
             (TransformHandle::TopLeft, box_rect.left_top()),
@@ -2244,7 +2255,7 @@ impl PhotoRustApp {
         ];
 
         for &(_, pos) in &corners {
-            let hr = Rect::from_center_size(pos, Vec2::splat(9.0));
+            let hr = Rect::from_center_size(middle + turn * (pos - middle), Vec2::splat(9.0));
             painter.rect_filled(hr, 1.0, Color32::WHITE);
             painter.rect_stroke(
                 hr,
@@ -2254,11 +2265,15 @@ impl PhotoRustApp {
             );
         }
 
-        if let Some(p) = response.hover_pos() {
+        // Hit tests happen in the box's own unturned frame.
+        let unturned = |p: Pos2| middle + egui::emath::Rot2::from_angle(-tr.angle) * (p - middle);
+        if let Some(p) = response.hover_pos().map(unturned) {
             if corners.iter().any(|c| p.distance(c.1) <= 10.0) || on_outline(box_rect, p) {
                 response.ctx.set_cursor_icon(CursorIcon::PointingHand);
             } else if box_rect.contains(p) {
                 response.ctx.set_cursor_icon(CursorIcon::Move);
+            } else {
+                response.ctx.set_cursor_icon(CursorIcon::Alias);
             }
         }
 
@@ -2266,6 +2281,8 @@ impl PhotoRustApp {
         if response.drag_started_by(egui::PointerButton::Primary)
             && let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(pointer)
         {
+            let raw = pos;
+            let pos = unturned(pos);
             let mut hit = None;
             for &(handle, hpos) in &corners {
                 if pos.distance(hpos) <= 10.0 {
@@ -2276,11 +2293,12 @@ impl PhotoRustApp {
             if hit.is_none() && box_rect.contains(pos) {
                 hit = Some(TransformHandle::Move);
             }
-            if let Some(handle) = hit {
-                tr.dragging = Some(handle);
-                tr.drag_start_canvas = to_canvas(pos);
-                tr.drag_start_dst = tr.dst_rect;
-            }
+            // A drag that starts outside the box turns it, as in Photoshop.
+            let handle = hit.unwrap_or(TransformHandle::Rotate);
+            tr.dragging = Some(handle);
+            tr.drag_start_canvas = to_canvas(raw);
+            tr.drag_start_dst = tr.dst_rect;
+            tr.drag_start_angle = tr.angle;
         }
         if response.dragged_by(egui::PointerButton::Primary)
             && let (Some(handle), Some(pos)) = (tr.dragging, pointer)
@@ -2290,22 +2308,39 @@ impl PhotoRustApp {
             let dy = cur.y - tr.drag_start_canvas.y;
             let (ox0, oy0, ox1, oy1) = tr.drag_start_dst;
 
-            tr.dst_rect = if handle == TransformHandle::Move {
+            let (mx, my) = ((ox0 + ox1) * 0.5, (oy0 + oy1) * 0.5);
+            let spin = egui::emath::Rot2::from_angle(tr.angle);
+            tr.dst_rect = if handle == TransformHandle::Rotate {
+                let from = (tr.drag_start_canvas - Pos2::new(mx, my)).angle();
+                let mut angle = tr.drag_start_angle + (cur - Pos2::new(mx, my)).angle() - from;
+                if shift {
+                    let step = 15.0_f32.to_radians();
+                    angle = (angle / step).round() * step;
+                }
+                tr.angle = angle;
+                tr.drag_start_dst
+            } else if handle == TransformHandle::Move {
                 let (mut dx, mut dy) = (dx, dy);
-                if snap {
+                if snap && tr.angle == 0.0 {
                     dx += snap_delta(ox0 + dx, ox1 + dx, cw, reach);
                     dy += snap_delta(oy0 + dy, oy1 + dy, ch, reach);
                 }
                 (ox0 + dx, oy0 + dy, ox1 + dx, oy1 + dy)
             } else {
-                resize_rect(tr.drag_start_dst, handle, (dx, dy), !shift, snap.then_some((cw, ch, reach)))
+                let local = egui::emath::Rot2::from_angle(-tr.angle) * Vec2::new(dx, dy);
+                let snapping = (snap && tr.angle == 0.0).then_some((cw, ch, reach));
+                let (x0, y0, x1, y1) = resize_rect(tr.drag_start_dst, handle, (local.x, local.y), !shift, snapping);
+                // Move the result so that the opposite corner stays where it is on screen.
+                let off = Vec2::new((x0 + x1) * 0.5 - mx, (y0 + y1) * 0.5 - my);
+                let fix = spin * off - off;
+                (x0 + fix.x, y0 + fix.y, x1 + fix.x, y1 + fix.y)
             };
 
             if let Some(active) = self.engine.active.as_mut()
                 && let Some(layer) = active.layers.get_mut(tr.layer_idx)
             {
                 let (cw, ch) = (active.meta.width, active.meta.height);
-                layer.transform_from(&tr.src, tr.src_rect, tr.dst_rect, cw, ch);
+                layer.transform_rotated(&tr.src, tr.src_rect, tr.dst_rect, tr.angle, cw, ch);
                 active.composite_dirty = true;
                 self.force_full_upload = true;
             }

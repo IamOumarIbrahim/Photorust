@@ -913,37 +913,60 @@ impl Layer {
         cw: u32,
         ch: u32,
     ) {
+        self.transform_rotated(src, src_rect, dst_rect, 0.0, cw, ch);
+    }
+
+    /// As `transform_from`, then turned `angle` radians clockwise about the middle of `dst_rect`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn transform_rotated(
+        &mut self,
+        src: &Layer,
+        src_rect: (f32, f32, f32, f32),
+        dst_rect: (f32, f32, f32, f32),
+        angle: f32,
+        cw: u32,
+        ch: u32,
+    ) {
         let (sx0, sy0, sx1, sy1) = src_rect;
         let (dx0, dy0, dx1, dy1) = dst_rect;
         let (sw, sh) = ((sx1 - sx0).max(1.0), (sy1 - sy0).max(1.0));
         let (dw, dh) = ((dx1 - dx0).max(1.0), (dy1 - dy0).max(1.0));
+        let (mx, my) = ((dx0 + dx1) * 0.5, (dy0 + dy1) * 0.5);
+        let (sin, cos) = angle.sin_cos();
         if let Some(text) = &src.text {
             // Type is redrawn from its outlines, so it stays sharp at any size.
             let (kx, ky) = (dw / sw, dh / sh);
             let mut text = text.clone();
             text.matrix = crate::text::then(text.matrix, [kx, 0.0, 0.0, ky, dx0 - kx * sx0, dy0 - ky * sy0]);
+            let turn = [cos, sin, -sin, cos, mx - cos * mx + sin * my, my - sin * mx - cos * my];
+            text.matrix = crate::text::then(text.matrix, turn);
             text.render(self, cw, ch);
             self.text = Some(text);
             return;
         }
-        let x0 = (dx0.floor() as i32).min(0);
-        let y0 = (dy0.floor() as i32).min(0);
-        let w = ((dx1.ceil() as i32).max(cw as i32) - x0) as u32;
-        let h = ((dy1.ceil() as i32).max(ch as i32) - y0) as u32;
+        // The box around the turned rectangle.
+        let half_w = ((dx1 - dx0) * cos).abs() * 0.5 + ((dy1 - dy0) * sin).abs() * 0.5;
+        let half_h = ((dx1 - dx0) * sin).abs() * 0.5 + ((dy1 - dy0) * cos).abs() * 0.5;
+        let (left, right) = ((mx - half_w + 1e-3).floor() as i32, (mx + half_w - 1e-3).ceil() as i32);
+        let (top, bottom) = ((my - half_h + 1e-3).floor() as i32, (my + half_h - 1e-3).ceil() as i32);
+        let (x0, y0) = (left.min(0), top.min(0));
+        let w = (right.max(cw as i32) - x0) as u32;
+        let h = (bottom.max(ch as i32) - y0) as u32;
         (self.x, self.y, self.width, self.height) = (x0, y0, w, h);
         self.pixels = vec![0u8; w as usize * h as usize * 4];
 
-        for cy in dy0.floor() as i32..dy1.ceil() as i32 {
-            let sy = (sy0 + (cy as f32 + 0.5 - dy0) / dh * sh).floor() as i32 - src.y;
-            if sy < 0 || sy >= src.height as i32 {
-                continue;
-            }
-            for cx in dx0.floor() as i32..dx1.ceil() as i32 {
-                let sx = (sx0 + (cx as f32 + 0.5 - dx0) / dw * sw).floor() as i32 - src.x;
-                if sx < 0 || sx >= src.width as i32 {
+        for cy in top..bottom {
+            for cx in left..right {
+                let (ox, oy) = (cx as f32 + 0.5 - mx, cy as f32 + 0.5 - my);
+                let (ux, uy) = (mx + ox * cos + oy * sin, my - ox * sin + oy * cos);
+                if ux < dx0 || ux >= dx1 || uy < dy0 || uy >= dy1 {
                     continue;
                 }
-                self.set_pixel((cx - x0) as u32, (cy - y0) as u32, src.get_pixel(sx as u32, sy as u32));
+                let sx = (sx0 + (ux - dx0) / dw * sw).floor() as i32 - src.x;
+                let sy = (sy0 + (uy - dy0) / dh * sh).floor() as i32 - src.y;
+                if sx >= 0 && sy >= 0 && sx < src.width as i32 && sy < src.height as i32 {
+                    self.set_pixel((cx - x0) as u32, (cy - y0) as u32, src.get_pixel(sx as u32, sy as u32));
+                }
             }
         }
     }
