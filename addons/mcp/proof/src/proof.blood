@@ -1,0 +1,48 @@
+namespace proof
+
+@derive(std.Json)
+@std.Json(deny_unknown_fields)
+pub struct EchoArgs {
+    pub text: str
+}
+
+pub fn main() -> u8 needs { std.sys.Stdio, std.sys.Process } {
+    try {
+        let schema = mcp.Schema.parse(
+            r#"{"type":"object","properties":{"text":{"type":"string"}},"required":["text"]}"#,
+        )?
+        let catalog = mcp.Catalog.new(
+            tools: [mcp.Tool.new("echo", "Send text to the Rust program.", move schema)],
+        )?
+        let session = mcp.Session.new(mcp.Session.Config.new("proof", "0.1.0"), move catalog)?
+        let runner = mcp.stdio.Runner.new()
+        while runner.next(mut session)? is .Some(event) {
+            match move event {
+                .CallTool(call) => {
+                    let out = match try call.decode<EchoArgs>() {
+                        .Ok(args) => run_rust(args.text),
+                        .Err(bad) => mcp.Tool.Result.error(bad.format()),
+                    }
+                    let _ = session.reply_tool(call.id, move out)
+                }
+                _ => ()
+            }
+        }
+        0
+    } catch {
+        mcp.Error { message, .. } => { std.sys.Stdio.eprintln("proof: $message"); 1 }
+        mcp.stdio.Error { message, .. } => { std.sys.Stdio.eprintln("proof: $message"); 1 }
+    }
+}
+
+fn run_rust(text: str) -> mcp.Tool.Result needs { std.sys.Process } {
+    let cmd = std.sys.command("./echo")
+    cmd.args.push(text.clone())
+    try {
+        let out = std.sys.Process.run(cmd)?
+        mcp.Tool.Result.text(out.stdout.clone())
+    } catch {
+        std.sys.IoError { .. } => mcp.Tool.Result.error("could not run ./echo"),
+        std.sys.Nonzero { .. } => mcp.Tool.Result.error("./echo failed"),
+    }
+}
