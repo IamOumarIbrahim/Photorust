@@ -60,6 +60,8 @@ pub struct LayoutConfig {
     pub tools_panel_width: f32,
     pub layers_panel_width: f32,
     pub dark_mode: bool,
+    /// Snap moved and resized layers to the canvas edges and center.
+    pub snap: bool,
     pub default_zoom: f32,
 }
 
@@ -74,6 +76,7 @@ impl Default for LayoutConfig {
             tools_panel_width: 210.0,
             layers_panel_width: 270.0,
             dark_mode: true,
+            snap: true,
             default_zoom: 1.0,
         }
     }

@@ -9,10 +9,50 @@ use eframe::egui::{
     TextureOptions, Vec2, ViewportCommand,
 };
 
-use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, default_presets};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, default_presets, snap_delta};
 use crate::config::LayoutConfig;
 use crate::engine::RustEngine;
 use crate::projects::ProjectMeta;
+
+const SNAP_PX: f32 = 8.0;
+const RULER_PX: f32 = 34.0;
+
+/// Resizes `start` by dragging a corner. The opposite corner stays fixed.
+/// `snap` is (canvas width, canvas height, reach).
+fn resize_rect(
+    start: (f32, f32, f32, f32),
+    handle: TransformHandle,
+    (dx, dy): (f32, f32),
+    keep_ratio: bool,
+    snap: Option<(f32, f32, f32)>,
+) -> (f32, f32, f32, f32) {
+    let (x0, y0, x1, y1) = start;
+    let left = matches!(handle, TransformHandle::TopLeft | TransformHandle::BottomLeft);
+    let top = matches!(handle, TransformHandle::TopLeft | TransformHandle::TopRight);
+    let (ax, mut x) = if left { (x1, x0 + dx) } else { (x0, x1 + dx) };
+    let (ay, mut y) = if top { (y1, y0 + dy) } else { (y0, y1 + dy) };
+    let (mut snapped_x, mut snapped_y) = (false, false);
+    if let Some((cw, ch, reach)) = snap {
+        let (sx, sy) = (snap_delta(x, x, cw, reach), snap_delta(y, y, ch, reach));
+        (snapped_x, snapped_y) = (sx != 0.0, sy != 0.0);
+        (x, y) = (x + sx, y + sy);
+    }
+    let mut w = if left { ax - x } else { x - ax }.max(4.0);
+    let mut h = if top { ay - y } else { y - ay }.max(4.0);
+    if keep_ratio {
+        let (ow, oh) = ((x1 - x0).max(1.0), (y1 - y0).max(1.0));
+        let (kx, ky) = (w / ow, h / oh);
+        let k = match (snapped_x, snapped_y) {
+            (true, false) => kx,
+            (false, true) => ky,
+            _ => kx.max(ky),
+        };
+        (w, h) = (ow * k, oh * k);
+    }
+    let (nx0, nx1) = if left { (ax - w, ax) } else { (ax, ax + w) };
+    let (ny0, ny1) = if top { (ay - h, ay) } else { (ay, ay + h) };
+    (nx0, ny0, nx1, ny1)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
@@ -121,7 +161,7 @@ pub struct PhotoRustApp {
     shape_start: Option<Pos2>,
     shape_current: Option<Pos2>,
     is_painting: bool,
-    move_dragging: Option<(usize, Layer, Pos2)>,
+    move_dragging: Option<(usize, Layer, Pos2, (f32, f32, f32, f32))>,
     transform: Option<TransformState>,
     editing_layer_name: Option<(usize, String)>,
 
@@ -138,6 +178,12 @@ pub struct PhotoRustApp {
 
     #[cfg(test)]
     canvas_rect: Rect,
+
+    space_panning: bool,
+    /// A V press was seen. A V release without one means the toolkit swallowed Ctrl+V.
+    v_down: bool,
+    /// Kept alive so that copied images stay available to other programs.
+    clipboard: Option<arboard::Clipboard>,
 
     // Dialog / shutdown state
     dialog: Dialog,
@@ -211,6 +257,9 @@ impl PhotoRustApp {
             file_dialog_rx: None,
             #[cfg(test)]
             canvas_rect: Rect::NOTHING,
+            space_panning: false,
+            v_down: false,
+            clipboard: None,
             dialog: Dialog::None,
             allow_close: false,
         }
@@ -312,6 +361,114 @@ impl PhotoRustApp {
             self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::NewProject };
         } else {
             self.screen = Screen::CanvasPicker;
+        }
+    }
+
+    fn clipboard(&mut self) -> Result<&mut arboard::Clipboard, arboard::Error> {
+        if self.clipboard.is_none() {
+            self.clipboard = Some(arboard::Clipboard::new()?);
+        }
+        self.clipboard.as_mut().ok_or(arboard::Error::ClipboardNotSupported)
+    }
+
+    fn copy_layer(&mut self) {
+        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
+            return;
+        };
+        if layer.pixels.chunks_exact(4).all(|p| p[3] == 0) {
+            self.set_status("Nothing to copy: the layer is empty", true);
+            return;
+        }
+        let (x0, y0, x1, y1) = layer.content_bounds();
+        let mut crop = layer.clone();
+        crop.reframe(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
+        let image = arboard::ImageData {
+            width: crop.width as usize,
+            height: crop.height as usize,
+            bytes: crop.pixels.into(),
+        };
+        match self.clipboard().and_then(|c| c.set_image(image)) {
+            Ok(()) => self.set_status("Copied layer", false),
+            Err(e) => self.set_status(format!("Copy failed: {e}"), true),
+        }
+    }
+
+    /// Pastes a clipboard image, or an image file copied in the file manager, onto the active layer.
+    fn paste_clipboard(&mut self) {
+        let clip = match self.clipboard() {
+            Ok(c) => c,
+            Err(e) => return self.set_status(format!("Paste failed: {e}"), true),
+        };
+        let image = match clip.get_image() {
+            Ok(i) => Some((i.width as u32, i.height as u32, i.bytes.into_owned())),
+            Err(_) => clip
+                .get()
+                .file_list()
+                .ok()
+                .and_then(|files| files.into_iter().find_map(|f| image::open(f).ok()))
+                .map(|i| i.to_rgba8())
+                .map(|i| (i.width(), i.height(), i.into_raw())),
+        };
+        let Some((w, h, rgba)) = image else {
+            return self.set_status("Paste: no image on the clipboard", true);
+        };
+        match self.engine.paste_onto_active(w, h, &rgba) {
+            Ok(()) => {
+                self.force_full_upload = true;
+                self.set_status(format!("Pasted {w}×{h} image onto the layer"), false);
+            }
+            Err(e) => self.set_status(format!("Paste failed: {e}"), true),
+        }
+    }
+
+    fn handle_clipboard_keys(&mut self, ctx: &egui::Context) {
+        let mut copy = false;
+        let mut paste = false;
+        for event in ctx.input(|i| i.events.clone()) {
+            match event {
+                egui::Event::Copy => copy = true,
+                egui::Event::Key { key: egui::Key::V, pressed, .. } => {
+                    paste |= !pressed && !self.v_down;
+                    self.v_down = pressed;
+                }
+                _ => {}
+            }
+        }
+        let busy = self.screen != Screen::Editor
+            || !matches!(self.dialog, Dialog::None)
+            || self.transform.is_some()
+            || ctx.wants_keyboard_input();
+        if busy {
+            return;
+        }
+        if copy {
+            self.copy_layer();
+        }
+        if paste {
+            self.paste_clipboard();
+        }
+    }
+
+    /// Each image dropped on the window becomes a new layer.
+    fn handle_dropped_files(&mut self, ctx: &egui::Context) {
+        let files = ctx.input(|i| i.raw.dropped_files.clone());
+        if files.is_empty() {
+            return;
+        }
+        if self.screen != Screen::Editor
+            || !matches!(self.dialog, Dialog::None)
+            || self.transform.is_some()
+        {
+            self.set_status("Open a project before dropping images", true);
+            return;
+        }
+        for path in files.into_iter().filter_map(|f| f.path) {
+            let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+            match self.engine.import_image_as_layer(&path) {
+                Ok(_) => self.set_status(format!("Imported {name}"), false),
+                Err(e) => self.set_status(format!("Could not import {name}: {e}"), true),
+            }
+            self.force_full_upload = true;
         }
     }
 
@@ -1402,6 +1559,13 @@ impl PhotoRustApp {
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
                         ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");
+                        if ui.checkbox(&mut self.layout.snap, "Snap to Canvas").changed() {
+                            let on = if self.layout.snap { "on" } else { "off" };
+                            match self.engine.config_store.save_layout_config(&self.layout) {
+                                Ok(()) => self.set_status(format!("Snap to canvas {on}"), false),
+                                Err(e) => self.set_status(format!("Failed to save setting: {e}"), true),
+                            }
+                        }
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_tools_panel, "Tools Rail");
                         ui.checkbox(&mut self.layout.show_layers_panel, "Right Dock");
@@ -1971,7 +2135,7 @@ impl PhotoRustApp {
 
     fn render_canvas_viewport(&mut self, ui: &mut egui::Ui) {
         let full_rect = ui.available_rect_before_wrap();
-        let ruler_thickness = if self.layout.show_rulers { 20.0 } else { 0.0 };
+        let ruler_thickness = if self.layout.show_rulers { RULER_PX } else { 0.0 };
 
         let viewport_rect = Rect::from_min_max(
             full_rect.min + Vec2::splat(ruler_thickness),
@@ -1989,9 +2153,29 @@ impl PhotoRustApp {
             }
         }
 
+        // Space + drag pans with any tool, without touching the image.
+        let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input();
+        if response.drag_started_by(egui::PointerButton::Primary) {
+            self.space_panning = space;
+        }
+        let pan_mode = if response.dragged() || response.drag_stopped() {
+            self.space_panning
+        } else {
+            space
+        };
+        if pan_mode && response.hovered() {
+            ui.ctx().set_cursor_icon(if response.dragged() {
+                CursorIcon::Grabbing
+            } else {
+                CursorIcon::Grab
+            });
+        }
+
         // Middle-button pan or Hand tool drag
         if response.dragged_by(egui::PointerButton::Middle)
-            || (self.tool == ToolKind::Hand && response.dragged_by(egui::PointerButton::Primary))
+            || (pan_mode && response.dragged_by(egui::PointerButton::Primary))
+            || (!pan_mode
+                && self.tool == ToolKind::Hand && response.dragged_by(egui::PointerButton::Primary))
         {
             self.pan += response.drag_delta();
         }
@@ -2079,7 +2263,9 @@ impl PhotoRustApp {
         };
 
         // Handle Free Transform (Ctrl+T) dashed box & corner handles
-        if self.transform.is_some() {
+        if pan_mode {
+            // The drag belongs to the view.
+        } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
         } else {
             self.handle_canvas_tool_interaction(
@@ -2130,6 +2316,12 @@ impl PhotoRustApp {
         to_canvas: &dyn Fn(Pos2) -> Pos2,
         to_screen: &dyn Fn(Pos2) -> Pos2,
     ) {
+        let (snap, reach) = (self.layout.snap, SNAP_PX / self.zoom);
+        let (cw, ch) = self
+            .engine
+            .check_project()
+            .map_or((0.0, 0.0), |m| (m.width as f32, m.height as f32));
+        let shift = response.ctx.input(|i| i.modifiers.shift);
         let Some(tr) = self.transform.as_mut() else {
             return;
         };
@@ -2184,12 +2376,15 @@ impl PhotoRustApp {
             let dy = cur.y - tr.drag_start_canvas.y;
             let (ox0, oy0, ox1, oy1) = tr.drag_start_dst;
 
-            tr.dst_rect = match handle {
-                TransformHandle::Move => (ox0 + dx, oy0 + dy, ox1 + dx, oy1 + dy),
-                TransformHandle::TopLeft => ((ox0 + dx).min(ox1 - 4.0), (oy0 + dy).min(oy1 - 4.0), ox1, oy1),
-                TransformHandle::TopRight => (ox0, (oy0 + dy).min(oy1 - 4.0), (ox1 + dx).max(ox0 + 4.0), oy1),
-                TransformHandle::BottomLeft => ((ox0 + dx).min(ox1 - 4.0), oy0, ox1, (oy1 + dy).max(oy0 + 4.0)),
-                TransformHandle::BottomRight => (ox0, oy0, (ox1 + dx).max(ox0 + 4.0), (oy1 + dy).max(oy0 + 4.0)),
+            tr.dst_rect = if handle == TransformHandle::Move {
+                let (mut dx, mut dy) = (dx, dy);
+                if snap {
+                    dx += snap_delta(ox0 + dx, ox1 + dx, cw, reach);
+                    dy += snap_delta(oy0 + dy, oy1 + dy, ch, reach);
+                }
+                (ox0 + dx, oy0 + dy, ox1 + dx, oy1 + dy)
+            } else {
+                resize_rect(tr.drag_start_dst, handle, (dx, dy), !shift, snap.then_some((cw, ch, reach)))
             };
 
             if let Some(active) = self.engine.active.as_mut()
@@ -2237,17 +2432,26 @@ impl PhotoRustApp {
                         && let Some(layer) = active.current_layer()
                     {
                         let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
-                        self.move_dragging =
-                            Some((active.active_layer, layer.clone(), to_canvas(start)));
+                        self.move_dragging = Some((
+                            active.active_layer,
+                            layer.clone(),
+                            to_canvas(start),
+                            layer.content_bounds(),
+                        ));
                     }
                 }
                 if response.dragged_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
-                    && let Some((layer_idx, ref src, start_c)) = self.move_dragging
+                    && let Some((layer_idx, ref src, start_c, (x0, y0, x1, y1))) = self.move_dragging
                 {
                     let cur = to_canvas(pos);
-                    let dx = (cur.x - start_c.x).round() as i32;
-                    let dy = (cur.y - start_c.y).round() as i32;
+                    let (mut dx, mut dy) = (cur.x - start_c.x, cur.y - start_c.y);
+                    if self.layout.snap {
+                        let reach = SNAP_PX / self.zoom;
+                        dx += snap_delta(x0 + dx, x1 + dx, cw, reach);
+                        dy += snap_delta(y0 + dy, y1 + dy, ch, reach);
+                    }
+                    let (dx, dy) = (dx.round() as i32, dy.round() as i32);
                     if let Some(active) = self.engine.active.as_mut()
                         && let Some(layer) = active.layers.get_mut(layer_idx)
                     {
@@ -2922,6 +3126,15 @@ impl eframe::App for PhotoRustApp {
         }
 
         self.poll_file_dialog(ctx);
+        // Space would otherwise "click" whichever button was used last.
+        if !ctx.wants_keyboard_input()
+            && ctx.input(|i| i.key_down(egui::Key::Space))
+            && let Some(id) = ctx.memory(|m| m.focused())
+        {
+            ctx.memory_mut(|m| m.surrender_focus(id));
+        }
+        self.handle_dropped_files(ctx);
+        self.handle_clipboard_keys(ctx);
         self.handle_shortcuts(ctx);
 
         match self.screen {
@@ -3128,7 +3341,7 @@ fn draw_rulers(
     let step = candidates
         .iter()
         .copied()
-        .find(|&s| s * zoom >= 48.0)
+        .find(|&s| s * zoom >= 64.0)
         .unwrap_or(500.0);
 
     // Top horizontal ruler ticks
@@ -3141,14 +3354,14 @@ fn draw_rulers(
             continue;
         }
         painter.line_segment(
-            [Pos2::new(sx, top_bar.bottom() - 6.0), Pos2::new(sx, top_bar.bottom())],
+            [Pos2::new(sx, top_bar.bottom() - 9.0), Pos2::new(sx, top_bar.bottom())],
             Stroke::new(1.0_f32, tick_col),
         );
         painter.text(
             Pos2::new(sx + 2.0, top_bar.top() + 2.0),
             egui::Align2::LEFT_TOP,
             format!("{:.0}", px),
-            egui::FontId::monospace(9.0),
+            egui::FontId::monospace(13.0),
             tick_col,
         );
     }
@@ -3163,14 +3376,14 @@ fn draw_rulers(
             continue;
         }
         painter.line_segment(
-            [Pos2::new(left_bar.right() - 6.0, sy), Pos2::new(left_bar.right(), sy)],
+            [Pos2::new(left_bar.right() - 9.0, sy), Pos2::new(left_bar.right(), sy)],
             Stroke::new(1.0_f32, tick_col),
         );
         painter.text(
             Pos2::new(left_bar.left() + 1.0, sy + 1.0),
             egui::Align2::LEFT_TOP,
             format!("{:.0}", py),
-            egui::FontId::monospace(8.5),
+            egui::FontId::monospace(13.0),
             tick_col,
         );
     }

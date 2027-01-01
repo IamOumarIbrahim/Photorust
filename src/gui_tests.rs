@@ -183,3 +183,77 @@ fn new_project_asks_before_closing_the_open_one() {
     assert_eq!(h.state().screen, Screen::CanvasPicker);
     assert_eq!(h.state().projects_cache.len(), 1);
 }
+
+fn filled_square(h: &mut App) {
+    key(h, Key::R, Modifiers::NONE);
+    h.state_mut().shape_filled = true;
+    h.state_mut().engine.add_layer(None).unwrap();
+    drag(h, (50.0, 50.0), (89.0, 89.0));
+}
+
+fn bounds(h: &App) -> (f32, f32, f32, f32) {
+    h.state().engine.active.as_ref().unwrap().current_layer().unwrap().content_bounds()
+}
+
+#[test]
+fn move_snaps_to_the_canvas_edge_only_when_enabled() {
+    for (snap, left) in [(true, 0.0), (false, 3.0)] {
+        let mut h = app(if snap { "snap_on" } else { "snap_off" });
+        h.state_mut().layout.snap = snap;
+        filled_square(&mut h);
+        key(&mut h, Key::V, Modifiers::NONE);
+        drag(&mut h, (70.0, 70.0), (23.0, 70.0));
+        assert_eq!(bounds(&h).0, left, "snap={snap}");
+    }
+}
+
+#[test]
+fn transform_keeps_ratio_unless_shift_is_held() {
+    for shift in [false, true] {
+        let mut h = app(if shift { "free" } else { "ratio" });
+        h.state_mut().layout.snap = false;
+        filled_square(&mut h);
+        key(&mut h, Key::T, Modifiers::CTRL);
+        if shift {
+            h.input_mut().modifiers = Modifiers::SHIFT;
+        }
+        drag(&mut h, (90.0, 90.0), (170.0, 110.0));
+        h.input_mut().modifiers = Modifiers::NONE;
+        key(&mut h, Key::Enter, Modifiers::NONE);
+        let (x0, y0, x1, y1) = bounds(&h);
+        assert_eq!((x1 - x0, y1 - y0), if shift { (120.0, 60.0) } else { (120.0, 120.0) });
+    }
+}
+
+#[test]
+fn space_drag_pans_and_leaves_the_image_alone() {
+    let mut h = app("pan");
+    for tool in [Key::B, Key::V] {
+        key(&mut h, tool, Modifiers::NONE);
+        let before = (h.state().pan, px(&mut h, 60, 60), bounds(&h));
+        h.input_mut().events.push(Event::Key {
+            key: Key::Space,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        });
+        h.step();
+        drag(&mut h, (60.0, 60.0), (120.0, 60.0));
+        assert_ne!(h.state().pan, before.0);
+        assert_eq!((px(&mut h, 60, 60), bounds(&h)), (before.1, before.2));
+        key(&mut h, Key::Space, Modifiers::NONE);
+    }
+}
+
+#[test]
+fn dropped_image_becomes_a_layer() {
+    let mut h = app("drop");
+    let path = std::env::temp_dir().join(format!("photorust_drop_{}.png", std::process::id()));
+    image::RgbaImage::from_pixel(10, 10, image::Rgba([1, 2, 3, 255])).save(&path).unwrap();
+    h.input_mut().dropped_files.push(egui::DroppedFile { path: Some(path.clone()), ..Default::default() });
+    steps(&mut h);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), 2);
+    assert_eq!(px(&mut h, 100, 100), [1, 2, 3]);
+    std::fs::remove_file(path).unwrap();
+}

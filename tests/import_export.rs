@@ -135,3 +135,17 @@ fn test_adjustments_hue_posterize_threshold_exact_values() {
     let thr = |v| run([v, v, v, 255], Adjustments { threshold: 128, ..d() })[0];
     assert_eq!((thr(127), thr(128)), (0, 255));
 }
+
+#[test]
+fn test_paste_lands_on_active_layer_and_undoes() {
+    let (root, mut eng) = engine("paste");
+    let big = [7, 8, 9, 255].repeat(100 * 10);
+    eng.paste_onto_active(100, 10, &big).unwrap();
+    let a = eng.active.as_ref().unwrap();
+    assert_eq!(a.layers.len(), 1);
+    assert_eq!(a.layers[0].content_bounds(), (-18.0, 27.0, 82.0, 37.0));
+    assert!(eng.paste_onto_active(2, 2, &[0; 3]).is_err());
+    assert!(eng.undo());
+    assert_eq!(eng.active.as_ref().unwrap().layers[0].width, 64);
+    std::fs::remove_dir_all(root).unwrap();
+}

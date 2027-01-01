@@ -670,6 +670,11 @@ impl Layer {
         let (bx0, by0, bx1, by1) = self.content_bounds();
         let (x0, y0) = ((bx0 as i32).min(0), (by0 as i32).min(0));
         let (x1, y1) = ((bx1 as i32).max(cw as i32), (by1 as i32).max(ch as i32));
+        self.reframe(x0, y0, x1, y1);
+    }
+
+    /// Moves the buffer to the canvas-coordinate frame `x0..x1`, `y0..y1`, keeping overlapping pixels.
+    pub fn reframe(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) {
         let (w, h) = ((x1 - x0) as u32, (y1 - y0) as u32);
         if (x0, y0, w, h) == (self.x, self.y, self.width, self.height) {
             return;
@@ -771,6 +776,21 @@ impl Layer {
         }
         changed
     }
+}
+
+/// Offset that snaps the span `lo..hi` (either edge or its center) to the start,
+/// middle or end of `0..size`. Zero when nothing is within `reach`.
+pub fn snap_delta(lo: f32, hi: f32, size: f32, reach: f32) -> f32 {
+    let mut best: Option<f32> = None;
+    for target in [0.0, size * 0.5, size] {
+        for edge in [lo, (lo + hi) * 0.5, hi] {
+            let d = target - edge;
+            if d.abs() <= reach && best.is_none_or(|b| d.abs() < b.abs()) {
+                best = Some(d);
+            }
+        }
+    }
+    best.unwrap_or(0.0)
 }
 
 #[derive(Debug, Clone, Default)]

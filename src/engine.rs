@@ -623,6 +623,32 @@ impl RustEngine {
         Ok(insert_at)
     }
 
+    /// Blends an RGBA8 image onto the active layer, centered on the canvas.
+    pub fn paste_onto_active(&mut self, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+        if w == 0 || h == 0 || rgba.len() != w as usize * h as usize * 4 {
+            return Err(PhotoRustError::InvalidCanvasSize { width: w, height: h });
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let ox = (active.meta.width as i32 - w as i32) / 2;
+        let oy = (active.meta.height as i32 - h as i32) / 2;
+        if let Some(layer) = active.current_layer_mut() {
+            layer.reframe(
+                layer.x.min(ox),
+                layer.y.min(oy),
+                (layer.x + layer.width as i32).max(ox + w as i32),
+                (layer.y + layer.height as i32).max(oy + h as i32),
+            );
+            let (dx, dy) = ((ox - layer.x) as u32, (oy - layer.y) as u32);
+            for (i, p) in rgba.chunks_exact(4).enumerate() {
+                let (x, y) = (i as u32 % w, i as u32 / w);
+                layer.blend_pixel(dx + x, dy + y, [p[0], p[1], p[2], p[3]], 1.0);
+            }
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     pub fn export_flattened(&mut self, path: &Path) -> Result<()> {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let w = active.meta.width;
