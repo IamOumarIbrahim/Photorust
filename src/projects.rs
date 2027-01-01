@@ -19,6 +19,16 @@ pub struct ProjectMeta {
     pub layer_count: usize,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    /// Pixels per inch, used by Print Size.
+    #[serde(default = "default_resolution")]
+    pub resolution: f32,
+}
+
+/// Also what projects saved before resolution existed open with.
+pub const DEFAULT_RESOLUTION: f32 = 72.0;
+
+fn default_resolution() -> f32 {
+    DEFAULT_RESOLUTION
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

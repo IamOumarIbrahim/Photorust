@@ -212,7 +212,7 @@ fn deleted_projects_can_be_restored_or_purged() {
     let _ = std::fs::remove_dir_all(&root);
     let store = ProjectsStore::new(root.clone());
     let now = chrono::Utc::now();
-    let meta = ProjectMeta { id: "a".into(), name: "A".into(), width: 2, height: 2, background: [255; 4], layer_count: 1, created_at: now, updated_at: now };
+    let meta = ProjectMeta { id: "a".into(), name: "A".into(), width: 2, height: 2, background: [255; 4], layer_count: 1, created_at: now, updated_at: now, resolution: 72.0 };
     let layer = Layer::new_filled("l".into(), "Background".into(), 2, 2, [255; 4]);
     store.add_project(&meta, &[layer]).unwrap();
 

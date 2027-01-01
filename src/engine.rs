@@ -65,6 +65,7 @@ pub(crate) struct Snapshot {
     guides: Vec<Guide>,
     active_layer: usize,
     size: (u32, u32),
+    resolution: f32,
     /// Set only for steps that moved the selection, so that undo moves it back.
     selection: Option<Option<Selection>>,
 }
@@ -140,7 +141,7 @@ impl ActiveProject {
     }
 
     fn snapshot(&self, name: &'static str) -> Snapshot {
-        Snapshot { name, layers: self.layers.clone(), channels: self.channels.clone(), guides: self.guides.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), selection: None }
+        Snapshot { name, layers: self.layers.clone(), channels: self.channels.clone(), guides: self.guides.clone(), active_layer: self.active_layer, size: (self.meta.width, self.meta.height), resolution: self.meta.resolution, selection: None }
     }
 
     fn restore(&mut self, s: Snapshot) {
@@ -148,6 +149,7 @@ impl ActiveProject {
             self.selection = None;
         }
         (self.meta.width, self.meta.height) = s.size;
+        self.meta.resolution = s.resolution;
         if let Some(selection) = s.selection {
             self.selection = selection;
         }
@@ -346,6 +348,7 @@ impl RustEngine {
             layer_count: 1,
             created_at: now,
             updated_at: now,
+            resolution: crate::projects::DEFAULT_RESOLUTION,
         };
 
         let mut bg_layer = Layer::new_filled(
@@ -850,6 +853,21 @@ impl RustEngine {
     pub fn parked_pictures(&self) -> Vec<(usize, String, u32, u32, Vec<u8>)> {
         let tab = |i: usize| if i < self.slot { i } else { i + 1 };
         self.others.iter().enumerate().map(|(i, d)| (tab(i), d.meta.id.clone(), d.meta.width, d.meta.height, crate::canvas::composite_layers(d.meta.width, d.meta.height, &d.layers))).collect()
+    }
+
+    pub fn set_resolution(&mut self, ppi: f32) -> Result<()> {
+        let meta = self.check_project().ok_or(PhotoRustError::NoActiveProject)?;
+        if !(1.0..=2400.0).contains(&ppi) {
+            return Err(PhotoRustError::BadResolution(ppi));
+        }
+        if meta.resolution == ppi {
+            return Ok(());
+        }
+        self.push_undo_snapshot("Resolution");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.meta.resolution = ppi;
+        active.mark_dirty();
+        Ok(())
     }
 
     pub fn add_guide(&mut self, vertical: bool, position: i32) -> Result<()> {

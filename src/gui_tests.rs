@@ -2048,3 +2048,25 @@ fn crop_moves_guides_and_drops_those_outside() {
     assert_eq!(guides.len(), 1);
     assert_eq!((guides[0].vertical, guides[0].position), (true, 30));
 }
+
+#[test]
+fn view_print_size_zooms_to_the_printed_size_and_centres() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("printsize");
+    h.state_mut().new_width = 600;
+    h.state_mut().new_height = 600;
+    h.state_mut().new_doc.set_ppi(300.0);
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.run();
+    // Making the document is not an undo step.
+    assert_eq!(h.state().engine.active.as_ref().unwrap().history_len().0, 0);
+    h.state_mut().pan = Vec2::new(30.0, 40.0);
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("Print Size").click();
+    h.run();
+    // 96 screen points to the inch against 300 pixels to the inch.
+    assert_eq!(h.state().zoom, 0.32);
+    assert_eq!(h.state().pan, Vec2::ZERO);
+}

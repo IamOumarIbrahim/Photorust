@@ -843,6 +843,10 @@ impl PhotoRustApp {
         // UML: GUI -> Eng : runProject() -> Config::readConfig() -> projectRunning
         match self.engine.run_project(spec) {
             Ok(_engine_cfg) => {
+                // Part of the new document, so not an undo step.
+                if let Some(active) = self.engine.active.as_mut() {
+                    active.meta.resolution = self.new_doc.resolution();
+                }
                 self.enter_new_project(ctx);
                 self.set_status("Project created — ready to edit", false);
             }
@@ -1021,6 +1025,14 @@ impl PhotoRustApp {
         let a = self.engine.active.as_ref()?;
         let mark = if a.dirty { "*" } else { "" };
         Some(format!("{} @ {:.1}% (RGB/8{mark})", a.meta.name, self.zoom * 100.0))
+    }
+
+    /// View > Print Size, taking the screen as 96 points to the inch.
+    fn print_size(&mut self) {
+        if let Some(meta) = self.engine.check_project() {
+            self.zoom = (96.0 / meta.resolution).clamp(0.05, 16.0);
+            self.pan = Vec2::ZERO;
+        }
     }
 
     fn fit_zoom_for_default(&self) -> f32 {
@@ -1845,6 +1857,9 @@ impl PhotoRustApp {
                         if ui.button("200%").clicked() {
                             self.zoom = 2.0;
                             self.pan = Vec2::ZERO;
+                        }
+                        if ui.button("Print Size").clicked() {
+                            self.print_size();
                         }
                         ui.separator();
                         ui.menu_button("Screen Mode", |ui| {

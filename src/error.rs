@@ -20,6 +20,8 @@ pub enum PhotoRustError {
     #[error("Project not found: {0}")]
     ProjectNotFound(String),
 
+    #[error("Resolution {0} is outside 1 to 2400 pixels per inch")]
+    BadResolution(f32),
     #[error("A guide at {position} px is outside the canvas (0 to {limit})")]
     GuideOutside { position: i32, limit: i32 },
 

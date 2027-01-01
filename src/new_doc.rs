@@ -60,6 +60,20 @@ impl Default for NewDoc {
     }
 }
 
+impl NewDoc {
+    /// Pixels per inch for the next document.
+    pub(super) fn resolution(&self) -> f32 {
+        self.ppi.clamp(1.0, 2400.0)
+    }
+}
+
+#[cfg(test)]
+impl NewDoc {
+    pub(super) fn set_ppi(&mut self, ppi: f32) {
+        self.ppi = ppi;
+    }
+}
+
 const TABS: [&str; 7] = ["Recent", "Photo", "Print", "Art & Illustration", "Web", "Mobile", "Film & Video"];
 
 type Preset = (&'static str, u32, u32, f32);

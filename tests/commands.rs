@@ -590,3 +590,23 @@ fn guides_are_added_undone_cleared_and_saved() {
     ok(&mut again, json!({"cmd":"open","project_id":id}));
     assert_eq!(ok(&mut again, json!({"cmd":"state"}))["guides"], both);
 }
+
+#[test]
+fn resolution_is_set_checked_undone_and_saved() {
+    let dir = temp("resolution");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["resolution"], json!(72.0));
+    ok(&mut s, json!({"cmd":"set_resolution","ppi":300.0}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["resolution"], json!(300.0));
+    err(&mut s, json!({"cmd":"set_resolution","ppi":0.5}));
+    err(&mut s, json!({"cmd":"set_resolution","ppi":2401.0}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["resolution"], json!(72.0));
+    ok(&mut s, json!({"cmd":"set_resolution","ppi":1.0}));
+    ok(&mut s, json!({"cmd":"set_resolution","ppi":2400.0}));
+    let id = ok(&mut s, json!({"cmd":"save"}))["project_id"].as_str().expect("save replies with project_id").to_string();
+    let mut again = session(&dir);
+    ok(&mut again, json!({"cmd":"open","project_id":id}));
+    assert_eq!(ok(&mut again, json!({"cmd":"state"}))["resolution"], json!(2400.0));
+}

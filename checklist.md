@@ -151,7 +151,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Match Font, local fonts only (188)
 - [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing
 - [ ] Keyboard shortcuts editor (163, verify)
-- [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides and Show Guides done; Print Size (needs document resolution), proof, dragging, locking and snapping to guides missing
+- [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides and Print Size done; proof, dragging, locking and snapping to guides missing
 - [ ] Preferences: export and file handling (186, 191)
 - [ ] Image > Mode: bit depth and color mode (193)
 - [ ] PDF export, PDF presentation and batch Image Processor (157, 158, 162)

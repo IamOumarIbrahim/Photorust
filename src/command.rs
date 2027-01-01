@@ -106,6 +106,7 @@ pub enum Command {
     /// `position` in canvas pixels from the left (vertical) or top.
     AddGuide { vertical: bool, position: i32 },
     ClearGuides {},
+    SetResolution { ppi: f32 },
     ApplyFilter { layer: String, filter: Filter },
     AddAdjustment { filter: Filter },
     Undo {},
@@ -335,6 +336,9 @@ impl Session {
             Command::AddGuide { vertical, position } => {
                 self.engine.add_guide(vertical, position).map_err(text)?;
             }
+            Command::SetResolution { ppi } => {
+                self.engine.set_resolution(ppi).map_err(text)?;
+            }
             Command::ClearGuides {} => {
                 self.document()?;
                 self.engine.clear_guides();
@@ -405,7 +409,7 @@ impl Session {
         let (done, _) = a.history_len();
         Ok(json!({
             "project_id": a.meta.id, "name": a.meta.name, "width": a.meta.width, "height": a.meta.height,
-            "active_layer": a.current_layer().map(|l| l.id.clone()), "layers": layers, "selection": selection, "guides": a.guides,
+            "active_layer": a.current_layer().map(|l| l.id.clone()), "layers": layers, "selection": selection, "guides": a.guides, "resolution": a.meta.resolution,
             "history": a.history_names()[..done], "can_redo": a.can_redo(),
         }))
     }
