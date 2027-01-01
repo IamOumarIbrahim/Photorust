@@ -69,6 +69,8 @@ mod compare;
 mod warp_ui;
 #[path = "pen_ui.rs"]
 mod pen_ui;
+#[path = "timelapse_ui.rs"]
+mod timelapse_ui;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -221,6 +223,7 @@ enum FileDialogKind {
     /// An image file opened as a new project.
     Open,
     SaveAs,
+    Timelapse,
 }
 
 #[derive(Debug)]
@@ -349,6 +352,8 @@ pub struct PhotoRustApp {
     compare: Option<compare::Compare>,
     warp: Option<warp_ui::Warping>,
     pen_drag: Option<pen_ui::PenDrag>,
+    show_timelapse: bool,
+    timelapse_speed: f32,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
     /// Font list search text and class.
@@ -531,6 +536,8 @@ impl PhotoRustApp {
             compare: None,
             warp: None,
             pen_drag: None,
+            show_timelapse: false,
+            timelapse_speed: 1.0,
             tiled: false,
             font_search: Default::default(),
             layer_angle: 0.0,
@@ -1061,7 +1068,8 @@ impl PhotoRustApp {
     fn document_title(&self) -> Option<String> {
         let a = self.engine.active.as_ref()?;
         let mark = if a.dirty { "*" } else { "" };
-        Some(format!("{} @ {:.1}% (RGB/8{mark})", a.meta.name, self.zoom * 100.0))
+        let rec = if a.timelapse.as_ref().is_some_and(|t| t.recording) { "\u{25cf} " } else { "" };
+        Some(format!("{rec}{} @ {:.1}% (RGB/8{mark})", a.meta.name, self.zoom * 100.0))
     }
 
     /// View > Print Size, taking the screen as 96 points to the inch.
@@ -1199,6 +1207,7 @@ impl PhotoRustApp {
         }
         let default_ext = match kind {
             FileDialogKind::SaveAs => "psd".to_string(),
+            FileDialogKind::Timelapse => "mp4".to_string(),
             _ => self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone()),
         };
         let project_name = self
@@ -1213,8 +1222,12 @@ impl PhotoRustApp {
         thread::spawn(move || {
             let path = match kind {
                 FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
-                FileDialogKind::Export | FileDialogKind::SaveAs => {
-                    let title = if kind == FileDialogKind::SaveAs { "Save As" } else { "Export Image" };
+                FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::Timelapse => {
+                    let title = match kind {
+                        FileDialogKind::SaveAs => "Save As",
+                        FileDialogKind::Timelapse => "Export Timelapse",
+                        _ => "Export Image",
+                    };
                     let start = dirs::picture_dir()
                         .or_else(dirs::home_dir)
                         .unwrap_or_else(|| PathBuf::from("."))
@@ -1250,6 +1263,7 @@ impl PhotoRustApp {
             match res.kind {
                 FileDialogKind::Open => self.open_image_file(&path, ctx),
                 FileDialogKind::SaveAs => self.save_as(path),
+                FileDialogKind::Timelapse => self.export_timelapse_to(path),
                 FileDialogKind::Import => match self.engine.import_image_as_layer(&path) {
                     Ok(_) => {
                         self.force_full_upload = true;
@@ -3725,6 +3739,7 @@ impl eframe::App for PhotoRustApp {
         self.render_preferences(ctx);
         self.render_size_dialog(ctx);
         self.render_export_dialog(ctx);
+        self.render_timelapse(ctx);
         self.render_dialogs(ctx);
         // Tab toggled the panels, so it must not also move keyboard focus.
         if std::mem::take(&mut self.tab_used) {
@@ -4217,7 +4232,7 @@ fn run_save_dialog(start_path: &PathBuf, title: &str) -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getsavefilename")
         .arg(start_path)
-        .arg("Photoshop (*.psd);;PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)")
+        .arg(if start_path.extension().is_some_and(|x| x == "mp4") { "MP4 Video (*.mp4)" } else { "Photoshop (*.psd);;PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)" })
         .arg("--title")
         .arg(title)
         .output()

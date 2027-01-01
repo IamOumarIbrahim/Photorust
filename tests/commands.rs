@@ -768,3 +768,47 @@ fn a_pen_path_becomes_a_selection_with_straight_and_curved_sides() {
     ok(&mut s, json!({"cmd":"clear_path"}));
     assert!(err(&mut s, json!({"cmd":"path_to_selection"})).contains("path"));
 }
+
+#[test]
+fn a_timelapse_records_each_edit_and_exports_a_video() {
+    let dir = temp("timelapse");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    let video = dir.join("t.mp4");
+    assert!(err(&mut s, json!({"cmd":"export_timelapse","path":video})).contains("timelapse"));
+    assert!(err(&mut s, json!({"cmd":"timelapse_pause"})).contains("timelapse"));
+    ok(&mut s, json!({"cmd":"timelapse_start"}));
+    for color in [[255, 0, 0], [0, 0, 255]] {
+        ok(&mut s, json!({"cmd":"fill","layer":layer,"color":color}));
+    }
+    assert_eq!(ok(&mut s, json!({"cmd":"timelapse_pause"}))["frames"], 3);
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[0,255,0]}));
+    assert!(err(&mut s, json!({"cmd":"export_timelapse","path":video,"speed":0})).contains("Speed"));
+    // White, red and blue, then the last one held for a second at 5 frames a second.
+    assert_eq!(ok(&mut s, json!({"cmd":"export_timelapse","path":video,"speed":1}))["frames"], 3);
+    let probe = Process::new("ffprobe")
+        .args(["-v", "error", "-count_frames", "-show_entries", "stream=width,height,nb_read_frames", "-of", "csv=p=0"])
+        .arg(&video).output().unwrap();
+    assert_eq!(String::from_utf8_lossy(&probe.stdout).trim(), "64,32,8");
+    let last = dir.join("last.png");
+    assert!(Process::new("ffmpeg").args(["-v", "error", "-sseof", "-0.2", "-i"]).arg(&video)
+        .args(["-frames:v", "1"]).arg(&last).status().unwrap().success());
+    let [r, g, b] = image::open(last).unwrap().to_rgb8().get_pixel(10, 10).0;
+    assert!(r < 40 && g < 40 && b > 215, "{r} {g} {b}");
+    assert!(err(&mut s, json!({"cmd":"export_timelapse","path":video})).contains("exists"));
+    assert!(err(&mut s, json!({"cmd":"export_timelapse","path":dir.join("t.png")})).contains("mp4"));
+}
+
+#[test]
+fn recording_a_frame_leaves_the_canvas_still_to_be_redrawn() {
+    let dir = temp("timelapse_redraw");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    ok(&mut s, json!({"cmd":"timelapse_start"}));
+    s.engine.active.as_mut().unwrap().sync_composite();
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[255,0,0]}));
+    ok(&mut s, json!({"cmd":"timelapse_pause"}));
+    assert!(s.engine.active.as_mut().unwrap().sync_composite().is_some());
+}

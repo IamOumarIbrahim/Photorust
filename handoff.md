@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.38.0. Pen tool (P): src/path.rs, src/pen_ui.rs, set_path, path_to_selection and clear_path commands. The path is not saved, not undone and does not follow crop or resize; no Paths panel. Checked in an offscreen render, not by hand.
+Latest: 0.39.0. Window > Timelapse (src/timelapse.rs, src/timelapse_ui.rs, three commands). Frames are held in memory; capture runs on the UI thread (about 0.2 s for a 12 MP frame in release, not counting compositing), so a background thread is the next improvement. Window checked in an offscreen render, not by hand.
+
+Before that: 0.38.0. Pen tool (P): src/path.rs, src/pen_ui.rs, set_path, path_to_selection and clear_path commands. The path is not saved, not undone and does not follow crop or resize; no Paths panel. Checked in an offscreen render, not by hand.
 
 Before that: 0.37.0. Edit > Warp, a 4 by 4 mesh (src/warp.rs, src/warp_ui.rs, warp command). No presets or splits; a layer mask stays unbent. Mesh checked in an offscreen render, not by hand.
 

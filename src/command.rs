@@ -51,6 +51,11 @@ pub enum Command {
     /// without `in` or `out` that side is straight.
     SetPath { anchors: Vec<crate::path::Anchor>, #[serde(default)] closed: bool },
     ClearPath {},
+    /// Records one frame per edit from now on; also resumes.
+    TimelapseStart {},
+    TimelapsePause {},
+    /// Writes the recorded frames as an MP4; `speed` 1 shows 5 edits a second.
+    ExportTimelapse { path: PathBuf, speed: Option<f32>, #[serde(default)] overwrite: bool },
     /// Selects the inside of the work path.
     PathToSelection {},
     /// Keeps the selection as an alpha channel; replies with its `name`.
@@ -275,6 +280,14 @@ impl Session {
                 if let Some(a) = self.engine.active.as_mut() {
                     a.path = None;
                 }
+            }
+            Command::TimelapseStart {} => return Ok(json!({ "frames": self.engine.timelapse_start().map_err(text)? })),
+            Command::TimelapsePause {} => return Ok(json!({ "frames": self.engine.timelapse_pause().map_err(text)? })),
+            Command::ExportTimelapse { path, speed, overwrite } => {
+                if !overwrite && path.exists() {
+                    return Err(format!("{} already exists", path.display()));
+                }
+                return Ok(json!({ "frames": self.engine.export_timelapse(&path, speed.unwrap_or(1.0)).map_err(text)? }));
             }
             Command::PathToSelection {} => self.engine.select_path().map_err(text)?,
             Command::SaveSelection { name } => {

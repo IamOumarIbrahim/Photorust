@@ -2285,3 +2285,19 @@ fn pen_puts_the_anchor_under_the_pointer_in_a_flipped_view() {
     drag(&mut h, (40.0, 40.0), (40.0, 40.0));
     assert_eq!(anchor(&h, 0)[0], [160, 40]);
 }
+
+#[test]
+fn the_timelapse_panel_records_strokes_until_paused() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("timelapse");
+    h.state_mut().show_timelapse = true;
+    steps(&mut h);
+    h.get_by_label("Start").click();
+    steps(&mut h);
+    key(&mut h, Key::B, Modifiers::NONE);
+    drag(&mut h, (50.0, 100.0), (150.0, 100.0));
+    h.get_by_label("Pause").click();
+    steps(&mut h);
+    assert!(h.query_by_label("2 frames").is_some());
+    assert!(h.query_by_label("Resume").is_some());
+}

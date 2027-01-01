@@ -1,5 +1,6 @@
 pub mod brush;
 pub mod warp;
+pub mod timelapse;
 pub mod path;
 pub mod canvas;
 pub mod command;

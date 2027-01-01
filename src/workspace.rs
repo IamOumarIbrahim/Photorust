@@ -230,6 +230,9 @@ impl PhotoRustApp {
 
     pub(super) fn window_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Window", |ui| {
+            if ui.checkbox(&mut self.show_timelapse, "Timelapse").clicked() {
+                ui.close_menu();
+            }
             ui.menu_button("Arrange", |ui| {
                 if ui.button("Tile All Vertically").clicked() {
                     (self.tiled, self.tiled_rows) = (true, false);

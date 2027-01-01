@@ -97,6 +97,7 @@ pub struct ActiveProject {
     pub guides: Vec<Guide>,
     /// The Pen tool's work path. Not saved and not an undo step.
     pub path: Option<crate::path::VectorPath>,
+    pub timelapse: Option<crate::timelapse::Timelapse>,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
@@ -387,6 +388,7 @@ impl RustEngine {
             snapshots_made: 0,
             guides: Vec::new(),
             path: None,
+            timelapse: None,
             channels: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
@@ -470,6 +472,7 @@ impl RustEngine {
             channels,
             guides,
             path: None,
+            timelapse: None,
             redo_stack: Vec::new(),
             layer_counter,
             task: None,
@@ -570,6 +573,7 @@ impl RustEngine {
     pub fn push_undo_snapshot(&mut self, name: &'static str) {
         // A pending adjustment preview becomes its own undo step before any other edit.
         self.commit_live_preview();
+        self.record_frame();
         let max_steps = self.config.max_undo_steps.max(1);
         if let Some(active) = self.active.as_mut() {
             let now = active.snapshot(name);
@@ -834,6 +838,48 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Adds the picture as it is now to a running timelapse.
+    fn record_frame(&mut self) {
+        let Some(active) = self.active.as_mut() else { return };
+        if !active.timelapse.as_ref().is_some_and(|t| t.recording) {
+            return;
+        }
+        // Compositing here must not use up what the canvas still has to redraw.
+        let pending = (active.composite_dirty, active.dirty_rect);
+        active.composite();
+        (active.composite_dirty, active.dirty_rect) = pending;
+        let (w, h) = (active.meta.width, active.meta.height);
+        if let Some(t) = active.timelapse.as_mut() {
+            t.capture(w, h, &active.composite_cache);
+        }
+    }
+
+    /// Starts or resumes recording; replies with the frame count.
+    pub fn timelapse_start(&mut self) -> Result<usize> {
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.timelapse.get_or_insert_default().recording = true;
+        self.record_frame();
+        Ok(self.timelapse_frames())
+    }
+
+    pub fn timelapse_pause(&mut self) -> Result<usize> {
+        self.record_frame();
+        let t = self.active.as_mut().and_then(|a| a.timelapse.as_mut()).ok_or_else(no_timelapse)?;
+        t.recording = false;
+        Ok(t.len())
+    }
+
+    fn timelapse_frames(&self) -> usize {
+        self.active.as_ref().and_then(|a| a.timelapse.as_ref()).map_or(0, |t| t.len())
+    }
+
+    pub fn export_timelapse(&mut self, path: &Path, speed: f32) -> Result<usize> {
+        self.record_frame();
+        let t = self.active.as_ref().and_then(|a| a.timelapse.as_ref()).ok_or_else(no_timelapse)?;
+        t.export(path, speed).map_err(PhotoRustError::Timelapse)?;
+        Ok(t.len())
+    }
+
     /// Selects the pixels inside the work path; an open path is closed by a straight side.
     pub fn select_path(&mut self) -> Result<()> {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
@@ -1022,6 +1068,7 @@ impl RustEngine {
 
     pub fn undo(&mut self) -> bool {
         self.commit_live_preview();
+        self.record_frame();
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.undo_stack.pop()
         {
@@ -1036,6 +1083,7 @@ impl RustEngine {
 
     pub fn redo(&mut self) -> bool {
         self.commit_live_preview();
+        self.record_frame();
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.redo_stack.pop()
         {
@@ -1760,4 +1808,8 @@ fn generate_id(prefix: &str) -> String {
         .map(|d| d.as_nanos())
         .unwrap_or(0);
     format!("{prefix}-{nanos:x}")
+}
+
+fn no_timelapse() -> PhotoRustError {
+    PhotoRustError::Timelapse("No timelapse has been started".to_string())
 }

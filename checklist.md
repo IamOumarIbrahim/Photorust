@@ -64,7 +64,7 @@ A box is ticked only when a test passes for it.
 - [x] Layers right-click menu matches screen 71: no smart objects, artboards, linking, PNG quick export or colour labels
 - [x] Blend mode list matches screen 74
 - [x] Quick compare: View > Quick Compare, left/right, top/bottom and single view against the picture as opened
-- [ ] Timelapse
+- [x] Timelapse: start, pause, resume and MP4 export at 0.5x to 4x (timelapse_start, timelapse_pause, export_timelapse commands); no export preview or "Created with" mark, frames are not saved with the document
 - [ ] Camera Raw
 
 ## Batch 6: screens 82 to 99 (2026 video)
