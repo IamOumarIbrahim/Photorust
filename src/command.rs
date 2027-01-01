@@ -36,6 +36,10 @@ pub enum Command {
     /// `opacity` from 0 to 1.
     SetOpacity { layer: String, opacity: f32 },
     SetBlendMode { layer: String, mode: BlendMode },
+    /// Returns a group to Pass Through.
+    SetPassThrough { layer: String },
+    /// Puts the layer into a new group.
+    GroupLayer { layer: String },
     /// Corners in canvas pixels.
     DrawShape {
         layer: String,
@@ -164,6 +168,20 @@ impl Session {
                 style.blend = mode;
                 self.engine.set_layer_style(idx, style).map_err(text)?;
             }
+            Command::SetPassThrough { layer } => {
+                let idx = self.index(&layer)?;
+                if !self.document()?.layers[idx].group {
+                    return Err("Only a group can be Pass Through".to_string());
+                }
+                self.engine.set_pass_through(idx).map_err(text)?;
+            }
+            Command::GroupLayer { layer } => {
+                let idx = self.index(&layer)?;
+                if let Some(a) = self.engine.active.as_mut() {
+                    a.active_layer = idx;
+                }
+                self.engine.group_active_layer().map_err(text)?;
+            }
             Command::DrawShape { layer, shape, x0, y0, x1, y1, color, filled, stroke } => {
                 let stroke = stroke.unwrap_or(1);
                 if [x0, y0, x1, y1].iter().any(|v| v.unsigned_abs() > MAX_COORDINATE as u32) || !(1..=1000).contains(&stroke) {
@@ -228,7 +246,7 @@ impl Session {
                 };
                 json!({
                     "id": l.id, "name": l.name, "kind": kind, "visible": l.visible, "locked": l.locked,
-                    "opacity": l.opacity, "parent": l.parent, "x": l.x, "y": l.y, "width": l.width, "height": l.height,
+                    "opacity": l.opacity, "pass_through": l.group && !l.isolated, "parent": l.parent, "x": l.x, "y": l.y, "width": l.width, "height": l.height,
                 })
             })
             .collect();

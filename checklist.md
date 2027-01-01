@@ -116,7 +116,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Light adjustment layer: exposure, contrast, highlights, shadows, whites, blacks (141)
 - [ ] Type properties: dynamic fit and path layouts (142)
 - [x] White balance picker in Color and vibrance (143, replaces 83)
-- [ ] Layer groups: Pass Through blend mode and group opacity (144, verify)
+- [x] Layer groups: Pass Through blend mode and group opacity (144)
 - [ ] Customize the save format list (145; extends Save format options)
 - [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154)
 - [ ] Camera Raw glow: style, range, spread, warmth, direction (147)

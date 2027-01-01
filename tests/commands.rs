@@ -299,3 +299,81 @@ fn opacity_and_blend_mode_are_checked_and_undoable() {
     err(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":0.5}));
     err(&mut s, json!({"cmd":"set_blend_mode","layer":layer,"mode":"Multiply"}));
 }
+
+fn box_in(layer: &str, color: [u8; 4]) -> Value {
+    json!({"cmd":"draw_shape","layer":layer,"shape":"rect","x0":4,"y0":4,"x1":20,"y1":20,"color":color,"filled":true})
+}
+
+fn doc_on(s: &mut Session, background: [u8; 4]) {
+    ok(s, json!({"cmd":"create","name":"g","width":64,"height":32,"background":background}));
+}
+
+/// Puts `layer` in a new group and returns the group's id.
+fn group(s: &mut Session, layer: &str) -> String {
+    ok(s, json!({"cmd":"group_layer","layer":layer}));
+    let state = ok(s, json!({"cmd":"state"}));
+    let found = state["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "group").unwrap().clone();
+    assert_eq!(found["pass_through"], true, "a new group is Pass Through");
+    found["id"].as_str().unwrap().to_string()
+}
+
+#[test]
+fn group_opacity_fades_the_group_as_one_picture() {
+    let dir = temp("group-opacity");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let red = add(&mut s);
+    ok(&mut s, box_in(&red, [255, 0, 0, 255]));
+    let g = group(&mut s, &red);
+    let blue = add(&mut s);
+    ok(&mut s, box_in(&blue, [0, 0, 255, 255]));
+    let state = ok(&mut s, json!({"cmd":"state"}));
+    assert!(state["layers"].as_array().unwrap().iter().any(|l| l["id"] == blue && l["parent"] == g));
+    ok(&mut s, json!({"cmd":"set_opacity","layer":g,"opacity":0.5}));
+    // Blue hides red inside the group, then the result is half way to white.
+    for mode in [None, Some("Normal")] {
+        if let Some(mode) = mode {
+            ok(&mut s, json!({"cmd":"set_blend_mode","layer":g,"mode":mode}));
+        }
+        assert_eq!(pixel(&mut s, &dir, 10, 10), [128, 128, 255, 255]);
+        assert_eq!(pixel(&mut s, &dir, 40, 10), [255, 255, 255, 255]);
+    }
+}
+
+#[test]
+fn pass_through_lets_member_modes_reach_below_and_other_modes_isolate() {
+    let dir = temp("pass-through");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    let cyan = add(&mut s);
+    ok(&mut s, box_in(&cyan, [0, 255, 255, 255]));
+    ok(&mut s, json!({"cmd":"set_blend_mode","layer":cyan,"mode":"Multiply"}));
+    let g = group(&mut s, &cyan);
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"set_blend_mode","layer":g,"mode":"Normal"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"set_blend_mode","layer":g,"mode":"Multiply"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 40, 10), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"set_pass_through","layer":g}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    let mode_of = |s: &mut Session| {
+        let state = ok(s, json!({"cmd":"state"}));
+        state["layers"].as_array().unwrap().iter().find(|l| l["id"] == g).unwrap()["pass_through"].clone()
+    };
+    assert_eq!(mode_of(&mut s), false);
+    assert!(err(&mut s, json!({"cmd":"set_pass_through","layer":cyan})).contains("group"));
+    // The choice survives PSD both ways.
+    for (pass, name) in [(false, "a.psd"), (true, "b.psd")] {
+        if pass {
+            ok(&mut s, json!({"cmd":"set_pass_through","layer":g}));
+        }
+        let path = dir.join(name);
+        ok(&mut s, json!({"cmd":"export","path":path}));
+        let mut other = session(&dir);
+        ok(&mut other, json!({"cmd":"open","path":path}));
+        let state = ok(&mut other, json!({"cmd":"state"}));
+        let read = state["layers"].as_array().unwrap().iter().find(|l| l["kind"] == "group").unwrap().clone();
+        assert_eq!(read["pass_through"], pass);
+    }
+}

@@ -746,7 +746,22 @@ impl RustEngine {
         }
         self.push_undo_snapshot("Layer Style");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        // Choosing a mode for a group ends Pass Through.
+        active.layers[idx].isolated = active.layers[idx].group;
         active.layers[idx].style = style;
+        active.mark_dirty();
+        Ok(())
+    }
+
+    pub fn set_pass_through(&mut self, idx: usize) -> Result<()> {
+        let layer = self.active.as_ref().and_then(|a| a.layers.get(idx));
+        let layer = layer.ok_or(PhotoRustError::InvalidLayerIndex(idx))?;
+        if layer.locked {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        self.push_undo_snapshot("Blend Change");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        (active.layers[idx].isolated, active.layers[idx].style.blend) = (false, Default::default());
         active.mark_dirty();
         Ok(())
     }

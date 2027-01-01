@@ -12,7 +12,7 @@ Command API: src/command.rs (JSON commands over RustEngine), host src/bin/photor
 tests in tests/commands.rs. addons/mcp/ holds only a Blood proof test. The GUI still calls engine
 methods directly; only shape drawing was moved out of gui.rs for this.
 Not covered by commands yet: painting and retouch tools, selections, masks, type, layer styles,
-groups, clipping, transforms, crop and sizes, paste. The socket host is not built.
+ungrouping, clipping, transforms, crop and sizes, paste. The socket host is not built.
 
 Limits: Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.

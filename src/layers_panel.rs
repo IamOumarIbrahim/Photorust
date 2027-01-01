@@ -300,7 +300,9 @@ impl PhotoRustApp {
             return;
         };
         let locked = layer.locked;
-        let mut blend = layer.style.blend;
+        // `None` is Pass Through, which only groups offer.
+        let group = layer.group;
+        let mut blend = (!group || layer.isolated).then_some(layer.style.blend);
         let (mut opacity, mut fill) = (layer.opacity * 100.0, layer.style.fill_opacity * 100.0);
         fn percent(v: &mut f32) -> egui::DragValue<'_> {
             egui::DragValue::new(v).range(0.0..=100.0).max_decimals(0).suffix("%")
@@ -310,10 +312,13 @@ impl PhotoRustApp {
             ui.add_enabled_ui(!locked, |ui| {
                 egui::ComboBox::from_id_salt("layer_blend")
                     .width((ui.available_width() - 120.0).max(70.0))
-                    .selected_text(blend.label())
+                    .selected_text(blend.map_or("Pass Through", BlendMode::label))
                     .show_ui(ui, |ui| {
+                        if group {
+                            blend_changed |= ui.selectable_value(&mut blend, None, "Pass Through").changed();
+                        }
                         for mode in BlendMode::ALL {
-                            blend_changed |= ui.selectable_value(&mut blend, mode, mode.label()).changed();
+                            blend_changed |= ui.selectable_value(&mut blend, Some(mode), mode.label()).changed();
                         }
                     });
                 ui.label("Opacity:");
@@ -340,7 +345,8 @@ impl PhotoRustApp {
             && let Some(a) = self.engine.active.as_mut()
         {
             let layer = &mut a.layers[idx];
-            layer.style.blend = blend;
+            layer.isolated = group && blend.is_some();
+            layer.style.blend = blend.unwrap_or_default();
             layer.style.fill_opacity = fill / 100.0;
             layer.opacity = opacity / 100.0;
             a.mark_dirty();

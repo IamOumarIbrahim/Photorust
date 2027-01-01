@@ -143,10 +143,13 @@ fn record(r: &mut Reader) -> Result<Record> {
             layer.name = String::from_utf16_lossy(&units).trim_end_matches('\0').to_string();
         } else if tag == b"lsct" {
             section = body.u32()?;
+            let mut mode = key;
             if body.left() >= 8 {
                 body.take(4)?;
-                layer.style.blend = blend(body.take(4)?).unwrap_or_default();
+                mode = body.take(4)?;
+                layer.style.blend = blend(mode).unwrap_or_default();
             }
+            layer.isolated = (section == 1 || section == 2) && mode != b"pass";
         }
     }
     Ok(Record { rect, channels, mask, layer, section })
@@ -291,6 +294,7 @@ fn write_record(records: &mut Vec<u8>, pixels: &mut Vec<u8>, layer: Option<&Laye
         channel(records, -2, shown.collect());
     }
     let key = layer.map_or(b"norm", |l| KEYS.iter().find(|(m, _)| *m == l.style.blend).map_or(b"norm", |(_, k)| *k));
+    let key = if layer.is_some_and(|l| l.group && !l.isolated) { b"pass" } else { key };
     records.extend(b"8BIM");
     records.extend_from_slice(key);
     let opacity = layer.map_or(255, |l| (l.opacity.clamp(0.0, 1.0) * 255.0).round() as u8);

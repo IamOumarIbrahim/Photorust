@@ -50,6 +50,8 @@ struct LayerManifestEntry {
     parent: Option<String>,
     #[serde(default)]
     clipped: bool,
+    #[serde(default)]
+    isolated: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -185,6 +187,7 @@ impl ProjectsStore {
                 group: entry.group,
                 parent: entry.parent,
                 clipped: entry.clipped,
+                isolated: entry.isolated,
             });
         }
 
@@ -335,6 +338,7 @@ impl ProjectsStore {
                 group: layer.group,
                 parent: layer.parent.clone(),
                 clipped: layer.clipped,
+                isolated: layer.isolated,
             });
         }
 

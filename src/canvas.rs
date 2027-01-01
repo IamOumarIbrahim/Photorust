@@ -216,6 +216,8 @@ pub struct Layer {
     pub adjustment: Option<crate::filters::Filter>,
     /// A group's header row. Its members sit directly below it and name it in `parent`.
     pub group: bool,
+    /// A group with a blend mode of its own. When false it is Pass Through.
+    pub isolated: bool,
     pub parent: Option<String>,
     /// Shows only where the layer below has pixels (a clipping mask).
     pub clipped: bool,
@@ -245,6 +247,7 @@ impl Layer {
             mask: None,
             adjustment: None,
             group: false,
+            isolated: false,
             parent: None,
             clipped: false,
         }
@@ -1224,15 +1227,76 @@ pub fn composite_layers_rect(
         out[start..end].fill(0);
     }
 
+    let buffered = |g: &Layer| g.isolated || g.opacity < 1.0 || g.mask.as_deref().is_some_and(|m| !m.disabled);
+    let size = (width, height);
     for (index, layer) in layers.iter().enumerate() {
-        let base = clip_base(layers, index);
-        let (visible, opacity) = effective(layers, layer);
-        if !visible || opacity <= 0.001 || layer.group {
+        let group = layer.parent.as_ref().and_then(|id| layers.iter().find(|l| l.group && l.id == *id));
+        // Members of a buffered group are drawn when its header is reached.
+        if group.is_some_and(buffered) {
             continue;
         }
+        if !layer.group {
+            let (visible, opacity) = effective(layers, layer);
+            if visible && opacity > 0.001 {
+                draw_layer(out, size, (x0, y0, x1, y1), layer, opacity, clip_base(layers, index));
+            }
+            continue;
+        }
+        if !buffered(layer) || !layer.visible || layer.opacity <= 0.001 {
+            continue;
+        }
+        // An isolated group starts from nothing, Pass Through from what is below.
+        let mut buffer = if layer.isolated { vec![0; out.len()] } else { out.to_vec() };
+        for (i, member) in layers.iter().enumerate() {
+            if member.parent.as_deref() == Some(layer.id.as_str()) && member.visible && member.opacity > 0.001 {
+                draw_layer(&mut buffer, size, (x0, y0, x1, y1), member, member.opacity, clip_base(layers, i));
+            }
+        }
+        if layer.isolated {
+            let mut whole = Layer::new_transparent(String::new(), String::new(), 0, 0);
+            (whole.width, whole.height, whole.pixels) = (width, height, buffer);
+            (whole.style, whole.mask) = (layer.style.clone(), layer.mask.clone());
+            let opacity = layer.opacity;
+            draw_layer(out, size, (x0, y0, x1, y1), &whole, opacity, None);
+        } else {
+            let mask = layer.mask.as_deref().filter(|m| !m.disabled);
+            for y in y0..=y1 {
+                for x in x0..=x1 {
+                    let i = (y * w + x) * 4;
+                    let k = layer.opacity * mask.map_or(1.0, |m| f32::from(m.coverage(x as i32, y as i32)) / 255.0);
+                    mix(&mut out[i..i + 4], &buffer[i..i + 4], k);
+                }
+            }
+        }
+    }
+}
+
+/// Moves `old` the fraction `k` of the way to `new`, weighting colors by their alpha.
+fn mix(old: &mut [u8], new: &[u8], k: f32) {
+    let (a, b) = (f32::from(old[3]) * (1.0 - k), f32::from(new[3]) * k);
+    if a + b <= 0.0 {
+        old.fill(0);
+        return;
+    }
+    for c in 0..3 {
+        old[c] = ((f32::from(old[c]) * a + f32::from(new[c]) * b) / (a + b)).round() as u8;
+    }
+    old[3] = (a + b).round() as u8;
+}
+
+/// Draws one pixel or adjustment layer over what is in `out`, inside the box.
+fn draw_layer(
+    out: &mut [u8],
+    (width, height): (u32, u32),
+    (x0, y0, x1, y1): (usize, usize, usize, usize),
+    layer: &Layer,
+    opacity: f32,
+    base: Option<&Layer>,
+) {
+        let w = width as usize;
         if let Some(filter) = layer.adjustment {
             adjust_rect(out, w, (x0, y0, x1, y1), filter, opacity, layer.mask.as_deref(), base);
-            continue;
+            return;
         }
         // Styled layers read their neighbors, so they are always drawn on a full canvas
         // (`ActiveProject::mark_dirty_rect` keeps `rect` full in that case).
@@ -1242,7 +1306,7 @@ pub fn composite_layers_rect(
             } else {
                 composite_styled(out, w, height as usize, layer);
             }
-            continue;
+            return;
         }
         let op = opacity.clamp(0.0, 1.0);
         let mask = layer.mask.as_deref().filter(|m| !m.disabled);
@@ -1299,5 +1363,4 @@ pub fn composite_layers_rect(
                 out[i + 3] = (oa.clamp(0.0, 1.0) * 255.0).round() as u8;
             }
         }
-    }
 }
