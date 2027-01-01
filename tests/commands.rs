@@ -878,3 +878,44 @@ fn minimum_and_high_pass_work_on_a_layer_mask() {
     ok(&mut s, json!({"cmd":"filter_mask","filter":{"HighPass":2}}));
     assert_eq!(pixel(&mut s, &dir, 16, 16)[3], 128, "flat parts of a mask turn mid gray");
 }
+
+#[test]
+fn quick_and_object_selection_find_the_shape_under_them() {
+    let dir = temp("quick_select");
+    let mut s = session(&dir);
+    let bounds = |s: &mut Session| {
+        let sel = ok(s, json!({"cmd":"state"}))["selection"].clone();
+        ["x0", "y0", "x1", "y1"].map(|k| sel[k].as_i64().unwrap())
+    };
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, red_box(&bg));
+    // A drawn box includes its far corner, so it covers 4 to 20.
+    assert_eq!(pixel(&mut s, &dir, 20, 10), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 21, 10), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"object_select","x0":0,"y0":0,"x1":30,"y1":30}));
+    assert_eq!(bounds(&mut s), [4, 4, 21, 21]);
+    ok(&mut s, json!({"cmd":"quick_select","points":[[10,10]],"radius":2}));
+    assert_eq!(bounds(&mut s), [4, 4, 21, 21], "stays inside the red box");
+    ok(&mut s, json!({"cmd":"quick_select","points":[[40,10]],"radius":2,"add":true}));
+    assert_eq!(bounds(&mut s), [0, 0, 64, 32], "the white around it is added");
+    assert!(err(&mut s, json!({"cmd":"quick_select","points":[],"radius":2})).contains("Nothing"));
+    assert!(err(&mut s, json!({"cmd":"object_select","x0":5,"y0":5,"x1":5,"y1":9})).contains("empty"));
+}
+
+#[test]
+fn a_jpeg_is_written_progressive_only_when_asked() {
+    let dir = temp("progressive");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    // SOF0 (FF C0) starts a baseline picture, SOF2 (FF C2) a progressive one.
+    for (name, progressive, marker) in [("a.jpg", false, 0xC0u8), ("b.jpg", true, 0xC2u8)] {
+        let path = dir.join(name);
+        ok(&mut s, json!({"cmd":"export","path":path,"progressive":progressive}));
+        let bytes = std::fs::read(&path).unwrap();
+        assert!(bytes.windows(2).any(|w| w == [0xFF, marker]), "{name}");
+        let read = image::open(&path).unwrap().to_rgb8();
+        assert_eq!(read.dimensions(), (64, 32));
+        assert!(read.get_pixel(5, 5).0.iter().all(|&v| v > 250));
+    }
+}

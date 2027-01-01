@@ -1,6 +1,6 @@
 [package]
 name = "photorust"
-version = "0.41.0"
+version = "0.42.0"
 edition = "2024"
 description = "Desktop photo & layered canvas editor built with Rust and egui"
 
@@ -27,6 +27,7 @@ ab_glyph = "=0.2.33"
 ab_glyph_rasterizer = "=0.1.10"
 fontdb = "=0.23.0"
 egui_dock = { version = "=0.16.0", features = ["serde"] }
+jpeg-encoder = "0.7.1"
 
 [dev-dependencies]
 egui_kittest = { version = "=0.31.1", features = ["eframe"] }

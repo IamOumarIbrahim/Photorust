@@ -73,7 +73,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
 - [x] Layer mask properties: density, feather, Invert (97)
 - [ ] Layer mask: Select and Mask and Color Range buttons (97)
-- [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84)
+- [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84) Update 0.42.0: Quick Selection tool done; Enhance Edge and Sample All Layers missing.
 - [x] Select Subject button in the selection options bar (84)
 - [ ] Select Subject progress window with Cancel (85)
 - [ ] Select and Mask workspace (84, 97)
@@ -85,14 +85,14 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Add image button in the toolbar, "from device" only (91)
 
 ## Batch 7: screens 100 to 126 (2025 videos)
-- [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103)
+- [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103) Update 0.42.0: JPEG quality and progressive done in Export As.
 - [x] Documents tiled side by side (106)
 - [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
 - [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
 - [x] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
 - [x] Floating bar menu: hide, reset position, pin (115)
 - [ ] Adjust colors popup on the floating bar (116)
-- [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
+- [x] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117); right-click the wand button (quick_select and object_select commands). Object Selection finds a subject on a fairly plain background only
 - [x] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
 - [x] Layer properties: W, H, X, Y, flip and align (123)
 - [x] Layer properties: angle field and quick actions (123)

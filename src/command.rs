@@ -28,7 +28,7 @@ pub enum Command {
     /// Exactly one of `path` (an image or PSD) and `project_id`.
     Open { path: Option<PathBuf>, project_id: Option<String> },
     Save { #[serde(default)] overwrite: bool },
-    Export { path: PathBuf, quality: Option<u8>, #[serde(default)] overwrite: bool },
+    Export { path: PathBuf, quality: Option<u8>, #[serde(default)] progressive: bool, #[serde(default)] overwrite: bool },
     State {},
     /// Writes a PNG of the canvas, or of one layer.
     Preview { path: PathBuf, layer: Option<String>, max_dim: Option<u32>, #[serde(default)] overwrite: bool },
@@ -47,6 +47,11 @@ pub enum Command {
     RestoreSnapshot { name: String },
     /// Selects a box of canvas pixels; `x1` and `y1` are outside it.
     SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Selects what is joined to the pixels under a brush of `radius` at `points`.
+    /// `add` keeps the present selection too.
+    QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
+    /// Selects the subject inside a box of canvas pixels.
+    ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
     /// Replaces the work path. An anchor is `{"point":[x,y],"in":[x,y],"out":[x,y]}`;
     /// without `in` or `out` that side is straight.
     SetPath { anchors: Vec<crate::path::Anchor>, #[serde(default)] closed: bool },
@@ -249,14 +254,36 @@ impl Session {
                 self.engine.save_project().map_err(text)?;
                 return Ok(json!({ "project_id": id }));
             }
-            Command::Export { path, quality, overwrite } => {
+            Command::Export { path, quality, progressive, overwrite } => {
                 self.document()?;
                 check_target(&path, &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"], overwrite)?;
-                self.engine.export_with_quality(&path, quality.unwrap_or(75)).map_err(text)?;
+                self.engine.export_with_options(&path, quality.unwrap_or(75), progressive).map_err(text)?;
                 return Ok(json!({ "path": path }));
             }
             Command::State {} => return self.state(),
             Command::Preview { path, layer, max_dim, overwrite } => return self.preview(&path, layer.as_deref(), max_dim, overwrite),
+            Command::QuickSelect { points, radius, tolerance, add } => {
+                self.document()?;
+                if !(0.5..=250.0).contains(&radius) {
+                    return Err("radius must be from 0.5 to 250".to_string());
+                }
+                let a = self.engine.active.as_mut().ok_or("No document is open")?;
+                let size = (a.meta.width as usize, a.meta.height as usize);
+                let found = a.current_layer().and_then(|l| crate::selection::quick(l, &points, radius, tolerance.unwrap_or(32), size));
+                let found = found.ok_or("Nothing is under those points")?;
+                let how = if add { crate::selection::Combine::Add } else { crate::selection::Combine::New };
+                a.selection = crate::selection::combine(a.selection.as_ref(), Some(found), how, size);
+            }
+            Command::ObjectSelect { x0, y0, x1, y1 } => {
+                self.document()?;
+                if x1 <= x0 || y1 <= y0 {
+                    return Err("The box is empty".to_string());
+                }
+                let a = self.engine.active.as_mut().ok_or("No document is open")?;
+                let size = (a.meta.width as usize, a.meta.height as usize);
+                let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
+                a.selection = Some(found.ok_or("No subject stands out in that box")?);
+            }
             Command::SelectRect { x0, y0, x1, y1 } => {
                 self.document()?;
                 if x1 <= x0 || y1 <= y0 {

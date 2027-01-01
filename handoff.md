@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.41.0. Camera Raw has sharpening and noise reduction (3x3 median). High Pass and Minimum work on layer masks; new add_mask and filter_mask commands. Not checked by hand.
+Latest: 0.42.0. Quick Selection and Object Selection share the Magic Wand flyout (src/selection.rs quick and object). Export As has Progressive for JPEG (jpeg-encoder crate); plain Save As stays baseline. Not checked by hand. Next: brush preset picker (137).
+
+Before that: 0.41.0. Camera Raw has sharpening and noise reduction (3x3 median). High Pass and Minimum work on layer masks; new add_mask and filter_mask commands. Not checked by hand.
 
 Before that: 0.40.0. Filter > Camera Raw, basic sliders only (Filter::CameraRaw in src/filters.rs, reuses Vibrance and Light). It changes the layer pixels, so it cannot be re-edited. Dialog checked in an offscreen render, not by hand.
 

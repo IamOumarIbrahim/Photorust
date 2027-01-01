@@ -2301,3 +2301,19 @@ fn the_timelapse_panel_records_strokes_until_paused() {
     assert!(h.query_by_label("2 frames").is_some());
     assert!(h.query_by_label("Resume").is_some());
 }
+
+#[test]
+fn the_object_and_quick_selection_tools_select_by_dragging() {
+    let mut h = app("object_tools");
+    filled_square(&mut h);
+    let square = bounds(&h);
+    h.state_mut().tool = ToolKind::ObjectSelect;
+    drag(&mut h, (20.0, 20.0), (180.0, 180.0));
+    let found = |h: &App| h.state().engine.active.as_ref().unwrap().selection.as_ref().map(|s| (s.x0, s.y0, s.x1, s.y1));
+    let object = found(&h).expect("the square is selected");
+    key(&mut h, Key::D, Modifiers::CTRL);
+    h.state_mut().tool = ToolKind::QuickSelect;
+    let middle = ((square.0 + square.2) as f32 / 2.0, (square.1 + square.3) as f32 / 2.0);
+    drag(&mut h, middle, (middle.0 + 3.0, middle.1));
+    assert_eq!(found(&h), Some(object));
+}

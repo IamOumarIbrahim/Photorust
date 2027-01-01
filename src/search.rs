@@ -32,6 +32,8 @@ const ENTRIES: &[(&str, Run)] = &[
     ("Crop Tool", Run::Tool(ToolKind::Crop)),
     ("Lasso Tool", Run::Tool(ToolKind::Lasso)),
     ("Magic Wand Tool", Run::Tool(ToolKind::MagicWand)),
+    ("Quick Selection Tool", Run::Tool(ToolKind::QuickSelect)),
+    ("Object Selection Tool", Run::Tool(ToolKind::ObjectSelect)),
     ("Clone Stamp Tool", Run::Tool(ToolKind::CloneStamp)),
     ("Gradient Tool", Run::Tool(ToolKind::Gradient)),
     ("Type Tool", Run::Tool(ToolKind::Type)),

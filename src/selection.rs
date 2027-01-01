@@ -162,6 +162,59 @@ pub fn subject(layer: &Layer, tolerance: u8, (w, h): (usize, usize)) -> Option<S
     from_mask(&mask, w, h).filter(|s| s.mask.as_ref().is_some_and(|m| m.len() < w * h || m.contains(&0)))
 }
 
+/// Grows from the pixels within `radius` of the points to all joined pixels
+/// whose color is within `tolerance` of one found under them.
+pub fn quick(layer: &Layer, points: &[(f32, f32)], radius: f32, tolerance: u8, (w, h): (usize, usize)) -> Option<Selection> {
+    let colour = |i: usize| {
+        let (x, y) = ((i % w) as i32 - layer.x, (i / w) as i32 - layer.y);
+        if x < 0 || y < 0 || x as u32 >= layer.width || y as u32 >= layer.height { [0; 4] } else { layer.get_pixel(x as u32, y as u32) }
+    };
+    let r = radius.max(0.5);
+    let mut todo = Vec::new();
+    for &(px, py) in points {
+        for y in (py - r).max(0.0) as usize..((py + r).ceil().max(0.0) as usize).min(h) {
+            for x in (px - r).max(0.0) as usize..((px + r).ceil().max(0.0) as usize).min(w) {
+                if (x as f32 + 0.5 - px).hypot(y as f32 + 0.5 - py) <= r {
+                    todo.push(y * w + x);
+                }
+            }
+        }
+    }
+    let mut seeds: Vec<[u8; 4]> = Vec::new();
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= tolerance);
+    for &i in &todo {
+        let c = colour(i);
+        if !seeds.iter().any(|&s| near(s, c)) {
+            seeds.push(c);
+        }
+    }
+    let mut mask = vec![0; w * h];
+    while let Some(i) = todo.pop() {
+        if mask[i] != 0 || !seeds.iter().any(|&s| near(s, colour(i))) {
+            continue;
+        }
+        mask[i] = 255;
+        let (x, y) = (i % w, i / w);
+        todo.extend([(x > 0).then(|| i - 1), (x + 1 < w).then(|| i + 1), (y > 0).then(|| i - w), (y + 1 < h).then(|| i + w)].into_iter().flatten());
+    }
+    from_mask(&mask, w, h)
+}
+
+/// `subject` looked for inside the box only; `x1` and `y1` are outside it.
+pub fn object(layer: &Layer, [x0, y0, x1, y1]: [i32; 4], tolerance: u8, (w, h): (usize, usize)) -> Option<Selection> {
+    let (x0, y0) = (x0.max(0), y0.max(0));
+    let (x1, y1) = (x1.min(w as i32), y1.min(h as i32));
+    if x1 <= x0 || y1 <= y0 {
+        return None;
+    }
+    let mut part = layer.clone();
+    // The box becomes the whole canvas for the search.
+    (part.x, part.y) = (layer.x - x0, layer.y - y0);
+    let mut found = subject(&part, tolerance, ((x1 - x0) as usize, (y1 - y0) as usize))?;
+    (found.x0, found.x1, found.y0, found.y1) = (found.x0 + x0, found.x1 + x0, found.y0 + y0, found.y1 + y0);
+    Some(found)
+}
+
 /// The border of a masked selection as horizontal and vertical segments in canvas pixels.
 pub fn border(s: &Selection) -> Vec<[(i32, i32); 2]> {
     let mut out = Vec::new();

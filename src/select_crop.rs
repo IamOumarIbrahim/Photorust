@@ -228,6 +228,49 @@ impl PhotoRustApp {
         let at = response.interact_pointer_pos().map(|p| to_canvas(p));
         let clicked = response.clicked_by(egui::PointerButton::Primary);
         match self.tool {
+            ToolKind::QuickSelect => {
+                let primary = egui::PointerButton::Primary;
+                if response.drag_started_by(primary) || clicked {
+                    // Strokes add to the selection; Alt takes away.
+                    let before = self.engine.active.as_ref().and_then(|a| a.selection.clone());
+                    self.begin_selection(shift, alt);
+                    self.selecting.base = before;
+                    self.selecting.how = if alt { Combine::Subtract } else { Combine::Add };
+                    self.selecting.points.clear();
+                    if let Some(p) = response.ctx.input(|i| i.pointer.press_origin()) {
+                        let p = to_canvas(p);
+                        self.selecting.points.push((p.x, p.y));
+                    }
+                }
+                if let Some(p) = at.filter(|_| response.dragged_by(primary) || response.drag_stopped() || clicked) {
+                    self.selecting.points.push((p.x, p.y));
+                    let found = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|layer| {
+                        selection::quick(layer, &self.selecting.points, self.brush_size * 0.5, self.selecting.tolerance, size)
+                    });
+                    self.set_selection(found, response.drag_stopped() || clicked);
+                }
+            }
+            ToolKind::ObjectSelect => {
+                let primary = egui::PointerButton::Primary;
+                if response.drag_started_by(primary) {
+                    self.begin_selection(shift, alt);
+                    self.marquee_start = response.ctx.input(|i| i.pointer.press_origin()).map(to_canvas);
+                }
+                if let (Some(a), Some(b)) = (self.marquee_start, at) {
+                    let sides = [a.x.min(b.x), a.y.min(b.y), a.x.max(b.x), a.y.max(b.y)].map(|v| v.round() as i32);
+                    if response.drag_stopped() {
+                        self.marquee_start = None;
+                        let found = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|layer| selection::object(layer, sides, 40, size));
+                        if found.is_none() {
+                            self.set_status("No subject stands out in that box", true);
+                        }
+                        self.set_selection(found, true);
+                    } else if response.dragged_by(primary) {
+                        // The box shows as a selection while it is dragged.
+                        self.set_selection(Some(crate::canvas::Selection::shape(sides[0], sides[1], sides[2], sides[3], false)), false);
+                    }
+                }
+            }
             ToolKind::MagicWand => {
                 if let (true, Some(p)) = (clicked, at) {
                     self.begin_selection(shift, alt);

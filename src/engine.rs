@@ -1759,6 +1759,11 @@ impl RustEngine {
 
     /// `quality` from 1 to 100 applies to JPEG only.
     pub fn export_with_quality(&mut self, path: &Path, quality: u8) -> Result<()> {
+        self.export_with_options(path, quality, false)
+    }
+
+    /// As `export_with_quality`; `progressive` also applies to JPEG only.
+    pub fn export_with_options(&mut self, path: &Path, quality: u8, progressive: bool) -> Result<()> {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let w = active.meta.width;
         let h = active.meta.height;
@@ -1783,6 +1788,15 @@ impl RustEngine {
                 let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
                 image::Rgb([over(r), over(g), over(b)])
             });
+            if progressive {
+                let (Ok(w), Ok(h)) = (u16::try_from(w), u16::try_from(h)) else {
+                    return Err(PhotoRustError::InvalidCanvasSize { width: w, height: h });
+                };
+                let mut encoder = jpeg_encoder::Encoder::new_file(path, quality.clamp(1, 100)).map_err(std::io::Error::other)?;
+                encoder.set_progressive(true);
+                encoder.encode(rgb.as_raw(), w, h, jpeg_encoder::ColorType::Rgb).map_err(std::io::Error::other)?;
+                return Ok(());
+            }
             let file = std::io::BufWriter::new(std::fs::File::create(path)?);
             rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality.clamp(1, 100)))?;
         } else {

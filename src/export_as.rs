@@ -10,12 +10,13 @@ const FORMATS: [(&str, &str); 7] =
 pub(super) struct ExportDialog {
     pub(super) format: usize,
     pub(super) quality: u8,
+    pub(super) progressive: bool,
 }
 
 impl PhotoRustApp {
     pub(super) fn open_export_dialog(&mut self) {
         if self.engine.active.is_some() {
-            self.export_dialog = Some(ExportDialog { format: 0, quality: self.export_quality });
+            self.export_dialog = Some(ExportDialog { format: 0, quality: self.export_quality, progressive: self.export_progressive });
         }
     }
 
@@ -33,6 +34,7 @@ impl PhotoRustApp {
             });
             if FORMATS[edit.format].1 == "jpg" {
                 ui.add(egui::Slider::new(&mut edit.quality, 1..=100).text("Quality"));
+                ui.checkbox(&mut edit.progressive, "Progressive");
             }
             if FORMATS[edit.format].1 == "psd" {
                 ui.label("Keeps layers, masks and groups. Type becomes pixels; effects and adjustments are left out.");
@@ -45,6 +47,7 @@ impl PhotoRustApp {
         });
         if ok {
             self.export_quality = edit.quality;
+            self.export_progressive = edit.progressive;
             self.export_extension = Some(FORMATS[edit.format].1.to_string());
             self.open_native_file_dialog(FileDialogKind::Export);
         } else if !cancel {

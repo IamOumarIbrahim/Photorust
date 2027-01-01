@@ -434,6 +434,7 @@ pub struct PhotoRustApp {
     size_dialog: Option<image_size::SizeDialog>,
     export_dialog: Option<export_as::ExportDialog>,
     export_quality: u8,
+    export_progressive: bool,
     export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
@@ -598,6 +599,7 @@ impl PhotoRustApp {
             size_dialog: None,
             export_dialog: None,
             export_quality: 90,
+            export_progressive: false,
             export_extension: None,
             mask_edit: None,
             tone: Default::default(),
@@ -1283,7 +1285,7 @@ impl PhotoRustApp {
                     } else {
                         path
                     };
-                    match self.engine.export_with_quality(&path, self.export_quality) {
+                    match self.engine.export_with_options(&path, self.export_quality, self.export_progressive) {
                         Ok(()) => {
                             self.set_status(format!("Exported to {}", path.display()), false)
                         }
@@ -2134,7 +2136,7 @@ impl PhotoRustApp {
                         ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                             self.marquee_options(ui);
                         }
-                        ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.marquee_options(ui),
+                        ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand | ToolKind::QuickSelect | ToolKind::ObjectSelect => self.marquee_options(ui),
                         ToolKind::CloneStamp | ToolKind::Healing | ToolKind::Remove => self.retouch_options(ui),
                         ToolKind::Type => self.type_options(ui),
                         ToolKind::Hand => {
@@ -2236,7 +2238,7 @@ impl PhotoRustApp {
         use RailItem::{Group, Later, Marquee, Shapes, Tool};
         const ROWS: [[RailItem; 2]; 10] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
-            [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
+            [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Group(&[ToolKind::MagicWand, ToolKind::QuickSelect, ToolKind::ObjectSelect])],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Group(&[ToolKind::Remove, ToolKind::Healing]), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
@@ -3317,7 +3319,7 @@ impl PhotoRustApp {
             ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
-            ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
+            ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand | ToolKind::QuickSelect | ToolKind::ObjectSelect => self.handle_lasso(response, to_canvas),
             ToolKind::CloneStamp | ToolKind::Healing | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
             ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
             ToolKind::Pen => self.handle_pen(response, to_canvas),
@@ -4029,7 +4031,12 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
             };
             painter.add(egui::Shape::line(points.iter().map(|&(x, y)| c + Vec2::new(x, y)).collect(), s));
         }
-        ToolKind::MagicWand => {
+        ToolKind::MagicWand | ToolKind::QuickSelect | ToolKind::ObjectSelect => {
+            if tool == ToolKind::ObjectSelect {
+                painter.rect_stroke(egui::Rect::from_center_size(c, Vec2::splat(17.0)), 0.0, s, egui::StrokeKind::Middle);
+            } else if tool == ToolKind::QuickSelect {
+                painter.circle_stroke(c + Vec2::new(3.0, -3.0), 6.0, s);
+            }
             painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(2.0, -2.0)], s);
             for (x, y) in [(5.0, -8.0), (8.0, -2.0), (-1.0, -8.0), (8.0, -8.0), (5.0, -5.0)] {
                 painter.circle_filled(c + Vec2::new(x, y), 1.2, col);
