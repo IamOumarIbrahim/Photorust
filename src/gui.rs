@@ -274,6 +274,8 @@ pub struct PhotoRustApp {
     type_style: crate::text::CharStyle,
     type_align: u8,
     type_undo_taken: bool,
+    /// The next canvas click sets the white balance.
+    picking_white_balance: bool,
     preferences: Option<crate::config::EngineConfig>,
     workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
@@ -415,6 +417,7 @@ impl PhotoRustApp {
             type_style: Default::default(),
             type_align: 0,
             type_undo_taken: false,
+            picking_white_balance: false,
             preferences: None,
             workspace_name: String::new(),
             color_picker: None,
@@ -2507,6 +2510,14 @@ impl PhotoRustApp {
             if let Some(idx) = hit {
                 self.engine.set_active_layer(idx);
             }
+        }
+        if self.picking_white_balance {
+            if (response.clicked_by(egui::PointerButton::Primary) || response.drag_stopped())
+                && let Some(pos) = pointer_pos
+            {
+                self.pick_white_balance(to_canvas(pos));
+            }
+            return;
         }
         let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_selector());
         // Alt+drag with the Move tool copies the layer, which leaves a locked one untouched.

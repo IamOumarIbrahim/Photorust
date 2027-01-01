@@ -1329,3 +1329,56 @@ fn save_as_binds_the_document_to_the_file_so_save_updates_it() {
     assert_eq!(doc(&h).0, name);
     assert_eq!(h.state().engine.active.as_ref().unwrap().file.as_deref(), Some(path.as_path()));
 }
+
+fn filtered(f: crate::filters::Filter, color: [u8; 4]) -> Vec<u8> {
+    let mut layer = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, color);
+    f.apply(&mut layer);
+    layer.pixels
+}
+
+#[test]
+fn light_adjustment_targets_shadows_and_highlights() {
+    use crate::filters::Filter;
+    let gray = |v| [v, v, v, 255];
+    assert_eq!(filtered(Filter::Light(0, 0, 0, 0, 0, 0), gray(90))[0], 90);
+    let shadows = Filter::Light(0, 0, 0, 50, 0, 0);
+    assert!(filtered(shadows, gray(50))[0] - 50 > filtered(shadows, gray(220))[0] - 220);
+    let highlights = Filter::Light(0, 0, -50, 0, 0, 0);
+    assert!(220 - filtered(highlights, gray(220))[0] > 50 - filtered(highlights, gray(50))[0]);
+}
+
+#[test]
+fn gradient_map_replaces_dark_and_light_with_its_colors() {
+    use crate::filters::Filter;
+    let map = Filter::GradientMap([255, 0, 0], [0, 0, 255]);
+    assert_eq!(filtered(map, [0, 0, 0, 200]), [255, 0, 0, 200]);
+    assert_eq!(filtered(map, [255, 255, 255, 255]), [0, 0, 255, 255]);
+}
+
+#[test]
+fn grain_is_the_same_when_only_a_part_is_redrawn() {
+    use crate::canvas::{DirtyRect, Layer, composite_layers, composite_layers_rect};
+    let base = Layer::new_filled("a".into(), "a".into(), 32, 32, [128, 128, 128, 255]);
+    let mut grain = Layer::new_transparent("b".into(), "b".into(), 0, 0);
+    grain.adjustment = Some(crate::filters::Filter::Grain(50, 25, 50));
+    let layers = [base, grain];
+    let full = composite_layers(32, 32, &layers);
+    assert!(full.chunks(4).any(|p| p[0] != 128));
+    let mut part = full.clone();
+    composite_layers_rect(32, 32, &layers, DirtyRect { x0: 5, y0: 7, x1: 20, y1: 19 }, &mut part);
+    assert_eq!(part, full);
+}
+
+#[test]
+fn white_balance_click_makes_the_clicked_color_neutral() {
+    let mut h = app("white_balance");
+    h.state_mut().engine.fill_active_layer([140, 120, 100, 255]).unwrap();
+    h.state_mut().engine.add_adjustment_layer(crate::filters::Filter::Vibrance(0, 0, 0, 0)).unwrap();
+    h.state_mut().force_full_upload = true;
+    h.state_mut().picking_white_balance = true;
+    steps(&mut h);
+    drag(&mut h, (60.0, 60.0), (60.0, 60.0));
+    let [r, g, b] = px(&mut h, 60, 60);
+    assert!(r.abs_diff(g) <= 2 && g.abs_diff(b) <= 2, "{r} {g} {b}");
+    assert!(!h.state().picking_white_balance);
+}

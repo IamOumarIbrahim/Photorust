@@ -1157,7 +1157,7 @@ fn adjust_rect(
     for (y, row) in changed.pixels.chunks_mut((x1 - x0 + 1) * 4).enumerate() {
         row.copy_from_slice(&out[((y0 + y) * w + x0) * 4..][..row.len()]);
     }
-    filter.apply(&mut changed);
+    filter.apply_at(&mut changed, (x0, y0));
     for (i, new) in changed.pixels.as_chunks::<4>().0.iter().enumerate() {
         let (x, y) = (x0 + i % (x1 - x0 + 1), y0 + i / (x1 - x0 + 1));
         let cover = mask.filter(|m| !m.disabled).map_or(255, |m| m.coverage(x as i32, y as i32));

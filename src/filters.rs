@@ -33,6 +33,13 @@ pub enum Filter {
     PhotoFilter(i16),
     /// Temperature, tint, vibrance and saturation, -100 to 100.
     Vibrance(i16, i16, i16, i16),
+    /// Exposure in hundredths of a stop; contrast, highlights, shadows, whites
+    /// and blacks from -100 to 100.
+    Light(i16, i16, i16, i16, i16, i16),
+    /// The colors that black and white turn into.
+    GradientMap([u8; 3], [u8; 3]),
+    /// Amount, size and roughness from 0 to 100.
+    Grain(i16, i16, i16),
 }
 
 impl Filter {
@@ -60,6 +67,9 @@ impl Filter {
             Filter::BlackWhite => "Black & White",
             Filter::PhotoFilter(_) => "Photo Filter",
             Filter::Vibrance(..) => "Color and Vibrance",
+            Filter::Light(..) => "Light",
+            Filter::GradientMap(..) => "Gradient Map",
+            Filter::Grain(..) => "Grain",
         }
     }
 
@@ -76,6 +86,8 @@ impl Filter {
             Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
             Filter::PhotoFilter(d) => vec![full("Cool / Warm", d)],
             Filter::Vibrance(t, i, v, s) => vec![full("Temperature", t), full("Tint", i), full("Vibrance", v), full("Saturation", s)],
+            Filter::Light(e, c, h, s, w, b) => vec![("Exposure ×100", e, -500, 500), full("Contrast", c), full("Highlights", h), full("Shadows", s), full("Whites", w), full("Blacks", b)],
+            Filter::Grain(a, s, r) => vec![("Amount", a, 0, 100), ("Size", s, 0, 100), ("Roughness", r, 0, 100)],
             _ => Vec::new(),
         }
     }
@@ -107,6 +119,12 @@ impl Filter {
 
     /// Changes the colors of `layer`. Filters other than blur and mosaic keep its alpha.
     pub fn apply(self, layer: &mut Layer) {
+        self.apply_at(layer, (0, 0));
+    }
+
+    /// `at` is where the layer's first pixel sits on the canvas, so that grain
+    /// stays put when only a part is redrawn.
+    pub fn apply_at(self, layer: &mut Layer, at: (usize, usize)) {
         let (w, h) = (layer.width as usize, layer.height as usize);
         match self {
             Filter::BoxBlur(r) => layer.box_blur(r),
@@ -257,6 +275,40 @@ impl Filter {
                         *out = (luma + (v - luma) * k).round().clamp(0.0, 255.0) as u8;
                     }
                 }
+            }
+            Filter::Light(exposure, contrast, highlights, shadows, whites, blacks) => {
+                let gain = 2f32.powf(f32::from(exposure) / 100.0);
+                let slope = (100.0 + f32::from(contrast)) / 100.0;
+                let [h, s, wh, bl] = [highlights, shadows, whites, blacks].map(|v| f32::from(v) / 100.0);
+                each_rgb(layer, |_, _, v| {
+                    let n = ((v * gain - 127.5) * slope + 127.5).clamp(0.0, 255.0) / 255.0;
+                    let dark = 1.0 - n;
+                    // Each control is strongest in its own part of the range.
+                    (n + s * n * dark * dark + h * n * n * dark + 0.25 * (wh * n * n * n + bl * dark * dark * dark)) * 255.0
+                });
+            }
+            Filter::GradientMap(from, to) => {
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let t = (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])) / 255.0;
+                    for c in 0..3 {
+                        p[c] = (f32::from(from[c]) + (f32::from(to[c]) - f32::from(from[c])) * t).round() as u8;
+                    }
+                }
+            }
+            Filter::Grain(amount, size, roughness) => {
+                let cell = 1 + size.max(0) as usize / 25;
+                let rough = f32::from(roughness) / 100.0;
+                // A fixed hash of the position, from -1 to 1.
+                let noise = |x: usize, y: usize| {
+                    let mut v = (x as u32).wrapping_mul(374_761_393) ^ (y as u32).wrapping_mul(668_265_263);
+                    v = (v ^ (v >> 13)).wrapping_mul(1_274_126_177);
+                    ((v ^ (v >> 16)) % 2001) as f32 / 1000.0 - 1.0
+                };
+                each_rgb(layer, |i, _, v| {
+                    let (x, y) = (at.0 + i % w, at.1 + i / w);
+                    let n = noise(x / cell, y / cell) * (1.0 - rough) + noise(x, y) * rough;
+                    v + n * f32::from(amount) * 0.6
+                });
             }
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {

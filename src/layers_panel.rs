@@ -453,7 +453,17 @@ impl PhotoRustApp {
                 self.mask_edit = id.filter(|_| on);
                 Ok(())
             }
-            Adjust(filter) => self.engine.add_adjustment_layer(filter),
+            Adjust(filter) => {
+                // A new gradient map runs from the foreground to the background color.
+                let filter = match filter {
+                    crate::filters::Filter::GradientMap(..) => {
+                        let (fg, bg) = (self.fg_color, self.bg_color);
+                        crate::filters::Filter::GradientMap([fg[0], fg[1], fg[2]], [bg[0], bg[1], bg[2]])
+                    }
+                    other => other,
+                };
+                self.engine.add_adjustment_layer(filter)
+            }
             Flatten => self.engine.flatten(),
         };
         if let Err(e) = result {

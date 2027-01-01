@@ -38,9 +38,11 @@ impl PhotoRustApp {
             self.filter_item(ui, Filter::Levels(0, 100, 255), "Ctrl+L");
             self.filter_item(ui, Filter::Curves(CURVE_INPUTS), "Ctrl+M");
             self.filter_item(ui, Filter::HueSaturation(0, 0, 0), "Ctrl+U");
-            for f in [Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(0), Filter::Vibrance(0, 0, 0, 0)] {
+            for f in [Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(0), Filter::Vibrance(0, 0, 0, 0), Filter::Light(0, 0, 0, 0, 0, 0), Filter::Grain(25, 25, 50)] {
                 self.filter_item(ui, f, "");
             }
+            let (fg, bg) = (self.fg_color, self.bg_color);
+            self.filter_item(ui, Filter::GradientMap([fg[0], fg[1], fg[2]], [bg[0], bg[1], bg[2]]), "");
             self.filter_item(ui, Filter::Invert, "Ctrl+I");
             self.filter_item(ui, Filter::Desaturate, "Ctrl+Shift+U");
         });
