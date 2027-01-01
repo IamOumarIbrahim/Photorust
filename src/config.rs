@@ -65,6 +65,18 @@ pub struct LayoutConfig {
     pub default_zoom: f32,
     /// Where the panels are docked; empty means the default workspace.
     pub workspace: String,
+    pub show_options_bar: bool,
+    pub tools_on_right: bool,
+    /// Workspaces saved by name. Keep last: TOML writes tables after plain values.
+    pub saved_workspaces: std::collections::BTreeMap<String, SavedWorkspace>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedWorkspace {
+    pub dock: String,
+    pub tools: bool,
+    pub options_bar: bool,
+    pub tools_on_right: bool,
 }
 
 impl Default for LayoutConfig {
@@ -81,6 +93,9 @@ impl Default for LayoutConfig {
             snap: true,
             default_zoom: 1.0,
             workspace: String::new(),
+            show_options_bar: true,
+            tools_on_right: false,
+            saved_workspaces: Default::default(),
         }
     }
 }

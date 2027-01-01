@@ -696,3 +696,19 @@ fn magic_wand_selects_and_ctrl_i_changes_only_that_area() {
     assert_eq!(px(&mut h, 75, 75), [255, 255, 255]);
     assert_eq!(px(&mut h, 20, 20), [255, 255, 255]);
 }
+
+#[test]
+fn a_saved_workspace_survives_a_restart_and_restores_the_layout() {
+    let mut h = app("workspace");
+    h.state_mut().layout.tools_on_right = true;
+    h.state_mut().layout.show_options_bar = false;
+    h.state_mut().workspace_name = " Painting ".into();
+    h.state_mut().save_workspace();
+    h.state_mut().layout.tools_on_right = false;
+    h.state_mut().layout.show_options_bar = true;
+    let stored = h.state().engine.config_store.read_layout_config().unwrap();
+    h.state_mut().layout.saved_workspaces = stored.saved_workspaces;
+    h.state_mut().apply_workspace("Painting");
+    assert!(h.state().layout.tools_on_right);
+    assert!(!h.state().layout.show_options_bar);
+}

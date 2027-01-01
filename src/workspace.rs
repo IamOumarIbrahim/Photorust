@@ -100,6 +100,10 @@ impl TabViewer for Viewer<'_> {
         true
     }
 
+    fn closeable(&mut self, tab: &mut Panel) -> bool {
+        *tab != Panel::Canvas
+    }
+
     fn allowed_in_windows(&self, tab: &mut Panel) -> bool {
         *tab != Panel::Canvas
     }
@@ -146,7 +150,7 @@ impl PhotoRustApp {
         DockArea::new(&mut dock)
             .style(style)
             .show_leaf_close_all_buttons(false)
-            .show_close_buttons(false)
+            .show_close_buttons(true)
             .show_inside(ui, &mut Viewer { app: self });
         self.dock = dock;
         // Save once the mouse is up, not for every pixel of a drag.
@@ -198,12 +202,78 @@ impl PhotoRustApp {
                     ui.close_menu();
                 }
             }
+            let mut changed = ui.checkbox(&mut self.layout.show_tools_panel, "Tools").changed();
+            changed |= ui.checkbox(&mut self.layout.show_options_bar, "Options Bar").changed();
+            changed |= ui.checkbox(&mut self.layout.tools_on_right, "Tools on the Right").changed();
+            if changed {
+                self.save_layout();
+            }
+            ui.separator();
+            self.saved_workspace_items(ui);
             ui.separator();
             if ui.button("Reset Workspace").clicked() {
                 self.dock = default_dock();
                 self.layout.show_layers_panel = true;
+                self.layout.show_tools_panel = true;
+                self.layout.show_options_bar = true;
+                self.layout.tools_on_right = false;
+                self.save_layout();
                 ui.close_menu();
             }
         });
+    }
+
+    fn saved_workspace_items(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.workspace_name).hint_text("Workspace name").desired_width(130.0));
+            let ready = !self.workspace_name.trim().is_empty();
+            if ui.add_enabled(ready, egui::Button::new("Save")).clicked() {
+                self.save_workspace();
+                ui.close_menu();
+            }
+        });
+        let names: Vec<String> = self.layout.saved_workspaces.keys().cloned().collect();
+        for name in names {
+            ui.horizontal(|ui| {
+                if ui.button(&name).clicked() {
+                    self.apply_workspace(&name);
+                    ui.close_menu();
+                }
+                if ui.small_button("Delete").clicked() {
+                    self.layout.saved_workspaces.remove(&name);
+                    self.save_layout();
+                }
+            });
+        }
+    }
+
+    /// Saves the panel arrangement under the typed name, replacing one with the same name.
+    pub(super) fn save_workspace(&mut self) {
+        let name = self.workspace_name.trim().to_string();
+        let Some(dock) = dock_to_string(&self.dock).filter(|_| !name.is_empty()) else {
+            return;
+        };
+        let saved = crate::config::SavedWorkspace {
+            dock,
+            tools: self.layout.show_tools_panel,
+            options_bar: self.layout.show_options_bar,
+            tools_on_right: self.layout.tools_on_right,
+        };
+        self.layout.saved_workspaces.insert(name.clone(), saved);
+        self.workspace_name.clear();
+        self.save_layout();
+        self.set_status(format!("Saved workspace \"{name}\""), false);
+    }
+
+    pub(super) fn apply_workspace(&mut self, name: &str) {
+        let Some(saved) = self.layout.saved_workspaces.get(name).cloned() else {
+            return;
+        };
+        self.dock = load_dock(&saved.dock);
+        self.layout.show_layers_panel = true;
+        self.layout.show_tools_panel = saved.tools;
+        self.layout.show_options_bar = saved.options_bar;
+        self.layout.tools_on_right = saved.tools_on_right;
+        self.save_layout();
     }
 }

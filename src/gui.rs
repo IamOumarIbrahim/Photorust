@@ -235,6 +235,7 @@ pub struct PhotoRustApp {
     new_bg_transparent: bool,
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
+    workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
 
@@ -347,6 +348,7 @@ impl PhotoRustApp {
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
             new_doc: Default::default(),
+            workspace_name: String::new(),
             color_picker: None,
             filter_dialog: None,
             tool: ToolKind::Brush,
@@ -1395,6 +1397,7 @@ impl PhotoRustApp {
             });
 
         // 2. Photoshop-style Horizontal Tool Options Bar
+        if self.layout.show_options_bar {
         egui::TopBottomPanel::top("ps_options_bar")
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
@@ -1511,6 +1514,7 @@ impl PhotoRustApp {
                     }
                 });
             });
+        }
 
         // 3. Bottom Status Bar (Photoshop style: zoom %, RGB/8, saved timestamp)
         if self.layout.show_status_bar {
@@ -1519,7 +1523,8 @@ impl PhotoRustApp {
 
         // 4. Left Narrow Vertical Tool Rail (Photoshop style, ~48px wide)
         if self.layout.show_tools_panel {
-            egui::SidePanel::left("ps_tool_rail")
+            let side = if self.layout.tools_on_right { egui::panel::Side::Right } else { egui::panel::Side::Left };
+            egui::SidePanel::new(side, "ps_tool_rail")
                 .resizable(false)
                 .exact_width(80.0)
                 .frame(
