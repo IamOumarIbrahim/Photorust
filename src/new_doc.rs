@@ -47,6 +47,8 @@ impl Unit {
 }
 
 pub(super) struct NewDoc {
+    /// Where the floating window was dragged to.
+    at: Option<egui::Pos2>,
     tab: usize,
     unit: Unit,
     ppi: f32,
@@ -54,7 +56,7 @@ pub(super) struct NewDoc {
 
 impl Default for NewDoc {
     fn default() -> Self {
-        Self { tab: 0, unit: Unit::Pixels, ppi: 72.0 }
+        Self { at: None, tab: 0, unit: Unit::Pixels, ppi: 72.0 }
     }
 }
 
@@ -120,8 +122,8 @@ impl PhotoRustApp {
             .title_bar(false)
             .frame(egui::Frame::new().fill(GRID).stroke(Stroke::new(1.0_f32, Color32::from_gray(90))))
             .order(egui::Order::Foreground)
-            .default_pos(screen.center() - size * 0.5)
-            .constrain(true)
+            .current_pos(self.new_doc.at.unwrap_or(screen.center() - size * 0.5))
+            .constrain(false)
             .resizable(false)
             .fixed_size(size);
         window.show(ctx, |ui| {
@@ -129,8 +131,16 @@ impl PhotoRustApp {
         ui.set_max_size(size);
         ui.spacing_mut().item_spacing.y = 0.0;
         egui::TopBottomPanel::top("new_doc_title").frame(egui::Frame::new().fill(Color32::WHITE).inner_margin(egui::Margin::symmetric(6, 5))).show_inside(ui, |ui| {
+            let bar = Rect::from_min_size(ui.max_rect().min, Vec2::new(ui.available_width() - 30.0, 18.0));
+            let grip = ui.interact(bar, ui.id().with("title_grip"), Sense::drag());
+            if grip.dragged() {
+                let now = self.new_doc.at.unwrap_or(screen.center() - size * 0.5);
+                // Part of the title bar always stays on screen.
+                let keep = Rect::from_min_max(screen.min - Vec2::new(size.x - 80.0, 0.0), screen.max - Vec2::new(80.0, 30.0));
+                self.new_doc.at = Some(keep.clamp(now + grip.drag_delta()));
+            }
             ui.horizontal(|ui| {
-                ui.label(RichText::new("New Document").size(13.0).color(Color32::BLACK));
+                ui.add(egui::Label::new(RichText::new("New Document").size(13.0).color(Color32::BLACK)).selectable(false));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 16.0), Sense::click());
                     let cross = Rect::from_center_size(rect.center(), Vec2::splat(10.0));

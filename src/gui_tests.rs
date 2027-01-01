@@ -814,3 +814,20 @@ fn transforming_type_keeps_it_editable_and_an_empty_type_layer_is_dropped() {
     let data = bigger.text.unwrap();
     assert_eq!((data.text.as_str(), data.matrix[0], data.matrix[3]), ("Hi", 2.0, 2.0));
 }
+
+#[test]
+fn new_document_window_is_dragged_by_its_title_bar() {
+    let mut h = app("newdocdrag");
+    h.state_mut().screen = Screen::CanvasPicker;
+    steps(&mut h);
+    let place = |h: &App| h.ctx.memory(|m| m.area_rect(eframe::egui::Id::new("new_doc_window"))).unwrap();
+    let before = place(&h);
+    let from = before.min + Vec2::new(40.0, 10.0);
+    move_to(&mut h, from);
+    button(&mut h, from, true);
+    move_to(&mut h, from + Vec2::new(30.0, 20.0));
+    move_to(&mut h, from + Vec2::new(40.0, 30.0));
+    button(&mut h, from + Vec2::new(40.0, 30.0), false);
+    steps(&mut h);
+    assert!(place(&h).min.distance(before.min) > 20.0, "{before:?} {:?}", place(&h));
+}
