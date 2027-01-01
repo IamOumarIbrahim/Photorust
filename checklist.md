@@ -29,7 +29,7 @@ A box is ticked only when a test passes for it.
 - [x] Document tab "name @ zoom (RGB/8)" with unsaved mark
 - [x] Document tab close button
 - [x] Menu order File Edit Image Layer Type Select Filter View Window Help
-- [ ] Toolbar order and two columns as in screen 02
+- [x] Toolbar order and two columns as in screen 02: grouped tools open on right-click; no mixer brush, quick mask or screen mode
 
 ## Batch 3: documents
 - [x] Image > Image Size (Ctrl+Alt+I)
@@ -59,9 +59,9 @@ A box is ticked only when a test passes for it.
 - [x] Channels panel shows real channels (view with Ctrl+2 to 5)
 
 ## Batch 5: rest of the reference
-- [ ] Icon strip beside the panels
-- [ ] Top-right icons and search
-- [ ] Layers right-click menu matches screen 71
+- [x] Icon strip beside the panels: History, Properties, Adjustments and Character; shows or hides the docked panel, no pop-out
+- [x] Top-right icons and search: search and workspace only; sharing is out of scope
+- [x] Layers right-click menu matches screen 71: no smart objects, artboards, linking, PNG quick export or colour labels
 - [x] Blend mode list matches screen 74
 - [ ] Quick compare
 - [ ] Timelapse
@@ -132,7 +132,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
-- [ ] Levels dialog, also on masks (173, verify): works on masks; histogram, output levels and Auto missing
+- [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
 - [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify)
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)

@@ -25,9 +25,11 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.25.0 ticked eight items (blur preview, layer angle, font search, brush readout and colour
-picker, adjustment presets, noise gradient, Layer Style menu, tab close test); not tried by hand.
-Install with scripts/install.sh.
+Latest: 0.26.0. UI pass against the references (Levels, Gaussian Blur, Gradient Editor, Properties,
+Channels, font list) plus toolbar order, top-right icons, icon strip and layer menu. Checked in
+offscreen renders, not by hand. To render screens: add "wgpu" to egui_kittest features and call
+Harness::render() in a temporary test. A saved workspace keeps its old panel sizes until Reset Workspace.
+Older features beyond those listed have not been compared screen by screen.
 
 Next step: continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
 

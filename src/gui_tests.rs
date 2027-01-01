@@ -1909,3 +1909,78 @@ fn layer_style_menu_offers_copy_paste_and_clear() {
         h.get_by_label(label);
     }
 }
+
+#[test]
+fn the_levels_dialog_has_output_levels_and_auto() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("levelsdialog");
+    let layer = h.state_mut().engine.active.as_mut().unwrap().current_layer_mut().unwrap();
+    (0..200).for_each(|x| (0..200).for_each(|y| layer.set_pixel(x, y, if x < 100 { [60, 60, 60, 255] } else { [180, 180, 180, 255] })));
+    h.state_mut().start_filter(crate::filters::Filter::Levels(0, 100, 255));
+    steps(&mut h);
+    h.get_by_label("Input Levels:");
+    h.get_by_label("Output Levels:");
+    click_label(&mut h, "Auto");
+    click_label(&mut h, "OK");
+    let layer = h.state().engine.active.as_ref().unwrap().current_layer().unwrap();
+    assert_eq!((layer.get_pixel(10, 10)[0], layer.get_pixel(150, 10)[0]), (0, 255));
+}
+
+#[test]
+fn the_toolbar_groups_related_tools() {
+    let mut h = app("toolgroups");
+    click_label(&mut h, &format!("{} group", ToolKind::Gradient.label()));
+    assert_eq!(h.state().tool, ToolKind::Gradient);
+    h.state_mut().select_tool(ToolKind::Fill);
+    steps(&mut h);
+    h.state_mut().select_tool(ToolKind::Brush);
+    steps(&mut h);
+    click_label(&mut h, &format!("{} group", ToolKind::Gradient.label()));
+    assert_eq!(h.state().tool, ToolKind::Fill);
+}
+
+#[test]
+fn the_top_right_icons_open_search() {
+    let mut h = app("topicons");
+    click_label(&mut h, "Search");
+    assert!(h.state().search.is_some());
+}
+
+#[test]
+fn the_icon_strip_shows_and_hides_a_panel() {
+    let mut h = app("strip");
+    let open = |h: &App| h.state().dock.find_tab(&workspace::Panel::History).is_some();
+    assert!(open(&h));
+    click_label(&mut h, "History panel");
+    assert!(!open(&h));
+    click_label(&mut h, "History panel");
+    assert!(open(&h));
+}
+
+#[test]
+fn the_layer_right_click_menu_makes_and_merges_layers() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("layermenu");
+    h.state_mut().engine.add_layer(Some("Top".into())).unwrap();
+    steps(&mut h);
+    let count = |h: &App| h.state().engine.active.as_ref().unwrap().layers.len();
+    let row = painted_text(&h, "Top").unwrap().center();
+    move_to(&mut h, row);
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::PointerButton { pos: row, button: PointerButton::Secondary, pressed, modifiers: Modifiers::NONE });
+        h.step();
+    }
+    steps(&mut h);
+    for label in ["New Layer", "Export As…", "Merge Visible  Ctrl+Shift+E", "Rasterize Layer"] {
+        h.get_by_label(label);
+    }
+    let before = count(&h);
+    click_label(&mut h, "Merge Down  Ctrl+E");
+    assert_eq!(count(&h), before - 1);
+}
+
+fn click_label(h: &mut App, label: &str) {
+    use egui_kittest::kittest::Queryable;
+    h.get_by_label(label).click();
+    steps(h);
+}

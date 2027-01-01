@@ -20,6 +20,8 @@ pub enum Filter {
     AutoContrast,
     /// Input black, gamma in hundredths, input white.
     Levels(u8, u16, u8),
+    /// Levels followed by the output black and white.
+    LevelsOut(u8, u16, u8, u8, u8),
     /// Output values at inputs 0, 64, 128, 192 and 255.
     Curves([u8; 5]),
     /// Hue in degrees, saturation and lightness in percent.
@@ -61,7 +63,7 @@ impl Filter {
             Filter::Desaturate => "Desaturate",
             Filter::AutoTone => "Auto Tone",
             Filter::AutoContrast => "Auto Contrast",
-            Filter::Levels(..) => "Levels",
+            Filter::Levels(..) | Filter::LevelsOut(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
             Filter::BrightnessContrast(..) => "Brightness/Contrast",
@@ -77,7 +79,7 @@ impl Filter {
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::Curves(_) | Filter::HueSaturation(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -230,6 +232,11 @@ impl Filter {
                 let (low, span) = (f32::from(black), (f32::from(white) - f32::from(black)).max(1.0));
                 let power = 100.0 / f32::from(gamma.max(1));
                 each_rgb(layer, |_, _, v| ((v - low) / span).clamp(0.0, 1.0).powf(power) * 255.0);
+            }
+            Filter::LevelsOut(black, gamma, white, out_black, out_white) => {
+                Filter::Levels(black, gamma, white).apply(layer);
+                let (low, span) = (f32::from(out_black), f32::from(out_white) - f32::from(out_black));
+                each_rgb(layer, |_, _, v| low + v / 255.0 * span);
             }
             Filter::Curves(points) => {
                 let table = curve(points);
@@ -485,6 +492,7 @@ mod tests {
         };
         assert_eq!(curve(CURVE_INPUTS), std::array::from_fn(|i| i as u8));
         assert_eq!(run(Filter::Levels(50, 100, 150), [100, 20, 200, 9]), [128, 0, 255, 9]);
+        assert_eq!(run(Filter::LevelsOut(50, 100, 150, 10, 210), [50, 20, 200, 9]), [10, 10, 210, 9]);
         assert_eq!(run(Filter::Curves([255, 192, 128, 64, 0]), [0, 128, 255, 9]), [255, 128, 0, 9]);
         assert_eq!(run(Filter::HueSaturation(120, 0, 0), [255, 0, 0, 9]), [0, 255, 0, 9]);
         assert_eq!(run(Filter::HueSaturation(0, -100, 0), [255, 0, 0, 9]), [128, 128, 128, 9]);

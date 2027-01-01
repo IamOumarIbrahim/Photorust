@@ -6,16 +6,51 @@ use crate::canvas::ToolKind;
 use crate::selection;
 use crate::text;
 
+/// A collapsible block of the Properties panel, open at first.
+fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    egui::CollapsingHeader::new(title).default_open(true).show(ui, add);
+}
+
+/// One channel: eye, thumbnail and name, with the shortcut at the right.
+fn channel_row(ui: &mut egui::Ui, name: &str, keys: &str, thumb: Option<&egui::TextureHandle>, chosen: bool, shown: bool) -> egui::Response {
+    let (r, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 36.0), egui::Sense::click());
+    let label = format!("{name}  {keys}");
+    response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel, true, chosen, &label));
+    let visuals = ui.visuals();
+    let (text, fill) = (visuals.text_color(), if chosen { visuals.widgets.active.bg_fill } else { visuals.faint_bg_color });
+    let p = ui.painter();
+    p.rect_filled(r.shrink(1.0), 2.0, fill);
+    let eye = egui::pos2(r.left() + 14.0, r.center().y);
+    if shown {
+        p.circle_stroke(eye, 6.0, egui::Stroke::new(1.2_f32, text));
+        p.circle_filled(eye, 2.5, text);
+    }
+    if let Some(t) = thumb {
+        let size = t.size_vec2();
+        let size = size * (30.0 / size.y).min(40.0 / size.x);
+        let at = egui::Rect::from_center_size(egui::pos2(r.left() + 50.0, r.center().y), size);
+        p.image(t.id(), at, egui::Rect::from_min_max(egui::Pos2::ZERO, egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
+    }
+    let font = egui::FontId::proportional(13.0);
+    p.text(egui::pos2(r.left() + 78.0, r.center().y), egui::Align2::LEFT_CENTER, name, font.clone(), text);
+    p.text(egui::pos2(r.right() - 8.0, r.center().y), egui::Align2::RIGHT_CENTER, keys, font, text);
+    response
+}
+
 impl PhotoRustApp {
     fn family_box(&mut self, ui: &mut egui::Ui, id: &str, width: f32) {
         let now = self.current_style().family;
         egui::ComboBox::from_id_salt((id, "family")).width(width).selected_text(&now).height(320.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show_ui(ui, |ui| {
             ui.add(egui::TextEdit::singleline(&mut self.font_search.0).hint_text("Search fonts"));
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(96.0);
                 for (i, class) in text::FONT_CLASSES.iter().enumerate() {
                     ui.selectable_value(&mut self.font_search.1, i, *class);
                 }
             });
+            ui.vertical(|ui| {
+            ui.set_min_width(190.0);
             let (search, class) = &self.font_search;
             let names: Vec<&String> = text::families().iter().filter(|n| text::font_matches(n, search, *class)).collect();
             let row = ui.spacing().interact_size.y;
@@ -25,6 +60,8 @@ impl PhotoRustApp {
                         self.style_type(|s| s.family.clone_from(*name));
                     }
                 }
+            });
+            });
             });
         });
     }
@@ -148,26 +185,6 @@ impl PhotoRustApp {
         }
     }
 
-    fn quick_actions(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            ui.label("Angle");
-            ui.add(egui::DragValue::new(&mut self.layer_angle).range(-180.0..=180.0).suffix("°"));
-            if ui.button("Rotate").clicked() {
-                let turned = self.engine.rotate_layer_by(self.layer_angle);
-                self.force_full_upload = true;
-                self.report(turned);
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Remove Background").clicked() {
-                self.select_subject(true);
-            }
-            if ui.button("Select the Subject").clicked() {
-                self.select_subject(false);
-            }
-        });
-    }
-
     pub(super) fn render_properties_panel(&mut self, ui: &mut egui::Ui) {
         self.mask_properties(ui);
         if self.adjustment_properties(ui) {
@@ -178,57 +195,75 @@ impl PhotoRustApp {
         };
         let (x0, y0, x1, y1) = layer.content_bounds();
         let typed = layer.text.is_some();
-        if !typed && !layer.pixels_locked() {
-            self.quick_actions(ui);
-        }
-        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
-            return;
-        };
+        let movable = !typed && !layer.pixels_locked();
         ui.strong(if typed { "Type Layer" } else if layer.background { "Background" } else { "Pixel Layer" });
         let (mut x, mut y) = (x0 as i32, y0 as i32);
         let (mut w, mut h) = ((x1 - x0) as u32, (y1 - y0) as u32);
         let mut changed = false;
-        // Applied when the drag or typing ends, so one change is one History step.
-        let mut field = |ui: &mut egui::Ui, value: egui::DragValue<'_>| {
-            changed |= ui.add(value.suffix(" px").update_while_editing(false)).changed();
-        };
-        egui::Grid::new("layer_box").num_columns(4).show(ui, |ui| {
-            ui.label("W");
-            field(ui, egui::DragValue::new(&mut w).range(1..=30_000));
-            ui.label("X");
-            field(ui, egui::DragValue::new(&mut x));
-            ui.end_row();
-            ui.label("H");
-            field(ui, egui::DragValue::new(&mut h).range(1..=30_000));
-            ui.label("Y");
-            field(ui, egui::DragValue::new(&mut y));
-            ui.end_row();
-        });
         let mut done = Ok(());
+        section(ui, "Transform", |ui| {
+            // Applied when the drag or typing ends, so one change is one History step.
+            let mut field = |ui: &mut egui::Ui, value: egui::DragValue<'_>| {
+                changed |= ui.add(value.suffix(" px").update_while_editing(false)).changed();
+            };
+            egui::Grid::new("layer_box").num_columns(4).show(ui, |ui| {
+                ui.label("W");
+                field(ui, egui::DragValue::new(&mut w).range(1..=30_000));
+                ui.label("X");
+                field(ui, egui::DragValue::new(&mut x));
+                ui.end_row();
+                ui.label("H");
+                field(ui, egui::DragValue::new(&mut h).range(1..=30_000));
+                ui.label("Y");
+                field(ui, egui::DragValue::new(&mut y));
+                ui.end_row();
+            });
+            ui.horizontal_wrapped(|ui| {
+                if movable {
+                    ui.label("Angle");
+                    ui.add(egui::DragValue::new(&mut self.layer_angle).range(-180.0..=180.0).suffix("°"));
+                    if ui.button("Rotate").clicked() {
+                        done = self.engine.rotate_layer_by(self.layer_angle);
+                        self.force_full_upload = true;
+                    }
+                }
+                if ui.button("Flip Horizontal").clicked() {
+                    done = self.engine.flip_active_layer_horizontal();
+                    self.force_full_upload = true;
+                }
+                if ui.button("Flip Vertical").clicked() {
+                    done = self.engine.flip_active_layer_vertical();
+                    self.force_full_upload = true;
+                }
+            });
+        });
         if changed {
             done = self.engine.set_layer_box(x, y, w, h);
             self.force_full_upload = true;
         }
-        ui.horizontal_wrapped(|ui| {
-            if ui.button("Flip Horizontal").clicked() {
-                done = self.engine.flip_active_layer_horizontal();
-                self.force_full_upload = true;
-            }
-            if ui.button("Flip Vertical").clicked() {
-                done = self.engine.flip_active_layer_vertical();
-                self.force_full_upload = true;
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            ui.label("Align");
-            let sides = [("Left", Some(0.0), None), ("Center", Some(0.5), None), ("Right", Some(1.0), None), ("Top", None, Some(0.0)), ("Middle", None, Some(0.5)), ("Bottom", None, Some(1.0))];
-            for (name, across, down) in sides {
-                if ui.button(name).clicked() {
-                    done = self.engine.align_active_layer(across, down);
-                    self.force_full_upload = true;
+        section(ui, "Align and Distribute", |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.label("Align");
+                let sides = [("Left", Some(0.0), None), ("Center", Some(0.5), None), ("Right", Some(1.0), None), ("Top", None, Some(0.0)), ("Middle", None, Some(0.5)), ("Bottom", None, Some(1.0))];
+                for (name, across, down) in sides {
+                    if ui.button(name).clicked() {
+                        done = self.engine.align_active_layer(across, down);
+                        self.force_full_upload = true;
+                    }
                 }
-            }
+            });
         });
+        if movable {
+            section(ui, "Quick Actions", |ui| {
+                let size = egui::vec2(ui.available_width(), 24.0);
+                if ui.add_sized(size, egui::Button::new("Remove Background")).clicked() {
+                    self.select_subject(true);
+                }
+                if ui.add_sized(size, egui::Button::new("Select the Subject")).clicked() {
+                    self.select_subject(false);
+                }
+            });
+        }
         if let Err(e) = done {
             self.set_status(e.to_string(), true);
         }
@@ -305,24 +340,13 @@ impl PhotoRustApp {
 
     /// Clicking a channel loads it as the selection, as Ctrl+click does in Photoshop.
     pub(super) fn render_channels_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Click to view, Ctrl+click to select").weak().size(11.0));
-        let rows = [
-            ("RGB  Ctrl+2", None, Color32::from_gray(220)),
-            ("Red  Ctrl+3", Some(0), Color32::from_rgb(255, 120, 120)),
-            ("Green  Ctrl+4", Some(1), Color32::from_rgb(120, 230, 120)),
-            ("Blue  Ctrl+5", Some(2), Color32::from_rgb(130, 170, 255)),
-        ];
+        let rows = [("RGB", "Ctrl+2", None), ("Red", "Ctrl+3", Some(0)), ("Green", "Ctrl+4", Some(1)), ("Blue", "Ctrl+5", Some(2))];
         let thumbs = self.channel_thumbnails(ui.ctx());
-        for (name, channel, color) in rows {
+        for (name, keys, channel) in rows {
             let view = channel.map_or(super::View::Picture, super::View::Channel);
-            let button = egui::Button::new(RichText::new(name).color(color)).selected(self.view == view).min_size(egui::vec2(ui.available_width(), 28.0));
-            let clicked = ui.horizontal(|ui| {
-                if let Some(t) = channel.and_then(|c| thumbs.get(c)) {
-                    ui.image((t.id(), t.size_vec2()));
-                }
-                ui.add(button).clicked()
-            });
-            if !clicked.inner {
+            let shown = self.view == view || self.view == super::View::Picture;
+            let response = channel_row(ui, name, keys, channel.and_then(|c| thumbs.get(c)), self.view == view, shown);
+            if !response.on_hover_text("Click to view, Ctrl+click to select").clicked() {
                 continue;
             }
             if !ui.input(|i| i.modifiers.command) {

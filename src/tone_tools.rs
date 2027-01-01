@@ -18,9 +18,83 @@ pub(super) struct ToneState {
     seed: u32,
     any_color: bool,
     noise_clear: bool,
+    /// The editor's Type list shows Noise.
+    noise: bool,
+    stop: usize,
+    /// The custom gradient from when the editor opened, for Cancel.
+    before: Option<Option<Gradient>>,
     gradient_start: Option<Pos2>,
     /// How strongly the current stroke has touched each pixel.
     stroke: Option<Mask>,
+}
+
+/// The gradient with its stop markers; a click under the bar adds a stop.
+fn stop_bar(ui: &mut egui::Ui, gradient: &mut Gradient, chosen: &mut usize, editable: bool) {
+    const W: f32 = 320.0;
+    let (all, response) = ui.allocate_exact_size(egui::vec2(W + 10.0, 40.0), egui::Sense::click_and_drag());
+    let bar = Rect::from_min_size(all.min + egui::vec2(5.0, 0.0), egui::vec2(W, 26.0));
+    for i in 0..64 {
+        let [r, g, b, a] = gradient.sample(i as f32 / 63.0).map(|v| v.round() as u8);
+        let slice = Rect::from_min_size(bar.min + egui::vec2(5.0 * i as f32, 0.0), egui::vec2(5.0, 26.0));
+        ui.painter().rect_filled(slice, 0.0, Color32::from_rgba_unmultiplied(r, g, b, a));
+    }
+    if !editable {
+        return;
+    }
+    if let Some(p) = response.interact_pointer_pos() {
+        let at = ((p.x - bar.left()) / W).clamp(0.0, 1.0);
+        if response.drag_started() || response.clicked() {
+            let near = gradient.stops.iter().position(|s| (s.at - at).abs() * W < 8.0);
+            *chosen = near.unwrap_or_else(|| {
+                let [r, g, b, a] = gradient.sample(at);
+                gradient.stops.push(Stop { at, color: [r, g, b].map(|v| v.round() as u8), opacity: a / 255.0 });
+                gradient.stops.len() - 1
+            });
+        } else if response.dragged()
+            && let Some(stop) = gradient.stops.get_mut(*chosen)
+        {
+            stop.at = at;
+        }
+    }
+    for (i, stop) in gradient.stops.iter().enumerate() {
+        let x = bar.left() + stop.at * W;
+        let points = vec![egui::pos2(x, bar.bottom() + 1.0), egui::pos2(x + 5.0, bar.bottom() + 12.0), egui::pos2(x - 5.0, bar.bottom() + 12.0)];
+        let [r, g, b] = stop.color;
+        let edge = if i == *chosen { Color32::from_rgb(45, 140, 235) } else { Color32::from_gray(200) };
+        ui.painter().add(egui::Shape::convex_polygon(points, Color32::from_rgb(r, g, b), Stroke::new(1.5_f32, edge)));
+    }
+}
+
+/// The chosen stop's opacity, colour and location.
+fn stop_fields(ui: &mut egui::Ui, gradient: &mut Gradient, chosen: &mut usize) {
+    let count = gradient.stops.len();
+    *chosen = (*chosen).min(count.saturating_sub(1));
+    let Some(stop) = gradient.stops.get_mut(*chosen) else { return };
+    let mut delete = false;
+    ui.group(|ui| {
+        ui.label("Stops");
+        let percent = |ui: &mut egui::Ui, label: &str, value: &mut f32| {
+            ui.label(label);
+            let mut v = *value * 100.0;
+            if ui.add(egui::DragValue::new(&mut v).range(0.0..=100.0).max_decimals(0).suffix("%")).changed() {
+                *value = v / 100.0;
+            }
+        };
+        ui.horizontal(|ui| percent(ui, "Opacity:", &mut stop.opacity));
+        ui.horizontal(|ui| {
+            ui.label("Color:");
+            ui.color_edit_button_srgb(&mut stop.color);
+            percent(ui, "Location:", &mut stop.at);
+            delete = ui.add_enabled(count > 2, egui::Button::new("Delete Stop")).clicked();
+        });
+    });
+    if ui.button("Add Stop").clicked() {
+        let [r, g, b, a] = gradient.sample(0.5);
+        gradient.stops.push(Stop { at: 0.5, color: [r, g, b].map(|v| v.round() as u8), opacity: a / 255.0 });
+        *chosen = count;
+    } else if delete {
+        gradient.stops.remove(*chosen);
+    }
 }
 
 /// One color pushed by Dodge, Burn or Sponge with strength `k` from 0 to 1.
@@ -127,61 +201,80 @@ impl PhotoRustApp {
         let rgb = |[r, g, b, _]: [u8; 4]| [r, g, b];
         let presets = Gradient::presets(rgb(self.fg_color), rgb(self.bg_color));
         let (mut open, mut reset) = (true, false);
-        egui::Window::new("Gradient Editor").open(&mut open).resizable(false).show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
-                for (i, (name, preset)) in presets.iter().enumerate() {
-                    if ui.button(*name).clicked() {
-                        gradient = preset.clone();
-                        reset = i == 0;
+        let (mut accept, mut cancel) = (false, false);
+        if self.tone.before.is_none() {
+            self.tone.before = Some(self.tone.custom.clone());
+        }
+        egui::Window::new("Gradient Editor").open(&mut open).resizable(false).collapsible(false).show(ctx, |ui| {
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(330.0);
+                    ui.label("Presets");
+                    egui::Frame::group(ui.style()).show(ui, |ui| {
+                        ui.set_width(314.0);
+                        for (i, (name, preset)) in presets.iter().enumerate() {
+                            if ui.selectable_label(gradient.stops == preset.stops, *name).clicked() {
+                                gradient = preset.clone();
+                                reset = i == 0;
+                            }
+                        }
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Type:");
+                        egui::ComboBox::from_id_salt("gradient_type").selected_text(if self.tone.noise { "Noise" } else { "Solid" }).show_ui(ui, |ui| {
+                            ui.selectable_value(&mut self.tone.noise, false, "Solid");
+                            ui.selectable_value(&mut self.tone.noise, true, "Noise");
+                        });
+                    });
+                    if self.tone.noise {
+                        self.noise_controls(ui, &mut gradient);
+                    } else {
+                        let mut smooth = gradient.smoothness * 100.0;
+                        ui.horizontal(|ui| {
+                            ui.label("Smoothness:");
+                            if ui.add(egui::DragValue::new(&mut smooth).range(0.0..=100.0).suffix("%")).changed() {
+                                gradient.smoothness = smooth / 100.0;
+                            }
+                        });
                     }
-                }
-            });
-            let (bar, _) = ui.allocate_exact_size(egui::vec2(320.0, 24.0), egui::Sense::hover());
-            for i in 0..64 {
-                let [r, g, b, a] = gradient.sample(i as f32 / 63.0).map(|v| v.round() as u8);
-                let slice = Rect::from_min_size(bar.min + egui::vec2(5.0 * i as f32, 0.0), egui::vec2(5.0, 24.0));
-                ui.painter().rect_filled(slice, 0.0, Color32::from_rgba_unmultiplied(r, g, b, a));
-            }
-            ui.horizontal(|ui| {
-                ui.add(egui::Slider::new(&mut self.tone.roughness, 0.0..=1.0).text("Roughness"));
-                if ui.button("Randomize Noise").clicked() {
-                    self.tone.seed = self.tone.seed.wrapping_add(0x9E37_79B9);
-                    gradient = Gradient::noise(self.tone.seed, self.tone.roughness, !self.tone.any_color, self.tone.noise_clear);
-                }
-            });
-            ui.horizontal(|ui| {
-                let mut restrict = !self.tone.any_color;
-                if ui.checkbox(&mut restrict, "Restrict Colors").changed() {
-                    self.tone.any_color = !restrict;
-                }
-                ui.checkbox(&mut self.tone.noise_clear, "Add Transparency");
-            });
-            ui.add(egui::Slider::new(&mut gradient.smoothness, 0.0..=1.0).text("Smoothness"));
-            let count = gradient.stops.len();
-            let mut remove = None;
-            egui::ScrollArea::vertical().max_height(200.0).show(ui, |ui| for (i, stop) in gradient.stops.iter_mut().enumerate() {
-                ui.horizontal(|ui| {
-                    ui.color_edit_button_srgb(&mut stop.color);
-                    ui.add(egui::Slider::new(&mut stop.at, 0.0..=1.0).text("Location"));
-                    ui.add(egui::DragValue::new(&mut stop.opacity).range(0.0..=1.0).speed(0.01).prefix("Opacity "));
-                    if ui.add_enabled(count > 2, egui::Button::new("×")).on_hover_text("Delete stop").clicked() {
-                        remove = Some(i);
+                    stop_bar(ui, &mut gradient, &mut self.tone.stop, !self.tone.noise);
+                    if !self.tone.noise {
+                        stop_fields(ui, &mut gradient, &mut self.tone.stop);
                     }
                 });
+                ui.vertical(|ui| {
+                    let size = egui::vec2(80.0, 24.0);
+                    accept |= ui.add_sized(size, egui::Button::new("OK")).clicked();
+                    cancel |= ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+                });
             });
-            if let Some(i) = remove {
-                gradient.stops.remove(i);
-            }
-            if ui.button("Add Stop").clicked() {
-                let [r, g, b, a] = gradient.sample(0.5);
-                gradient.stops.push(Stop { at: 0.5, color: [r, g, b].map(|v| v.round() as u8), opacity: a / 255.0 });
-            }
         });
-        self.tone.editing = open;
+        if cancel {
+            self.tone.custom = self.tone.before.take().flatten();
+            self.tone.editing = false;
+            return;
+        }
+        self.tone.editing = open && !accept;
+        if !self.tone.editing {
+            self.tone.before = None;
+        }
         if reset {
             self.tone.custom = None;
         } else if gradient != before {
             self.tone.custom = Some(gradient);
+        }
+    }
+
+    fn noise_controls(&mut self, ui: &mut egui::Ui, gradient: &mut Gradient) {
+        ui.add(egui::Slider::new(&mut self.tone.roughness, 0.0..=1.0).text("Roughness"));
+        let mut restrict = !self.tone.any_color;
+        if ui.checkbox(&mut restrict, "Restrict Colors").changed() {
+            self.tone.any_color = !restrict;
+        }
+        ui.checkbox(&mut self.tone.noise_clear, "Add Transparency");
+        if ui.button("Randomize Noise").clicked() {
+            self.tone.seed = self.tone.seed.wrapping_add(0x9E37_79B9);
+            *gradient = Gradient::noise(self.tone.seed, self.tone.roughness, restrict, self.tone.noise_clear);
         }
     }
 

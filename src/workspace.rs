@@ -43,9 +43,9 @@ pub fn default_dock() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Canvas]);
     let tree = dock.main_surface_mut();
     let [_, color] = tree.split_right(NodeIndex::root(), 0.76, vec![Panel::Color, Panel::Swatches]);
-    let [_, properties] = tree.split_below(color, 0.24, vec![Panel::Properties, Panel::Adjustments]);
-    let [_, character] = tree.split_below(properties, 0.24, vec![Panel::Character, Panel::Paragraph]);
-    tree.split_below(character, 0.48, vec![Panel::Layers, Panel::Channels, Panel::History]);
+    let [_, properties] = tree.split_below(color, 0.16, vec![Panel::Properties, Panel::Adjustments]);
+    let [_, character] = tree.split_below(properties, 0.28, vec![Panel::Character, Panel::Paragraph]);
+    tree.split_below(character, 0.30, vec![Panel::Layers, Panel::Channels, Panel::History]);
     dock
 }
 
@@ -208,6 +208,26 @@ impl PhotoRustApp {
         }
     }
 
+    pub(super) fn reset_workspace(&mut self) {
+        self.dock = default_dock();
+        self.layout.show_layers_panel = true;
+        self.layout.show_tools_panel = true;
+        self.layout.show_options_bar = true;
+        self.layout.tools_on_right = false;
+        self.layout.show_action_bar = true;
+        self.layout.action_bar_offset = [0.0, 0.0];
+        self.save_layout();
+    }
+
+    pub(super) fn toggle_panel(&mut self, panel: Panel) {
+        match self.dock.find_tab(&panel) {
+            Some(at) => {
+                self.dock.remove_tab(at);
+            }
+            None => self.show_panel(panel),
+        }
+    }
+
     pub(super) fn window_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Window", |ui| {
             ui.menu_button("Arrange", |ui| {
@@ -248,14 +268,7 @@ impl PhotoRustApp {
             self.saved_workspace_items(ui);
             ui.separator();
             if ui.button("Reset Workspace").clicked() {
-                self.dock = default_dock();
-                self.layout.show_layers_panel = true;
-                self.layout.show_tools_panel = true;
-                self.layout.show_options_bar = true;
-                self.layout.tools_on_right = false;
-                self.layout.show_action_bar = true;
-                self.layout.action_bar_offset = [0.0, 0.0];
-                self.save_layout();
+                self.reset_workspace();
                 ui.close_menu();
             }
         });

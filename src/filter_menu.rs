@@ -13,6 +13,18 @@ pub(super) struct FilterDialog {
     mask: bool,
     zoom: u32,
     preview: bool,
+    /// Levels output black and white.
+    output: [u8; 2],
+}
+
+impl FilterDialog {
+    /// What OK applies.
+    fn effective(&self) -> Filter {
+        match self.filter {
+            Filter::Levels(b, g, w) if self.output != [0, 255] => Filter::LevelsOut(b, g, w, self.output[0], self.output[1]),
+            f => f,
+        }
+    }
 }
 
 impl PhotoRustApp {
@@ -91,12 +103,12 @@ impl PhotoRustApp {
             return;
         };
         if mask && let Some(m) = active.current_layer().and_then(|l| l.mask.as_ref()) {
-            self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: m.data.clone(), shown: None, mask, zoom: 1, preview: true });
+            self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: m.data.clone(), shown: None, mask, zoom: 1, preview: true, output: [0, 255] });
             return;
         }
         match active.current_layer() {
             Some(layer) if !layer.pixels_locked() && layer.text.is_none() => {
-                self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: layer.pixels.clone(), shown: None, mask, zoom: 1, preview: true });
+                self.filter_dialog = Some(FilterDialog { filter, layer: active.active_layer, original: layer.pixels.clone(), shown: None, mask, zoom: 1, preview: true, output: [0, 255] });
             }
             _ => self.set_status("The layer is locked or is a type layer", true),
         }
@@ -119,31 +131,55 @@ impl PhotoRustApp {
         let (mut ok, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         // A modal: nothing else can change the layer while its preview is showing.
         egui::Modal::new(egui::Id::new("filter_dialog")).backdrop_color(egui::Color32::from_black_alpha(20)).show(ctx, |ui| {
-            ui.set_width(280.0);
-            ui.heading(d.filter.label());
-            if matches!(d.filter, Filter::GaussianBlur(_) | Filter::BoxBlur(_))
-                && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
-            {
-                preview_box(ui, layer, &mut d.zoom);
-            }
-            if let Some((name, mut value, low, high)) = d.filter.setting() {
-                if ui.add(egui::Slider::new(&mut value, low..=high).text(name).logarithmic(high > 100)).changed() {
-                    d.filter = d.filter.with_setting(value);
-                }
-            }
-            adjustment_controls(ui, &mut d.filter);
-            ui.checkbox(&mut d.preview, "Preview");
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                ok |= ui.button("OK").clicked();
-                cancel |= ui.button("Cancel").clicked();
+            let levels = matches!(d.filter, Filter::Levels(..));
+            ui.vertical_centered(|ui| ui.strong(d.filter.label()));
+            ui.separator();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(270.0);
+                    if matches!(d.filter, Filter::GaussianBlur(_) | Filter::BoxBlur(_))
+                        && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
+                    {
+                        preview_box(ui, layer, &mut d.zoom);
+                    }
+                    if let Filter::Levels(black, gamma, white) = &mut d.filter {
+                        levels_controls(ui, &histogram(&d.original, d.mask), d.mask, [black, white], gamma, &mut d.output);
+                    } else {
+                        if let Some((name, mut value, low, high)) = d.filter.setting() {
+                            let mut changed = false;
+                            ui.horizontal(|ui| {
+                                ui.label(format!("{name}:"));
+                                changed |= ui.add(egui::DragValue::new(&mut value).range(low..=high)).changed();
+                                if name == "Radius" {
+                                    ui.label("Pixels");
+                                }
+                            });
+                            ui.spacing_mut().slider_width = 250.0;
+                            changed |= ui.add(egui::Slider::new(&mut value, low..=high).show_value(false).logarithmic(high > 100)).changed();
+                            if changed {
+                                d.filter = d.filter.with_setting(value);
+                            }
+                        }
+                        adjustment_controls(ui, &mut d.filter);
+                    }
+                });
+                ui.vertical(|ui| {
+                    let size = egui::vec2(86.0, 24.0);
+                    ok |= ui.add_sized(size, egui::Button::new("OK")).clicked();
+                    cancel |= ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+                    if levels && ui.add_sized(size, egui::Button::new("Auto")).clicked() {
+                        let (low, high) = auto_levels(&histogram(&d.original, d.mask));
+                        d.filter = Filter::Levels(low, 100, high);
+                    }
+                    ui.checkbox(&mut d.preview, "Preview");
+                });
             });
         });
         // Preview once the slider is released, so that large pictures stay responsive.
-        let wanted = d.preview && !(ok || cancel) && d.shown != Some(d.filter) && !ctx.input(|i| i.pointer.any_down());
+        let wanted = d.preview && !(ok || cancel) && d.shown != Some(d.effective()) && !ctx.input(|i| i.pointer.any_down());
         let hide = !d.preview && d.shown.is_some();
         if ok || cancel || wanted || hide {
-            let shown = wanted.then_some(d.filter);
+            let shown = wanted.then_some(d.effective());
             if d.mask {
                 self.engine.preview_mask_filter(d.layer, &d.original, shown);
             } else {
@@ -152,12 +188,12 @@ impl PhotoRustApp {
             self.force_full_upload = true;
         }
         if ok && d.mask {
-            self.engine.filter_mask(d.filter);
+            self.engine.filter_mask(d.effective());
         } else if ok {
-            self.run_filter(d.filter);
+            self.run_filter(d.effective());
         } else if !cancel {
             if wanted {
-                d.shown = Some(d.filter);
+                d.shown = Some(d.effective());
             } else if hide {
                 d.shown = None;
             }
@@ -166,21 +202,132 @@ impl PhotoRustApp {
     }
 }
 
-/// The middle of the layer, close up.
+/// How many pixels have each brightness.
+fn histogram(data: &[u8], mask: bool) -> [u32; 256] {
+    let mut bins = [0; 256];
+    if mask {
+        data.iter().for_each(|&v| bins[usize::from(v)] += 1);
+    } else {
+        for p in data.chunks(4).filter(|p| p[3] > 0) {
+            let luma = (u32::from(p[0]) * 299 + u32::from(p[1]) * 587 + u32::from(p[2]) * 114) / 1000;
+            bins[luma as usize] += 1;
+        }
+    }
+    bins
+}
+
+/// Input black and white that clip the darkest and lightest 0.1 percent.
+fn auto_levels(bins: &[u32; 256]) -> (u8, u8) {
+    let clip = bins.iter().sum::<u32>() / 1000;
+    let first = |order: &mut dyn Iterator<Item = usize>| {
+        let mut seen = 0;
+        for i in order {
+            seen += bins[i];
+            if seen > clip {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let low = first(&mut (0..256)).unwrap_or(0).min(253) as u8;
+    let high = first(&mut (0..256).rev()).unwrap_or(255) as u8;
+    (low, high.max(low + 2))
+}
+
+/// A strip of draggable triangle markers; returns the index and value being dragged.
+fn markers(ui: &mut egui::Ui, id: &str, at: &[f32]) -> Option<(usize, f32)> {
+    let (r, drag) = ui.allocate_exact_size(egui::vec2(258.0, 12.0), egui::Sense::click_and_drag());
+    let left = r.left() + 1.0;
+    for (i, v) in at.iter().enumerate() {
+        let x = left + v;
+        let shade = egui::Color32::from_gray(if i == 0 { 20 } else if i + 1 == at.len() { 245 } else { 128 });
+        let points = vec![egui::pos2(x, r.top()), egui::pos2(x + 5.0, r.bottom() - 1.0), egui::pos2(x - 5.0, r.bottom() - 1.0)];
+        ui.painter().add(egui::Shape::convex_polygon(points, shade, egui::Stroke::new(1.0_f32, egui::Color32::from_gray(190))));
+    }
+    let key = ui.id().with(id);
+    let value = drag.interact_pointer_pos().map(|p| (p.x - left).clamp(0.0, 255.0))?;
+    if drag.drag_started() || drag.clicked() {
+        let nearest = (0..at.len()).min_by_key(|&i| (at[i] - value).abs() as i32)?;
+        ui.data_mut(|m| m.insert_temp(key, nearest));
+    }
+    ui.data(|m| m.get_temp::<usize>(key)).map(|i| (i, value))
+}
+
+/// Channel, histogram with input levels, and output levels.
+fn levels_controls(ui: &mut egui::Ui, bins: &[u32; 256], mask: bool, input: [&mut u8; 2], gamma: &mut u16, output: &mut [u8; 2]) {
+    let [black, white] = input;
+    ui.horizontal(|ui| {
+        ui.label("Channel:");
+        ui.strong(if mask { "Layer Mask" } else { "RGB" });
+    });
+    ui.label("Input Levels:");
+    let (r, _) = ui.allocate_exact_size(egui::vec2(258.0, 100.0), egui::Sense::hover());
+    ui.painter().rect_filled(r, 0.0, egui::Color32::from_gray(50));
+    let top = (*bins.iter().max().unwrap_or(&1)).max(1) as f32;
+    for (i, &n) in bins.iter().enumerate() {
+        if n > 0 {
+            let x = r.left() + 1.5 + i as f32;
+            let h = (n as f32 / top).sqrt() * r.height();
+            ui.painter().vline(x, r.bottom() - h..=r.bottom(), egui::Stroke::new(1.0_f32, egui::Color32::from_gray(205)));
+        }
+    }
+    // The middle marker sits where an input comes out as middle grey.
+    let mid = f32::from(*black) + (f32::from(*white) - f32::from(*black)) * 0.5_f32.powf(f32::from(*gamma) / 100.0);
+    match markers(ui, "in", &[f32::from(*black), mid, f32::from(*white)]) {
+        Some((0, v)) => *black = (v as u8).min(white.saturating_sub(2)),
+        Some((2, v)) => *white = (v as u8).max(black.saturating_add(2)),
+        Some((_, v)) => {
+            let t = ((v - f32::from(*black)) / (f32::from(*white) - f32::from(*black))).clamp(0.01, 0.99);
+            *gamma = (t.ln() / 0.5_f32.ln() * 100.0).round().clamp(10.0, 999.0) as u16;
+        }
+        None => {}
+    }
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(black).range(0..=253));
+        ui.add_space(70.0);
+        let mut g = f32::from(*gamma) / 100.0;
+        if ui.add(egui::DragValue::new(&mut g).range(0.1..=9.99).speed(0.01).fixed_decimals(2)).changed() {
+            *gamma = (g * 100.0).round() as u16;
+        }
+        ui.add_space(70.0);
+        ui.add(egui::DragValue::new(white).range(2..=255));
+    });
+    ui.label("Output Levels:");
+    let (bar, _) = ui.allocate_exact_size(egui::vec2(258.0, 12.0), egui::Sense::hover());
+    for i in 0..256 {
+        ui.painter().vline(bar.left() + 1.5 + i as f32, bar.y_range(), egui::Stroke::new(1.0_f32, egui::Color32::from_gray(i as u8)));
+    }
+    if let Some((i, v)) = markers(ui, "out", &[f32::from(output[0]), f32::from(output[1])]) {
+        output[i] = v as u8;
+    }
+    ui.horizontal(|ui| {
+        ui.add(egui::DragValue::new(&mut output[0]));
+        ui.add_space(176.0);
+        ui.add(egui::DragValue::new(&mut output[1]));
+    });
+}
+
+/// The middle of the layer, close up, over a checkerboard.
 fn preview_box(ui: &mut egui::Ui, layer: &crate::canvas::Layer, zoom: &mut u32) {
     const SIDE: u32 = 200;
     let span = SIDE / *zoom;
     let (x0, y0) = (layer.width.saturating_sub(span) / 2, layer.height.saturating_sub(span) / 2);
     let mut image = egui::ColorImage::new([span as usize; 2], egui::Color32::TRANSPARENT);
-    for y in 0..span.min(layer.height) {
-        for x in 0..span.min(layer.width) {
-            let [r, g, b, a] = layer.get_pixel(x0 + x, y0 + y);
-            image.pixels[(y * span + x) as usize] = egui::Color32::from_rgba_unmultiplied(r, g, b, a);
+    for y in 0..span {
+        for x in 0..span {
+            let [r, g, b, a] = if x < layer.width && y < layer.height { layer.get_pixel(x0 + x, y0 + y) } else { [0; 4] };
+            let back = if (x * *zoom / 8 + y * *zoom / 8) % 2 == 0 { 255.0 } else { 204.0 };
+            let k = f32::from(a) / 255.0;
+            let over = |c: u8| (f32::from(c) * k + back * (1.0 - k)) as u8;
+            image.pixels[(y * span + x) as usize] = egui::Color32::from_rgb(over(r), over(g), over(b));
         }
     }
     let texture = ui.ctx().load_texture("filter-preview", image, egui::TextureOptions::NEAREST);
-    ui.image((texture.id(), egui::vec2(SIDE as f32, SIDE as f32)));
+    ui.vertical_centered(|ui| {
+        ui.image((texture.id(), egui::vec2(SIDE as f32, SIDE as f32)));
+    });
     ui.horizontal(|ui| {
+        ui.add_space(70.0);
         if ui.button("−").on_hover_text("Zoom out").clicked() {
             *zoom = (*zoom / 2).max(1);
         }

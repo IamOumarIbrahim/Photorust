@@ -1948,6 +1948,10 @@ impl PhotoRustApp {
                         }
                     }
 
+                    if self.transform.is_none() {
+                        self.top_right_icons(ui);
+                    }
+
                     // Active Free Transform action buttons
                     if self.transform.is_some() {
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
@@ -1991,6 +1995,10 @@ impl PhotoRustApp {
                 });
         }
 
+        if self.layout.show_layers_panel && !self.panels_hidden {
+            egui::SidePanel::right("ps_panel_strip").resizable(false).exact_width(40.0).show(ctx, |ui| self.panel_strip(ui));
+        }
+
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(&ctx.style()).fill(if self.layout.dark_mode {
                 Color32::from_rgb(40, 40, 40)
@@ -2003,20 +2011,18 @@ impl PhotoRustApp {
     }
 
     fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
-        use RailItem::{Later, Marquee, Shapes, Tool};
-        const ROWS: [[RailItem; 2]; 12] = [
+        use RailItem::{Group, Later, Marquee, Shapes, Tool};
+        const ROWS: [[RailItem; 2]; 10] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Tool(ToolKind::Remove, "Remove (J)"), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
-            [Tool(ToolKind::Fill, "Fill Bucket (G)"), Tool(ToolKind::Smudge, "Smudge")],
-            [Later(Glyph::Mixer, "Mixer Brush"), Later(Glyph::Pen, "Pen")],
+            [Group(&[ToolKind::Gradient, ToolKind::Fill]), Group(&[ToolKind::Smudge, ToolKind::Blur, ToolKind::Sharpen])],
+            [Group(&[ToolKind::Dodge, ToolKind::Burn, ToolKind::Sponge]), Later(Glyph::Pen, "Pen")],
             [Tool(ToolKind::Type, "Type (T)"), Later(Glyph::PathSelect, "Path Selection")],
-            [Shapes, Tool(ToolKind::Hand, "Hand / Pan (H)")],
-            [Tool(ToolKind::Gradient, "Gradient (G)"), Tool(ToolKind::Dodge, "Dodge (O)")],
-            [Tool(ToolKind::Burn, "Burn (Shift+O)"), Tool(ToolKind::Sponge, "Sponge (Shift+O)")],
-            [Tool(ToolKind::Blur, "Blur"), Tool(ToolKind::Sharpen, "Sharpen")],
+            [Shapes, Group(&[ToolKind::Hand, ToolKind::RotateView])],
+            [Tool(ToolKind::Zoom, "Zoom (Z)"), Later(Glyph::More, "More tools")],
         ];
         let size = Vec2::splat(32.0);
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 1.0);
@@ -2028,20 +2034,99 @@ impl PhotoRustApp {
                         Later(glyph, name) => later_button(ui, size, glyph, name),
                         Shapes => self.shapes_button(ui, size),
                         Marquee => self.marquee_button(ui, size),
+                        Group(tools) => self.group_button(ui, size, tools),
                     }
                 }
             });
         }
-        ui.horizontal(|ui| {
-            self.tool_icon_btn(ui, size, ToolKind::Zoom, false, "Zoom (Z)");
-            later_button(ui, size, Glyph::More, "More tools");
-        });
-        self.tool_icon_btn(ui, size, ToolKind::RotateView, false, "Rotate View (R)");
         ui.add_space(12.0);
         self.rail_swatches(ui);
         ui.add_space(8.0);
         if ui.button("Add image").on_hover_text("Add an image from this device as a layer").clicked() {
             self.open_native_file_dialog(FileDialogKind::Import);
+        }
+    }
+
+    /// Related tools share one button: click picks the shown one, right-click lists all.
+    fn group_button(&mut self, ui: &mut egui::Ui, size: Vec2, tools: &[ToolKind]) {
+        let key = egui::Id::new(("tool_group", tools[0].label()));
+        let last = ui.data(|d| d.get_temp::<usize>(key)).unwrap_or(0);
+        let shown = tools.iter().position(|&t| t == self.tool).unwrap_or(last);
+        if shown != last {
+            ui.data_mut(|d| d.insert_temp(key, shown));
+        }
+        let tool = tools[shown];
+        let (rect, response) = ui.allocate_exact_size(size, Sense::click());
+        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} group", tools[0].label())));
+        let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("{}: right-click for more", tool.label()));
+        draw_tool_button_bg(ui, rect, self.tool == tool, response.hovered());
+        draw_tool_icon(ui.painter(), rect, tool, self.tool == tool);
+        draw_group_chevron(ui.painter(), rect);
+        if response.clicked() {
+            self.select_tool(tool);
+        }
+        response.context_menu(|ui| {
+            for &t in tools {
+                if ui.selectable_label(self.tool == t, t.label()).clicked() {
+                    self.select_tool(t);
+                    ui.close_menu();
+                }
+            }
+        });
+    }
+
+    fn open_search(&mut self) {
+        self.search = Some(Default::default());
+    }
+
+    /// Search and workspace at the right end of the options bar.
+    fn top_right_icons(&mut self, ui: &mut egui::Ui) {
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let icon = |ui: &mut egui::Ui, name: &'static str| {
+                let (r, response) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+                response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, name));
+                let color = if response.hovered() { Color32::WHITE } else { ui.visuals().text_color() };
+                (r, response.on_hover_text(name), Stroke::new(1.6_f32, color))
+            };
+            let (r, response, pen) = icon(ui, "Workspace");
+            let frame = r.shrink(4.0);
+            ui.painter().rect_stroke(frame, 2.0, pen, egui::StrokeKind::Inside);
+            ui.painter().vline(frame.right() - 5.0, frame.y_range(), pen);
+            let menu = egui::Id::new("workspace_menu");
+            if response.clicked() {
+                ui.memory_mut(|m| m.toggle_popup(menu));
+            }
+            egui::popup_below_widget(ui, menu, &response, egui::PopupCloseBehavior::CloseOnClick, |ui| {
+                ui.set_min_width(150.0);
+                if ui.button("Reset Workspace").clicked() {
+                    self.reset_workspace();
+                }
+            });
+            let (r, response, pen) = icon(ui, "Search");
+            let c = r.center() - Vec2::splat(2.0);
+            ui.painter().circle_stroke(c, 6.0, pen);
+            ui.painter().line_segment([c + Vec2::splat(4.5), c + Vec2::splat(10.0)], pen);
+            if response.clicked() {
+                self.open_search();
+            }
+        });
+    }
+
+    /// The narrow column beside the panels: each icon shows or hides one panel.
+    fn panel_strip(&mut self, ui: &mut egui::Ui) {
+        use workspace::Panel;
+        for panel in [Panel::History, Panel::Properties, Panel::Adjustments, Panel::Character] {
+            let (r, response) = ui.allocate_exact_size(Vec2::splat(30.0), Sense::click());
+            let open = self.dock.find_tab(&panel).is_some();
+            let name = format!("{} panel", panel.label());
+            response.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, true, open, &name));
+            if open || response.hovered() {
+                ui.painter().rect_filled(r, 4.0, ui.visuals().widgets.hovered.bg_fill);
+            }
+            strip_icon(ui.painter(), r.center(), panel, ui.visuals().text_color());
+            if response.on_hover_text(format!("Show or hide {}", panel.label())).clicked() {
+                self.toggle_panel(panel);
+            }
         }
     }
 
@@ -3516,13 +3601,14 @@ enum RailItem {
     Marquee,
     /// A tool from the reference screens that is not built yet.
     Later(Glyph, &'static str),
+    /// Tools behind one button.
+    Group(&'static [ToolKind]),
 }
 
 #[derive(Clone, Copy)]
 enum Glyph {
     Healing,
     Stamp,
-    Mixer,
     Pen,
     Type,
     PathSelect,
@@ -3530,6 +3616,34 @@ enum Glyph {
 }
 
 /// A greyed-out rail button.
+/// History is a clock, Properties sliders, Adjustments a half-filled circle, Character a letter.
+fn strip_icon(p: &egui::Painter, c: Pos2, panel: workspace::Panel, color: Color32) {
+    use workspace::Panel;
+    let pen = Stroke::new(1.5_f32, color);
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    match panel {
+        Panel::History => {
+            p.circle_stroke(c, 8.0, pen);
+            p.line_segment([c, at(0.0, -5.0)], pen);
+            p.line_segment([c, at(4.0, 2.0)], pen);
+        }
+        Panel::Properties => {
+            for (y, knob) in [(-6.0, 3.0), (0.0, -4.0), (6.0, 1.0)] {
+                p.line_segment([at(-9.0, y), at(9.0, y)], pen);
+                p.circle_filled(at(knob, y), 2.8, color);
+            }
+        }
+        Panel::Adjustments => {
+            p.circle_stroke(c, 8.0, pen);
+            let half = (0..=16).map(|i| c + Vec2::angled(std::f32::consts::FRAC_PI_2 + i as f32 / 16.0 * std::f32::consts::PI) * 8.0).collect();
+            p.add(egui::Shape::convex_polygon(half, color, Stroke::NONE));
+        }
+        _ => {
+            p.text(c, egui::Align2::CENTER_CENTER, "A|", egui::FontId::proportional(16.0), color);
+        }
+    }
+}
+
 fn later_button(ui: &mut egui::Ui, size: Vec2, glyph: Glyph, name: &str) {
     let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
     resp.on_hover_text(format!("{name}: not available yet"));
@@ -3552,11 +3666,6 @@ fn draw_glyph(p: &egui::Painter, c: Pos2, glyph: Glyph, col: Color32) {
         Glyph::Stamp => {
             line(&[(-8.0, 5.0), (-8.0, 1.0), (-2.0, 1.0), (-3.0, -5.0), (0.0, -8.0), (3.0, -5.0), (2.0, 1.0), (8.0, 1.0), (8.0, 5.0), (-8.0, 5.0)]);
             line(&[(-8.0, 8.0), (8.0, 8.0)]);
-        }
-        Glyph::Mixer => {
-            line(&[(-2.0, 2.0), (7.0, -7.0)]);
-            dot(-4.0, 4.0, 3.0);
-            p.circle_stroke(c + Vec2::new(5.0, 5.0), 3.0, pen);
         }
         Glyph::Pen => {
             line(&[(-8.0, 8.0), (-5.0, -3.0), (2.0, -8.0), (8.0, -2.0), (3.0, 5.0), (-8.0, 8.0), (0.0, 0.0)]);

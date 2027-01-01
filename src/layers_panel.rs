@@ -20,6 +20,10 @@ const EFFECTS: [EffectKind; 6] = [
 enum Action {
     Style(usize, Option<EffectKind>),
     Duplicate(usize),
+    NewLayer,
+    MergeDown(usize),
+    ExportAs,
+    Rasterize(usize),
     Delete(usize),
     Rename(usize),
     ToggleVisible(usize),
@@ -231,7 +235,8 @@ impl PhotoRustApp {
                     }
                     let can_paste = self.copied_style.is_some();
                     row.context_menu(|ui| {
-                        layer_menu(ui, idx, count, visible, locked, &style, can_paste, &mut action);
+                        let typed = self.engine.active.as_ref().and_then(|a| a.layers.get(idx)).is_some_and(|l| l.text.is_some());
+                        layer_menu(ui, idx, count, visible, locked, typed, &style, can_paste, &mut action);
                     });
                     if row.drag_started_by(egui::PointerButton::Primary) {
                         self.drag_layer = Some(idx);
@@ -515,6 +520,20 @@ impl PhotoRustApp {
                 }
             }
             MergeVisible => self.engine.merge_visible(),
+            NewLayer => self.engine.add_layer(None).map(|_| ()),
+            MergeDown(idx) => {
+                self.engine.set_active_layer(idx);
+                self.engine.merge_down()
+            }
+            ExportAs => {
+                self.open_export_dialog();
+                Ok(())
+            }
+            Rasterize(idx) => {
+                self.engine.set_active_layer(idx);
+                self.engine.rasterize_type();
+                Ok(())
+            }
             Group => self.engine.group_active_layer(),
             Ungroup => self.engine.ungroup(),
             Clip(idx) => {
@@ -681,6 +700,7 @@ fn layer_menu(
     count: usize,
     visible: bool,
     locked: bool,
+    typed: bool,
     style: &LayerStyle,
     can_paste: bool,
     action: &mut Option<Action>,
@@ -692,24 +712,30 @@ fn layer_menu(
         }
     };
     let styled = *style != LayerStyle::default();
-    item(ui, !locked, "Blending Options…", Action::Style(idx, None));
-    ui.separator();
+    item(ui, true, "New Layer", Action::NewLayer);
+    item(ui, true, "New Group from Layer", Action::Group);
     item(ui, true, "Duplicate Layer", Action::Duplicate(idx));
     item(ui, !locked && count > 1, "Delete Layer", Action::Delete(idx));
+    ui.separator();
+    item(ui, true, "Export As…", Action::ExportAs);
+    ui.separator();
+    item(ui, idx > 0 && !locked, "Merge Down  Ctrl+E", Action::MergeDown(idx));
+    item(ui, count > 1, "Merge Visible  Ctrl+Shift+E", Action::MergeVisible);
+    item(ui, true, "Flatten Image", Action::Flatten);
+    ui.separator();
+    item(ui, true, if locked { "Unlock Layer" } else { "Lock Layer" }, Action::ToggleLock(idx));
     item(ui, true, "Rename Layer…", Action::Rename(idx));
     item(ui, true, if visible { "Hide Layer" } else { "Show Layer" }, Action::ToggleVisible(idx));
-    item(ui, true, if locked { "Unlock Layer" } else { "Lock Layer" }, Action::ToggleLock(idx));
     ui.separator();
+    item(ui, typed, "Rasterize Layer", Action::Rasterize(idx));
+    item(ui, true, "Create or Release Clipping Mask  Ctrl+Alt+G", Action::Clip(idx));
+    item(ui, true, "Ungroup Layers", Action::Ungroup);
+    ui.separator();
+    item(ui, !locked, "Blending Options…", Action::Style(idx, None));
     item(ui, styled, "Copy Layer Style", Action::CopyStyle(idx));
     item(ui, can_paste && !locked, "Paste Layer Style", Action::PasteStyle(idx));
     item(ui, styled && !locked, "Clear Layer Style", Action::ClearStyle(idx));
     ui.separator();
-    item(ui, count > 1, "Merge Visible", Action::MergeVisible);
-    item(ui, true, "Flatten Image", Action::Flatten);
-    ui.separator();
-    item(ui, true, "Create or Release Clipping Mask  Ctrl+Alt+G", Action::Clip(idx));
-    item(ui, true, "Group Layer", Action::Group);
-    item(ui, true, "Ungroup Layers", Action::Ungroup);
     item(ui, true, "Add Layer Mask", Action::AddMask);
     item(ui, true, "Invert Layer Mask", Action::InvertMask);
     item(ui, true, "Delete Layer Mask", Action::DeleteMask);
