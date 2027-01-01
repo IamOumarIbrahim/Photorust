@@ -126,6 +126,8 @@ pub struct Layer {
     pub id: String,
     pub name: String,
     pub visible: bool,
+    /// A locked layer cannot be painted, moved, transformed or deleted.
+    pub locked: bool,
     pub opacity: f32,
     pub width: u32,
     pub height: u32,
@@ -147,6 +149,7 @@ impl Layer {
             id,
             name,
             visible: true,
+            locked: false,
             opacity: 1.0,
             width,
             height,

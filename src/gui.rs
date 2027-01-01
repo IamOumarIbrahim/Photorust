@@ -54,6 +54,101 @@ fn resize_rect(
     (nx0, ny0, nx1, ny1)
 }
 
+#[derive(Clone, Copy)]
+enum Icon {
+    Home,
+    Eye(bool),
+    Lock(bool),
+    Plus,
+    Trash,
+    Duplicate,
+    Clear,
+    /// (vertical axis, 0 = start, 0.5 = center, 1 = end)
+    Align(bool, f32),
+}
+
+/// Small original line icons.
+fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
+    let c = rect.center();
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let pen = Stroke::new(1.5_f32, color);
+    let line = |a: Pos2, b: Pos2| {
+        p.line_segment([a, b], pen);
+    };
+    let boxed = |a: Pos2, b: Pos2| {
+        p.rect_stroke(Rect::from_two_pos(a, b), 1.0, pen, egui::StrokeKind::Middle);
+    };
+    match icon {
+        Icon::Home => {
+            line(at(-8.0, 0.0), at(0.0, -7.0));
+            line(at(0.0, -7.0), at(8.0, 0.0));
+            boxed(at(-5.0, 0.0), at(5.0, 7.0));
+        }
+        Icon::Eye(open) => {
+            if open {
+                p.add(egui::epaint::EllipseShape::stroke(c, Vec2::new(8.0, 5.0), pen));
+                p.circle_filled(c, 2.0, color);
+            } else {
+                boxed(at(-6.0, -6.0), at(6.0, 6.0));
+            }
+        }
+        Icon::Lock(on) => {
+            if on {
+                p.rect_filled(Rect::from_two_pos(at(-6.0, -1.0), at(6.0, 8.0)), 1.0, color);
+            } else {
+                boxed(at(-6.0, -1.0), at(6.0, 8.0));
+            }
+            let right = if on { -1.0 } else { -5.0 };
+            line(at(-3.5, -1.0), at(-3.5, -7.0));
+            line(at(-3.5, -7.0), at(3.5, -7.0));
+            line(at(3.5, -7.0), at(3.5, right));
+        }
+        Icon::Plus => {
+            boxed(at(-7.0, -7.0), at(7.0, 7.0));
+            line(at(-4.0, 0.0), at(4.0, 0.0));
+            line(at(0.0, -4.0), at(0.0, 4.0));
+        }
+        Icon::Trash => {
+            line(at(-7.0, -5.0), at(7.0, -5.0));
+            line(at(-2.5, -8.0), at(2.5, -8.0));
+            boxed(at(-5.0, -5.0), at(5.0, 8.0));
+        }
+        Icon::Duplicate => {
+            boxed(at(-7.0, -7.0), at(3.0, 3.0));
+            boxed(at(-3.0, -3.0), at(7.0, 7.0));
+        }
+        Icon::Clear => {
+            boxed(at(-7.0, -7.0), at(7.0, 7.0));
+            line(at(-7.0, 7.0), at(7.0, -7.0));
+        }
+        Icon::Align(vertical, f) => {
+            // `u` runs along the aligned axis, `v` across it.
+            let pt = |u: f32, v: f32| if vertical { at(v, u) } else { at(u, v) };
+            let guide = -8.0 + 16.0 * f;
+            line(pt(guide, -8.0), pt(guide, 8.0));
+            for (len, v) in [(12.0, -4.0), (7.0, 4.0)] {
+                let start = -8.0 + (16.0 - len) * f;
+                boxed(pt(start, v - 2.0), pt(start + len, v + 2.0));
+            }
+        }
+    }
+}
+
+fn icon_button(ui: &mut egui::Ui, icon: Icon, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+    let resp = resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.hovered.bg_fill);
+    }
+    draw_icon(ui.painter(), rect, icon, ui.visuals().text_color());
+    resp
+}
+
+/// Whether `p` is on the outline of `r`, within a few pixels.
+fn on_outline(r: Rect, p: Pos2) -> bool {
+    r.expand(6.0).contains(p) && !r.shrink(6.0).contains(p)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Screen {
     Projects,
@@ -178,8 +273,15 @@ pub struct PhotoRustApp {
 
     #[cfg(test)]
     canvas_rect: Rect,
+    #[cfg(test)]
+    row_rects: Vec<Rect>,
 
     space_panning: bool,
+    auto_select: bool,
+    thumbs: std::collections::HashMap<String, TextureHandle>,
+    thumbs_stale: bool,
+    /// Layer row being dragged.
+    drag_layer: Option<usize>,
     /// A V press was seen. A V release without one means the toolkit swallowed Ctrl+V.
     v_down: bool,
     /// Kept alive so that copied images stay available to other programs.
@@ -250,14 +352,20 @@ impl PhotoRustApp {
             move_dragging: None,
             transform: None,
             editing_layer_name: None,
-            show_color_dock: true,
-            show_adjustments_dock: true,
+            show_color_dock: false,
+            show_adjustments_dock: false,
             paint_menu_open: false,
             shapes_menu_open: false,
             file_dialog_rx: None,
             #[cfg(test)]
             canvas_rect: Rect::NOTHING,
+            #[cfg(test)]
+            row_rects: Vec::new(),
             space_panning: false,
+            auto_select: false,
+            thumbs: Default::default(),
+            thumbs_stale: true,
+            drag_layer: None,
             v_down: false,
             clipboard: None,
             dialog: Dialog::None,
@@ -302,6 +410,10 @@ impl PhotoRustApp {
         let Some(layer) = active.layers.get(layer_idx) else {
             return;
         };
+        if layer.locked {
+            self.set_status("The layer is locked", true);
+            return;
+        }
         let bounds = layer.content_bounds();
         self.transform = Some(TransformState {
             layer_idx,
@@ -733,6 +845,10 @@ impl PhotoRustApp {
 
         let w = active.meta.width as usize;
         let h = active.meta.height as usize;
+
+        if self.force_full_upload || self.canvas_texture.is_none() || active.dirty_rect.is_some() {
+            self.thumbs_stale = true;
+        }
 
         if self.force_full_upload || self.canvas_texture.is_none() {
             let pixels = active.composite();
@@ -1599,6 +1715,10 @@ impl PhotoRustApp {
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
+                    if icon_button(ui, Icon::Home, "Home (projects)").clicked() {
+                        self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::Projects };
+                    }
+                    ui.separator();
                     ui.label(RichText::new(self.tool.label()).strong().size(12.5));
                     ui.separator();
 
@@ -1642,16 +1762,25 @@ impl PhotoRustApp {
                             );
                         }
                         ToolKind::Move => {
-                            ui.checkbox(
-                                &mut self.show_transform_controls,
-                                "Show Transform Controls",
-                            );
+                            ui.checkbox(&mut self.auto_select, "Auto-select layer");
                             ui.separator();
-                            ui.label(
-                                RichText::new("Drag to move  •  Alt+Drag to duplicate  •  Ctrl+T to transform")
-                                    .weak()
-                                    .size(11.5),
-                            );
+                            ui.checkbox(&mut self.show_transform_controls, "Show transform controls");
+                            ui.separator();
+                            for (icon, tip, x, y) in [
+                                (Icon::Align(false, 0.0), "Align left edges", Some(0.0), None),
+                                (Icon::Align(false, 0.5), "Align horizontal centers", Some(0.5), None),
+                                (Icon::Align(false, 1.0), "Align right edges", Some(1.0), None),
+                                (Icon::Align(true, 0.0), "Align top edges", None, Some(0.0)),
+                                (Icon::Align(true, 0.5), "Align vertical centers", None, Some(0.5)),
+                                (Icon::Align(true, 1.0), "Align bottom edges", None, Some(1.0)),
+                            ] {
+                                if icon_button(ui, icon, tip).clicked() {
+                                    match self.engine.align_active_layer(x, y) {
+                                        Ok(()) => self.force_full_upload = true,
+                                        Err(e) => self.set_status(e.to_string(), true),
+                                    }
+                                }
+                            }
                         }
                         ToolKind::Eyedropper => {
                             ui.label(
@@ -1695,7 +1824,7 @@ impl PhotoRustApp {
         if self.layout.show_tools_panel {
             egui::SidePanel::left("ps_tool_rail")
                 .resizable(false)
-                .exact_width(50.0)
+                .exact_width(86.0)
                 .frame(
                     egui::Frame::side_top_panel(&ctx.style())
                         .fill(if self.layout.dark_mode {
@@ -1761,26 +1890,12 @@ impl PhotoRustApp {
             .show(ctx, |ui| {
                 if let Some(a) = &self.engine.active {
                     ui.horizontal(|ui| {
-                        let dirty_mark = if a.dirty { " *" } else { "" };
-                        ui.label(
-                            RichText::new(format!(
-                                "{} @ {:.1}% (RGBA/8#){}",
-                                a.meta.name,
-                                self.zoom * 100.0,
-                                dirty_mark
-                            ))
-                            .strong()
-                            .size(12.0),
-                        );
-                        if ui
-                            .small_button("×")
-                            .on_hover_text("Close project (Ctrl+W)")
-                            .clicked()
-                        {
-                            self.dialog = Dialog::ConfirmCloseProject {
-                                then: AfterClose::Projects,
-                            };
+                        if ui.small_button("×").on_hover_text("Close project (Ctrl+W)").clicked() {
+                            self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::Projects };
                         }
+                        let dirty_mark = if a.dirty { " *" } else { "" };
+                        let title = format!("{} @ {:.1}% (RGBA/8){}", a.meta.name, self.zoom * 100.0, dirty_mark);
+                        ui.label(RichText::new(title).strong().size(12.0));
                     });
                 }
             });
@@ -1802,6 +1917,7 @@ impl PhotoRustApp {
         ui.vertical_centered(|ui| {
             ui.spacing_mut().item_spacing = Vec2::new(4.0, 5.0);
 
+            ui.horizontal_wrapped(|ui| {
             // Move (V)
             self.tool_icon_btn(ui, btn_size, ToolKind::Move, false, "Move (V)");
 
@@ -1924,6 +2040,8 @@ impl PhotoRustApp {
             self.tool_icon_btn(ui, btn_size, ToolKind::Hand, false, "Hand / Pan (H)");
             self.tool_icon_btn(ui, btn_size, ToolKind::Zoom, false, "Zoom (Z)");
 
+            });
+
             ui.add_space(16.0);
             ui.separator();
             ui.add_space(8.0);
@@ -1971,15 +2089,17 @@ impl PhotoRustApp {
             if fg_resp.clicked() {
                 self.editing_bg_swatch = false;
                 self.color_tab = ColorTab::Color;
+                self.show_color_dock = true;
             }
             if bg_resp.clicked() {
                 self.editing_bg_swatch = true;
                 self.color_tab = ColorTab::Color;
+                self.show_color_dock = true;
             }
 
             ui.horizontal(|ui| {
                 if ui
-                    .small_button("⇄")
+                    .small_button("Swap")
                     .on_hover_cursor(CursorIcon::PointingHand)
                     .on_hover_text("Swap Foreground / Background (X)")
                     .clicked()
@@ -2024,10 +2144,18 @@ impl PhotoRustApp {
     }
 
     fn render_right_dock(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Layers").strong().size(13.0));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.toggle_value(&mut self.show_adjustments_dock, "Adjustments");
+                ui.toggle_value(&mut self.show_color_dock, "Color");
+            });
+        });
+        ui.separator();
+
         // Section 1: Color / Swatches (top dock)
-        egui::CollapsingHeader::new(RichText::new("Color / Swatches").strong().size(12.5))
-            .default_open(self.show_color_dock)
-            .show(ui, |ui| {
+        if self.show_color_dock {
+            ui.scope(|ui| {
                 ui.horizontal(|ui| {
                     ui.selectable_value(&mut self.color_tab, ColorTab::Color, "Color");
                     ui.selectable_value(&mut self.color_tab, ColorTab::Swatches, "Swatches");
@@ -2113,23 +2241,15 @@ impl PhotoRustApp {
                     }
                 }
             });
-
-        ui.add_space(4.0);
-        ui.separator();
+        }
 
         // Section 2: Adjustments & Live Filters (middle dock)
-        egui::CollapsingHeader::new(RichText::new("Adjustments").strong().size(12.5))
-            .default_open(self.show_adjustments_dock)
-            .show(ui, |ui| {
-                self.render_adjustments_tab(ui);
-            });
+        if self.show_adjustments_dock {
+            ui.separator();
+            self.render_adjustments_tab(ui);
+            ui.separator();
+        }
 
-        ui.add_space(4.0);
-        ui.separator();
-
-        // Section 3: Layers (bottom dock)
-        ui.label(RichText::new("Layers").strong().size(12.5));
-        ui.add_space(2.0);
         self.render_layers_tab(ui);
     }
 
@@ -2287,6 +2407,21 @@ impl PhotoRustApp {
             let (x0, y0, x1, y1) = layer.content_bounds();
             let br = Rect::from_min_max(to_screen(Pos2::new(x0, y0)), to_screen(Pos2::new(x1, y1)));
             draw_dashed_rect(&clipped_painter, br, Color32::from_rgb(56, 189, 248));
+            let corners = [br.left_top(), br.right_top(), br.left_bottom(), br.right_bottom()];
+            for c in corners {
+                clipped_painter.rect_filled(Rect::from_center_size(c, Vec2::splat(9.0)), 1.0, Color32::WHITE);
+            }
+            if let Some(p) = response.hover_pos() {
+                let on_corner = corners.iter().any(|c| p.distance(*c) <= 10.0);
+                if on_corner || on_outline(br, p) {
+                    ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+                }
+                // Dragging a corner handle starts Free Transform.
+                if on_corner && response.is_pointer_button_down_on() {
+                    self.move_dragging = None;
+                    self.begin_transform();
+                }
+            }
         }
 
         // Brush cursor preview
@@ -2346,6 +2481,14 @@ impl PhotoRustApp {
                 Stroke::new(1.5_f32, Color32::from_rgb(14, 165, 233)),
                 egui::StrokeKind::Inside,
             );
+        }
+
+        if let Some(p) = response.hover_pos() {
+            if corners.iter().any(|c| p.distance(c.1) <= 10.0) || on_outline(box_rect, p) {
+                response.ctx.set_cursor_icon(CursorIcon::PointingHand);
+            } else if box_rect.contains(p) {
+                response.ctx.set_cursor_icon(CursorIcon::Move);
+            }
         }
 
         let pointer = response.interact_pointer_pos();
@@ -2412,6 +2555,30 @@ impl PhotoRustApp {
     ) {
         let pointer_pos = response.interact_pointer_pos();
         let alt_down = response.ctx.input(|i| i.modifiers.alt);
+        let begins = response.drag_started_by(egui::PointerButton::Primary)
+            || response.clicked_by(egui::PointerButton::Primary);
+
+        if self.tool == ToolKind::Move && self.auto_select && begins
+            && let Some(pos) = response.ctx.input(|i| i.pointer.press_origin()).or(pointer_pos)
+        {
+            let p = to_canvas(pos);
+            let hit = self.engine.active.as_ref().and_then(|a| {
+                a.layers.iter().rposition(|l| {
+                    let (x, y) = (p.x.floor() as i32 - l.x, p.y.floor() as i32 - l.y);
+                    l.visible && !l.locked && x >= 0 && y >= 0 && l.get_pixel(x as u32, y as u32)[3] > 0
+                })
+            });
+            if let Some(idx) = hit {
+                self.engine.set_active_layer(idx);
+            }
+        }
+        let edits = !matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper);
+        if edits && self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) {
+            if begins {
+                self.set_status("The layer is locked", true);
+            }
+            return;
+        }
 
         match self.tool {
             ToolKind::Move => {
@@ -2686,176 +2853,209 @@ impl PhotoRustApp {
         }
     }
 
+    fn thumbnail(&mut self, ctx: &egui::Context, idx: usize) -> Option<egui::TextureId> {
+        let active = self.engine.active.as_ref()?;
+        let layer = active.layers.get(idx)?;
+        if !self.thumbs_stale && let Some(t) = self.thumbs.get(&layer.id) {
+            return Some(t.id());
+        }
+        let (cw, ch) = (active.meta.width as f32, active.meta.height as f32);
+        let k = 40.0 / cw.max(ch);
+        let (w, h) = (((cw * k) as usize).max(1), ((ch * k) as usize).max(1));
+        let mut image = ColorImage::new([w, h], Color32::from_gray(200));
+        for y in 0..h {
+            for x in 0..w {
+                let lx = (x as f32 / w as f32 * cw) as i32 - layer.x;
+                let ly = (y as f32 / h as f32 * ch) as i32 - layer.y;
+                let [r, g, b, a] = layer.get_pixel(lx as u32, ly as u32);
+                let under = if (x / 5 + y / 5) % 2 == 0 { 205 } else { 160 };
+                let mix = |c: u8| ((c as u32 * a as u32 + under * (255 - a as u32)) / 255) as u8;
+                image.pixels[y * w + x] = Color32::from_rgb(mix(r), mix(g), mix(b));
+            }
+        }
+        let tex = ctx.load_texture(format!("thumb-{}", layer.id), image, TextureOptions::NEAREST);
+        let id = tex.id();
+        self.thumbs.insert(layer.id.clone(), tex);
+        Some(id)
+    }
+
     fn render_layers_tab(&mut self, ui: &mut egui::Ui) {
         let Some(active) = self.engine.active.as_mut() else {
             return;
         };
-
-        // Opacity slider for active layer
-        if let Some(cur) = active.layers.get_mut(active.active_layer) {
-            let mut op = cur.opacity;
-            if ui
-                .add(egui::Slider::new(&mut op, 0.0..=1.0).text("Opacity"))
-                .changed()
-            {
-                cur.opacity = op;
+        let current = active.active_layer;
+        if let Some(cur) = active.layers.get_mut(current) {
+            let mut op = cur.opacity * 100.0;
+            let slider = egui::Slider::new(&mut op, 0.0..=100.0).suffix("%").max_decimals(0).text("Opacity");
+            if ui.add_enabled(!cur.locked, slider).changed() {
+                cur.opacity = op / 100.0;
                 active.mark_dirty();
                 self.force_full_upload = true;
             }
         }
-
-        ui.add_space(4.0);
-
+        let locked = active.current_layer().is_some_and(|l| l.locked);
         let count = active.layers.len();
-        let mut move_req: Option<(usize, usize)> = None;
-        let mut select_req = None;
+        let mut toggle_lock = None;
+        ui.horizontal(|ui| {
+            ui.label("Lock:");
+            if icon_button(ui, Icon::Lock(locked), "Lock layer").clicked() {
+                toggle_lock = Some(current);
+            }
+        });
+        ui.separator();
 
+        let (mut select, mut rename, mut visibility) = (None, None, None);
+        let mut rows = Vec::with_capacity(count);
         egui::ScrollArea::vertical()
             .max_height(ui.available_height() - 34.0)
+            .auto_shrink(false)
             .show(ui, |ui| {
                 for idx in (0..count).rev() {
-                    let is_active = idx == active.active_layer;
-                    let frame = egui::Frame::group(ui.style()).fill(if is_active {
+                    let thumb = self.thumbnail(ui.ctx(), idx);
+                    let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(idx)) else {
+                        continue;
+                    };
+                    let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
+                    let (rect, row) = ui.allocate_exact_size(
+                        Vec2::new(ui.available_width(), 48.0),
+                        Sense::click_and_drag(),
+                    );
+                    rows.push((idx, rect));
+                    let fill = if idx == current {
                         ui.visuals().selection.bg_fill
                     } else {
                         ui.visuals().faint_bg_color
-                    });
-
-                    frame.show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let mut vis = active.layers[idx].visible;
-                            if ui
-                                .checkbox(&mut vis, "")
-                                .on_hover_text("Toggle visibility")
-                                .changed()
+                    };
+                    ui.painter().rect_filled(rect, 2.0, fill);
+                    let cell = |x: f32| Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::splat(24.0));
+                    let eye = ui.interact(cell(rect.left() + 16.0), ui.id().with(("eye", idx)), Sense::click())
+                        .on_hover_text("Toggle visibility");
+                    draw_icon(ui.painter(), eye.rect, Icon::Eye(visible), ui.visuals().text_color());
+                    if eye.clicked() {
+                        visibility = Some(idx);
+                    }
+                    if let Some(t) = thumb {
+                        let size = self.thumbs.values().find(|h| h.id() == t).map_or(Vec2::splat(40.0), |h| h.size_vec2());
+                        let at = Rect::from_center_size(Pos2::new(rect.left() + 52.0, rect.center().y), size);
+                        ui.painter().image(t, at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                    }
+                    let lock = ui.interact(cell(rect.right() - 16.0), ui.id().with(("lock", idx)), Sense::click())
+                        .on_hover_text("Lock layer");
+                    draw_icon(ui.painter(), lock.rect, Icon::Lock(locked), ui.visuals().text_color());
+                    if lock.clicked() {
+                        toggle_lock = Some(idx);
+                    }
+                    let name_rect = Rect::from_min_max(
+                        Pos2::new(rect.left() + 80.0, rect.top() + 12.0),
+                        Pos2::new(rect.right() - 32.0, rect.bottom() - 12.0),
+                    );
+                    match self.editing_layer_name.as_mut() {
+                        Some((edit, draft)) if *edit == idx => {
+                            let field = ui.put(name_rect, egui::TextEdit::singleline(draft));
+                            field.request_focus();
+                            if ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape))
+                                || field.clicked_elsewhere()
                             {
-                                active.layers[idx].visible = vis;
-                                active.mark_dirty();
-                                self.force_full_upload = true;
+                                rename = Some((idx, draft.trim().to_string()));
                             }
-
-                            if let Some((edit_idx, ref mut draft)) = self.editing_layer_name
-                                && edit_idx == idx
-                            {
-                                let resp =
-                                    ui.add(egui::TextEdit::singleline(draft).desired_width(110.0));
-                                if resp.lost_focus() {
-                                    if !draft.trim().is_empty() {
-                                        active.layers[idx].name = draft.trim().to_string();
-                                        active.dirty = true;
-                                    }
-                                    self.editing_layer_name = None;
-                                }
-                            } else {
-                                let label =
-                                    ui.selectable_label(is_active, &active.layers[idx].name);
-                                if label.clicked() {
-                                    select_req = Some(idx);
-                                }
-                                if label.double_clicked() {
-                                    self.editing_layer_name =
-                                        Some((idx, active.layers[idx].name.clone()));
-                                }
-                            }
-
-                            if count > 1 {
-                                ui.with_layout(
-                                    egui::Layout::right_to_left(egui::Align::Center),
-                                    |ui| {
-                                        if idx > 0
-                                            && ui
-                                                .small_button("↓")
-                                                .on_hover_text("Move layer down")
-                                                .clicked()
-                                        {
-                                            move_req = Some((idx, idx - 1));
-                                        }
-                                        if idx + 1 < count
-                                            && ui
-                                                .small_button("↑")
-                                                .on_hover_text("Move layer up")
-                                                .clicked()
-                                        {
-                                            move_req = Some((idx, idx + 1));
-                                        }
-                                    },
-                                );
-                            }
-                        });
-                    });
-                    ui.add_space(3.0);
+                        }
+                        _ => {
+                            ui.painter().with_clip_rect(name_rect).text(
+                                name_rect.left_center(),
+                                egui::Align2::LEFT_CENTER,
+                                &name,
+                                egui::FontId::proportional(13.0),
+                                ui.visuals().text_color(),
+                            );
+                        }
+                    }
+                    if row.clicked() {
+                        select = Some(idx);
+                    }
+                    if row.double_clicked() {
+                        self.editing_layer_name = Some((idx, name));
+                    }
+                    if row.drag_started() {
+                        self.drag_layer = Some(idx);
+                    }
+                    if self.drag_layer.is_some() && (row.dragged() || row.drag_stopped()) {
+                        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
+                    }
+                    ui.add_space(2.0);
                 }
             });
+        self.thumbs_stale = false;
+        #[cfg(test)]
+        {
+            self.row_rects = rows.iter().map(|r| r.1).collect();
+        }
 
-        if let Some(idx) = select_req {
+        // The dragged row lands on whichever row the pointer is over.
+        if let Some(from) = self.drag_layer
+            && let Some(p) = ui.input(|i| i.pointer.interact_pos())
+        {
+            let target = rows.iter().min_by(|a, b| {
+                (a.1.center().y - p.y).abs().total_cmp(&(b.1.center().y - p.y).abs())
+            });
+            if let Some(&(to, rect)) = target {
+                if to != from {
+                    let y = if to > from { rect.top() } else { rect.bottom() };
+                    ui.painter().hline(rect.x_range(), y, Stroke::new(2.0_f32, Color32::from_rgb(56, 189, 248)));
+                }
+                if ui.input(|i| i.pointer.any_released()) {
+                    if self.engine.move_layer(from, to).is_ok() {
+                        self.force_full_upload = true;
+                    }
+                    self.drag_layer = None;
+                }
+            }
+        }
+        if let Some(idx) = select {
             self.engine.set_active_layer(idx);
             self.force_full_upload = true;
         }
-
-        if let Some((from, to)) = move_req
-            && self.engine.move_layer(from, to).is_ok()
-        {
+        if let Some(idx) = toggle_lock {
+            self.engine.toggle_lock(idx);
             self.force_full_upload = true;
         }
+        if let Some(a) = self.engine.active.as_mut() {
+            if let Some(idx) = visibility {
+                a.layers[idx].visible = !a.layers[idx].visible;
+                a.mark_dirty();
+                self.force_full_upload = true;
+            }
+            if let Some((idx, name)) = rename {
+                if !name.is_empty() && idx < a.layers.len() {
+                    a.layers[idx].name = name;
+                    a.dirty = true;
+                }
+                self.editing_layer_name = None;
+            }
+        }
 
-        // Bottom Photoshop-style layer action strip
         ui.separator();
-        ui.horizontal(|ui| {
-            if ui
-                .small_button("+")
-                .on_hover_text("New Layer")
-                .clicked()
-            {
-                if let Err(e) = self.engine.add_layer(None) {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut result = Ok(());
+            if icon_button(ui, Icon::Trash, "Delete layer (Delete)").clicked() {
+                result = self.engine.delete_active_layer();
             }
-            if ui
-                .small_button("Dup")
-                .on_hover_text("Duplicate Layer (Ctrl+J)")
-                .clicked()
-            {
-                if let Err(e) = self.engine.duplicate_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
+            if icon_button(ui, Icon::Plus, "New layer").clicked() {
+                result = self.engine.add_layer(None).map(|_| ());
             }
-            if ui
-                .small_button("Del")
-                .on_hover_text("Delete Layer (Delete)")
-                .clicked()
-            {
-                if let Err(e) = self.engine.delete_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
+            if icon_button(ui, Icon::Duplicate, "Duplicate layer (Ctrl+J)").clicked() {
+                result = self.engine.duplicate_active_layer().map(|_| ());
             }
-            if ui
-                .small_button("Clear")
-                .on_hover_text("Clear Layer")
-                .clicked()
-            {
-                if let Err(e) = self.engine.clear_active_layer() {
-                    self.set_status(e.to_string(), true);
-                } else {
-                    self.force_full_upload = true;
-                }
+            if icon_button(ui, Icon::Clear, "Clear layer").clicked() {
+                result = self.engine.clear_active_layer();
             }
+            if let Err(e) = result {
+                self.set_status(e.to_string(), true);
+            }
+            self.force_full_upload |= ui.input(|i| i.pointer.any_released());
         });
     }
 
     fn render_adjustments_tab(&mut self, ui: &mut egui::Ui) {
-        // Another edit may have committed the preview; the sliders must then return to zero.
-        if !self.engine.active.as_ref().is_some_and(|a| a.has_live_preview())
-            && (!self.adjustments.is_neutral() || self.blur_radius > 0)
-        {
-            self.adjustments = Adjustments::default();
-            self.blur_radius = 0;
-        }
         let mut changed = false;
         changed |= ui
             .add(egui::Slider::new(&mut self.adjustments.brightness, -100.0..=100.0).text("Bright"))
@@ -3136,6 +3336,13 @@ impl eframe::App for PhotoRustApp {
         self.handle_dropped_files(ctx);
         self.handle_clipboard_keys(ctx);
         self.handle_shortcuts(ctx);
+        // Another edit may have committed the preview; the sliders must then return to zero.
+        if !self.engine.active.as_ref().is_some_and(|a| a.has_live_preview())
+            && (!self.adjustments.is_neutral() || self.blur_radius > 0)
+        {
+            self.adjustments = Adjustments::default();
+            self.blur_radius = 0;
+        }
 
         match self.screen {
             Screen::Projects => self.render_projects_screen(ctx),
@@ -3159,9 +3366,12 @@ fn apply_photoshop_theme(ctx: &egui::Context, dark: bool) {
         visuals.widgets.inactive.bg_fill = Color32::from_rgb(72, 72, 72);
         visuals.widgets.hovered.bg_fill = Color32::from_rgb(86, 86, 86);
         visuals.widgets.active.bg_fill = Color32::from_rgb(98, 98, 98);
+        visuals.interact_cursor = Some(CursorIcon::PointingHand);
         ctx.set_visuals(visuals);
     } else {
-        ctx.set_visuals(egui::Visuals::light());
+        let mut visuals = egui::Visuals::light();
+        visuals.interact_cursor = Some(CursorIcon::PointingHand);
+        ctx.set_visuals(visuals);
     }
 }
 

@@ -257,3 +257,59 @@ fn dropped_image_becomes_a_layer() {
     assert_eq!(px(&mut h, 100, 100), [1, 2, 3]);
     std::fs::remove_file(path).unwrap();
 }
+
+#[test]
+fn locked_layer_cannot_be_changed() {
+    let mut h = app("lock");
+    h.state_mut().engine.toggle_lock(0);
+    key(&mut h, Key::B, Modifiers::NONE);
+    drag(&mut h, (50.0, 100.0), (150.0, 100.0));
+    assert_eq!(px(&mut h, 100, 100), WHITE);
+    assert!(h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).is_err());
+    key(&mut h, Key::T, Modifiers::CTRL);
+    assert!(h.state().transform.is_none());
+}
+
+fn cursor(h: &mut App, x: f32, y: f32) -> egui::CursorIcon {
+    let p = at(h, x, y);
+    move_to(h, p);
+    steps(h);
+    h.output().platform_output.cursor_icon
+}
+
+#[test]
+fn hand_cursor_on_transform_corners_and_outline() {
+    let mut h = app("cursor");
+    filled_square(&mut h);
+    key(&mut h, Key::T, Modifiers::CTRL);
+    assert_eq!(cursor(&mut h, 50.0, 50.0), egui::CursorIcon::PointingHand);
+    assert_eq!(cursor(&mut h, 70.0, 50.0), egui::CursorIcon::PointingHand);
+    assert_eq!(cursor(&mut h, 70.0, 70.0), egui::CursorIcon::Move);
+}
+
+#[test]
+fn dragging_a_layer_row_reorders_layers() {
+    let mut h = app("rows");
+    h.state_mut().engine.add_layer(Some("Top".into())).unwrap();
+    steps(&mut h);
+    let order = |h: &App| -> Vec<String> {
+        h.state().engine.active.as_ref().unwrap().layers.iter().map(|l| l.name.clone()).collect()
+    };
+    let rows = h.state().row_rects.clone();
+    let (top, bottom) = (rows[0].center(), rows[1].center());
+    move_to(&mut h, top);
+    button(&mut h, top, true);
+    move_to(&mut h, top.lerp(bottom, 0.5));
+    move_to(&mut h, bottom);
+    button(&mut h, bottom, false);
+    steps(&mut h);
+    assert_eq!(order(&h), ["Top", "Background"]);
+}
+
+#[test]
+fn align_moves_content_to_the_canvas_center() {
+    let mut h = app("align");
+    filled_square(&mut h);
+    h.state_mut().engine.align_active_layer(Some(0.5), Some(1.0)).unwrap();
+    assert_eq!(bounds(&h), (80.0, 160.0, 120.0, 200.0));
+}

@@ -31,6 +31,8 @@ pub enum PhotoRustError {
 
     #[error("Cannot delete the last remaining layer")]
     CannotDeleteLastLayer,
+    #[error("The layer is locked")]
+    LayerLocked,
 
     #[error("Engine is already stopped")]
     EngineStopped,

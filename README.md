@@ -6,7 +6,7 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 
 - **Project Management**: persistent local project index with search, create, open, rename, and delete.
 - **Canvas Picker**: screen, social, print, and design presets plus custom dimensions (`16`–`8192` px) and solid/transparent backgrounds.
-- **Layered Editor**: add, duplicate, delete, reorder, toggle visibility, adjust opacity, rename, and clear layers.
+- **Layered Editor**: add, duplicate, delete, drag to reorder, lock, toggle visibility, adjust opacity, rename, and clear layers; align a layer to the canvas.
 - **Tools**: Move, Hand, Zoom, Brush, Eraser, Flood Fill, Eyedropper, Rectangle, and Ellipse (outline or filled).
 - **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.

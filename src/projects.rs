@@ -25,6 +25,8 @@ struct LayerManifestEntry {
     id: String,
     name: String,
     visible: bool,
+    #[serde(default)]
+    locked: bool,
     opacity: f32,
     file: String,
     #[serde(default)]
@@ -142,6 +144,7 @@ impl ProjectsStore {
                 id: entry.id,
                 name: entry.name,
                 visible: entry.visible,
+                locked: entry.locked,
                 opacity: entry.opacity,
                 width: img.width(),
                 height: img.height(),
@@ -224,6 +227,7 @@ impl ProjectsStore {
                 id: layer.id.clone(),
                 name: layer.name.clone(),
                 visible: layer.visible,
+                locked: layer.locked,
                 opacity: layer.opacity,
                 file,
                 x: layer.x,
