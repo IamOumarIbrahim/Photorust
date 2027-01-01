@@ -328,12 +328,27 @@ impl RustEngine {
 
     /// Starts a project the size of an image file, with the image as its background layer.
     pub fn open_image(&mut self, path: &Path) -> Result<()> {
+        if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("psd")) {
+            return self.open_psd(path);
+        }
         let picture = image::open(path)?.to_rgba8();
         let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
         let (width, height) = picture.dimensions();
         self.run_project(CanvasSpec { name, width, height, background: [0; 4] })?;
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         active.layers[0].pixels = picture.into_raw();
+        active.mark_dirty();
+        Ok(())
+    }
+
+    fn open_psd(&mut self, path: &Path) -> Result<()> {
+        let (width, height, layers) = crate::psd::read(&std::fs::read(path)?)?;
+        let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Untitled").to_string();
+        self.run_project(CanvasSpec { name, width, height, background: [0; 4] })?;
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.active_layer = layers.len() - 1;
+        active.layer_counter = layers.len();
+        active.layers = layers;
         active.mark_dirty();
         Ok(())
     }
@@ -1080,6 +1095,10 @@ impl RustEngine {
         let w = active.meta.width;
         let h = active.meta.height;
         let pixels = active.composite().to_vec();
+        if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("psd")) {
+            std::fs::write(path, crate::psd::write(w, h, &active.layers, &pixels))?;
+            return Ok(());
+        }
         let img = RgbaImage::from_raw(w, h, pixels)
             .ok_or(PhotoRustError::InvalidCanvasSize { width: w, height: h })?;
 

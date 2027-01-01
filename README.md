@@ -61,6 +61,7 @@ cargo install --path . --force
 | `Shift+[` / `Shift+]` | Brush hardness |
 | `Ctrl+N` / `Ctrl+O` | New / Open, in its own tab |
 | `Ctrl+Alt+Shift+W` | Export As (format, JPEG quality) |
+| File > Open / Export As | PSD: layers, masks and groups (no effects or adjustments) |
 | `Ctrl+G` / `Ctrl+Shift+G` | Group layer / ungroup |
 | `Tab` | Hide or show tools and panels |
 | `Shift+M` / `Shift+L` / `Shift+U` | Cycle marquee / lasso / shape tools |

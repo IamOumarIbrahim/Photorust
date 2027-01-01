@@ -10,3 +10,4 @@ pub mod selection;
 pub mod retouch;
 pub mod text;
 pub mod mask;
+pub mod psd;

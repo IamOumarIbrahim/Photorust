@@ -37,7 +37,8 @@ A box is ticked only when a test passes for it.
 - [ ] File > Save As to a chosen file
 - [x] File > Export As (Ctrl+Alt+Shift+W) with JPEG quality
 - [x] Open and export WebP, TIFF, BMP, GIF
-- [ ] Open and save PSD
+- [x] Open and save PSD: 8-bit RGB layers, masks, groups, blend modes
+- [ ] PSD: keep type, layer effects and adjustment layers; 16-bit and CMYK files
 - [x] Several documents open in tabs
 
 ## Batch 4: editing

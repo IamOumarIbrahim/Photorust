@@ -3490,7 +3490,7 @@ fn run_open_dialog() -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getopenfilename")
         .arg(&start_dir)
-        .arg("Images (*.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif)")
+        .arg("Images (*.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif *.psd)")
         .arg("--title")
         .arg("Import Image")
         .output()
@@ -3505,7 +3505,7 @@ fn run_open_dialog() -> Option<PathBuf> {
     if let Ok(out) = Command::new("zenity")
         .arg("--file-selection")
         .arg("--title=Import Image")
-        .arg("--file-filter=Images | *.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif")
+        .arg("--file-filter=Images | *.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif *.psd")
         .output()
         && out.status.success()
     {

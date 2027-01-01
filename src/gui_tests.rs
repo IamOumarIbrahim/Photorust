@@ -1220,3 +1220,19 @@ fn export_as_opens_with_its_shortcut_and_quality_changes_the_jpeg() {
     };
     assert!(size(&mut h, 10) < size(&mut h, 100));
 }
+
+#[test]
+fn a_saved_psd_opens_again_as_its_own_document_with_layers() {
+    let mut h = app("psd");
+    h.state_mut().engine.add_layer(None).unwrap();
+    filled_square(&mut h);
+    let count = h.state().engine.active.as_ref().unwrap().layers.len();
+    let path = std::env::temp_dir().join(format!("photorust_{}.psd", std::process::id()));
+    h.state_mut().engine.export_flattened(&path).unwrap();
+    let ctx = h.ctx.clone();
+    h.state_mut().open_image_file(&path, &ctx);
+    h.run();
+    std::fs::remove_file(path).unwrap();
+    assert_eq!(h.state().engine.document_names().len(), 2);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), count);
+}

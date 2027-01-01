@@ -3,8 +3,8 @@ use eframe::egui;
 
 use super::{FileDialogKind, PhotoRustApp};
 
-const FORMATS: [(&str, &str); 6] =
-    [("PNG", "png"), ("JPG", "jpg"), ("WebP", "webp"), ("TIFF", "tiff"), ("BMP", "bmp"), ("GIF", "gif")];
+const FORMATS: [(&str, &str); 7] =
+    [("PNG", "png"), ("PSD", "psd"), ("JPG", "jpg"), ("WebP", "webp"), ("TIFF", "tiff"), ("BMP", "bmp"), ("GIF", "gif")];
 
 #[derive(Debug, Clone)]
 pub(super) struct ExportDialog {
@@ -33,6 +33,9 @@ impl PhotoRustApp {
             });
             if FORMATS[edit.format].1 == "jpg" {
                 ui.add(egui::Slider::new(&mut edit.quality, 1..=100).text("Quality"));
+            }
+            if FORMATS[edit.format].1 == "psd" {
+                ui.label("Keeps layers, masks and groups. Type becomes pixels; effects and adjustments are left out.");
             }
             ui.separator();
             ui.horizontal(|ui| {

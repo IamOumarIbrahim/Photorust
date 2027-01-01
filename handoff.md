@@ -6,7 +6,7 @@ Done: New Document (floating 1280x720 window), filters and adjustments, selectio
 workspaces, clone stamp with Healing option, Remove, editable type layers with per-character styles,
 panel groups (Color, Swatches, Properties, Adjustments, Character, Paragraph, Layers, Channels,
 History), layer masks, adjustment layers, layer groups, gradient, dodge/burn/sponge, several
-documents in tabs, rotation in Free Transform, floating action bar, Select Subject, Remove Background, smart guides, Preferences.
+documents in tabs, rotation in Free Transform, Export As, PSD open and save (src/psd.rs), floating action bar, Select Subject, Remove Background, smart guides, Preferences.
 
 Limits: Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.
@@ -19,6 +19,6 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Next step: user testing, then Rotate View (R), PSD open/save, Pen and Paths (checklist).
+Next step: user testing, then Rotate View (R), Channels thumbnails, Pen and Paths (checklist).
 
 Run: `cargo run --release`. Test: `cargo test`.
