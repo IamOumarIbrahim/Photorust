@@ -76,3 +76,23 @@ cargo install --path . --force
 | `Ctrl+T` / `Ctrl+J` / `Ctrl+R` | Transform / Duplicate layer / Rulers |
 | `B` / `E` / `G` / `I` / `O` | Brush / Eraser / Gradient or Fill / Picker / Dodge |
 | `Shift+G` / `Shift+O` | Gradient or Fill / Dodge, Burn, Sponge |
+
+## Headless use
+
+`cargo run --release --bin photorust-headless -- --data-dir /tmp/pr` reads one JSON command per
+line and answers each with `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`. Without
+`--data-dir` it uses the same projects folder as the app; do not edit a project in both at once.
+
+```json
+{"cmd":"create","name":"demo","width":640,"height":480,"background":[255,255,255,255]}
+{"cmd":"begin_group"}
+{"cmd":"add_layer","name":"Box"}
+{"cmd":"draw_shape","layer":"layer-2","shape":"rect","x0":40,"y0":40,"x1":300,"y1":200,"color":[255,0,0,255],"filled":true}
+{"cmd":"end_group"}
+{"cmd":"export","path":"/tmp/pr/demo.png"}
+```
+
+Commands: create, open, save, export, state, preview, add_layer, delete_layer, move_layer,
+set_locked, draw_shape, apply_filter, add_adjustment, undo, redo, begin_group, end_group.
+The fields are defined in `src/command.rs`. Replacing an existing file or saved project needs
+`"overwrite":true`.
