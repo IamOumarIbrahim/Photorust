@@ -71,6 +71,9 @@ pub struct LayoutConfig {
     pub show_action_bar: bool,
     pub action_bar_pinned: bool,
     pub action_bar_offset: [f32; 2],
+    /// Layer thumbnail width in points (0: none), and whether it shows only the layer.
+    pub thumbnail_size: u32,
+    pub thumbnail_layer_bounds: bool,
     /// Version of the default panel set the saved workspace started from.
     pub dock_version: u32,
     /// Workspaces saved by name. Keep last: TOML writes tables after plain values.
@@ -91,6 +94,8 @@ impl Default for LayoutConfig {
             show_tools_panel: true,
             show_layers_panel: true,
             show_grid: false,
+            thumbnail_size: 36,
+            thumbnail_layer_bounds: false,
             show_rulers: false,
             show_status_bar: true,
             tools_panel_width: 210.0,

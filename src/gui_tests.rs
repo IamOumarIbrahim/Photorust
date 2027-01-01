@@ -927,6 +927,76 @@ fn the_selection_options_bar_selects_the_subject() {
 }
 
 #[test]
+fn history_panel_takes_and_restores_a_snapshot() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("snapshot");
+    h.state_mut().engine.take_snapshot().unwrap();
+    h.state_mut().engine.apply_filter(crate::filters::Filter::Invert).unwrap();
+    assert!(h.state_mut().engine.restore_snapshot("Snapshot 1"));
+    let a = h.state().engine.active.as_ref().unwrap();
+    assert_eq!(&a.layers[0].pixels[..4], [255, 255, 255, 255]);
+    // The History panel is a docked tab; its button is there once the tab is shown.
+    h.state_mut().show_panel(super::workspace::Panel::History);
+    steps(&mut h);
+    h.get_by_label("New Snapshot").click();
+    steps(&mut h);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().snapshot_names(), ["Snapshot 1", "Snapshot 2"]);
+}
+
+#[test]
+fn pattern_preview_draws_eight_copies_around_the_canvas() {
+    let mut h = app("pattern");
+    let copies = |h: &App| {
+        let id = h.state().canvas_texture.as_ref().unwrap().id();
+        h.output().shapes.iter().filter(|s| s.shape.texture_id() == id).count()
+    };
+    let before = copies(&h);
+    h.state_mut().pattern_preview = true;
+    steps(&mut h);
+    assert_eq!(copies(&h), before + 8);
+}
+
+#[test]
+fn ctrl_f_searches_and_enter_runs_the_first_match() {
+    let mut h = app("search");
+    key(&mut h, Key::F, Modifiers::CTRL);
+    assert!(h.state().search.is_some());
+    h.input_mut().events.push(Event::Text("rotate view".into()));
+    steps(&mut h);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().search.is_none());
+    assert_eq!(h.state().tool, ToolKind::RotateView);
+}
+
+#[test]
+fn panel_options_change_thumbnail_size_and_contents() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("thumbs");
+    {
+        let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
+        *layer = crate::canvas::Layer::new_filled(layer.id.clone(), "wide".into(), 40, 10, [0, 0, 0, 255]);
+    }
+    h.get_by_label("Panel Options").click();
+    steps(&mut h);
+    h.get_by_label("Large").click();
+    steps(&mut h);
+    // The menu stays open after the first choice.
+    h.get_by_label("Layer Bounds").click();
+    steps(&mut h);
+    let app = h.state();
+    assert_eq!((app.layout.thumbnail_size, app.layout.thumbnail_layer_bounds), (56, true));
+    let id = &app.engine.active.as_ref().unwrap().layers[0].id;
+    assert_eq!(app.thumbs[id].size(), [56, 14]);
+}
+
+#[test]
+fn the_tool_rail_offers_add_image() {
+    use egui_kittest::kittest::Queryable;
+    let h = app("addimage");
+    h.get_by_label("Add image");
+}
+
+#[test]
 fn tab_hides_and_restores_the_panels_without_saving_that() {
     let mut h = app("tab");
     key(&mut h, Key::Tab, Modifiers::NONE);

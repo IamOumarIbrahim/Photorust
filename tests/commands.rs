@@ -52,6 +52,21 @@ fn red_box(layer: &str) -> Value {
 }
 
 #[test]
+fn a_snapshot_returns_to_that_state_and_can_be_undone() {
+    let dir = temp("snapshot");
+    let mut s = session(&dir);
+    doc_on(&mut s, [200, 200, 200, 255]);
+    let bg = ids(&mut s)[0].clone();
+    assert_eq!(ok(&mut s, json!({"cmd":"snapshot"}))["name"], "Snapshot 1");
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"Invert"}));
+    ok(&mut s, json!({"cmd":"restore_snapshot","name":"Snapshot 1"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [200, 200, 200, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [55, 55, 55, 255]);
+    assert!(err(&mut s, json!({"cmd":"restore_snapshot","name":"Snapshot 9"})).contains("no snapshot"));
+}
+
+#[test]
 fn create_reports_canvas_and_background() {
     let dir = temp("create");
     let mut s = session(&dir);

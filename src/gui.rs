@@ -16,6 +16,8 @@ use crate::projects::ProjectMeta;
 
 #[path = "layers_panel.rs"]
 mod layers_panel;
+#[path = "search.rs"]
+mod search;
 #[path = "fade_dialog.rs"]
 mod fade_dialog;
 #[path = "filter_menu.rs"]
@@ -301,6 +303,8 @@ pub struct PhotoRustApp {
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
     fade_dialog: Option<fade_dialog::FadeDialog>,
+    search: Option<search::Search>,
+    pattern_preview: bool,
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
@@ -452,6 +456,8 @@ impl PhotoRustApp {
             color_picker: None,
             filter_dialog: None,
             fade_dialog: None,
+            search: None,
+            pattern_preview: false,
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
@@ -1686,6 +1692,7 @@ impl PhotoRustApp {
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
                         ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");
+                        ui.checkbox(&mut self.pattern_preview, "Pattern Preview");
                         if ui.checkbox(&mut self.layout.snap, "Snap to Canvas").changed() {
                             let on = if self.layout.snap { "on" } else { "off" };
                             match self.engine.config_store.save_layout_config(&self.layout) {
@@ -1951,6 +1958,10 @@ impl PhotoRustApp {
         self.tool_icon_btn(ui, size, ToolKind::RotateView, false, "Rotate View (R)");
         ui.add_space(12.0);
         self.rail_swatches(ui);
+        ui.add_space(8.0);
+        if ui.button("Add image").on_hover_text("Add an image from this device as a layer").clicked() {
+            self.open_native_file_dialog(FileDialogKind::Import);
+        }
     }
 
     /// Rectangle and ellipse share one button with a flyout.
@@ -2224,6 +2235,15 @@ impl PhotoRustApp {
 
         // Transparency checkerboard
         draw_checkerboard(&clipped_painter, canvas_rect, 12.0, turn);
+
+        // Pattern Preview repeats the picture around the canvas.
+        if self.pattern_preview && self.view_angle == 0.0 && let Some(tex) = &self.canvas_texture {
+            let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+            let around = clipped_painter.clone();
+            for (dx, dy) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)] {
+                around.image(tex.id(), canvas_rect.translate(canvas_rect.size() * Vec2::new(dx, dy)), whole, Color32::WHITE);
+            }
+        }
 
         if let Some(tex) = &self.canvas_texture {
             let mut mesh = egui::Mesh::with_texture(tex.id());
@@ -2933,14 +2953,20 @@ impl PhotoRustApp {
         if !self.thumbs_stale && let Some(t) = self.thumbs.get(&layer.id) {
             return Some(t.id());
         }
-        let (cw, ch) = (active.meta.width as f32, active.meta.height as f32);
-        let k = 40.0 / cw.max(ch);
+        // Entire Document shows the layer where it sits; Layer Bounds shows just the layer.
+        let bounds = self.layout.thumbnail_layer_bounds && !layer.is_empty_kind() && layer.width > 0 && layer.height > 0;
+        let (ox, oy, cw, ch) = if bounds {
+            (layer.x, layer.y, layer.width as f32, layer.height as f32)
+        } else {
+            (0, 0, active.meta.width as f32, active.meta.height as f32)
+        };
+        let k = self.layout.thumbnail_size.clamp(16, 64) as f32 / cw.max(ch);
         let (w, h) = (((cw * k) as usize).max(1), ((ch * k) as usize).max(1));
         let mut image = ColorImage::new([w, h], Color32::from_gray(200));
         for y in 0..h {
             for x in 0..w {
-                let lx = (x as f32 / w as f32 * cw) as i32 - layer.x;
-                let ly = (y as f32 / h as f32 * ch) as i32 - layer.y;
+                let lx = (x as f32 / w as f32 * cw) as i32 + ox - layer.x;
+                let ly = (y as f32 / h as f32 * ch) as i32 + oy - layer.y;
                 let [r, g, b, a] = layer.get_pixel(lx as u32, ly as u32);
                 let under = if (x / 5 + y / 5) % 2 == 0 { 205 } else { 160 };
                 let mix = |c: u8| ((c as u32 * a as u32 + under * (255 - a as u32)) / 255) as u8;
@@ -3241,7 +3267,7 @@ impl eframe::App for PhotoRustApp {
             self.type_undo_taken = false;
         }
         self.type_keys(ctx);
-        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
+        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             if self.text_session.is_none() {
@@ -3268,6 +3294,7 @@ impl eframe::App for PhotoRustApp {
         self.render_style_editor(ctx);
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
+        self.render_search(ctx);
         self.render_color_picker(ctx);
         self.render_preferences(ctx);
         self.render_size_dialog(ctx);

@@ -38,6 +38,9 @@ pub enum Command {
     SetBlendMode { layer: String, mode: BlendMode },
     /// Weakens the last pixel edit of the active layer; `opacity` from 0 to 1.
     Fade { opacity: f32, #[serde(default)] mode: BlendMode },
+    /// Keeps the document as it is now; replies with the snapshot's `name`.
+    Snapshot {},
+    RestoreSnapshot { name: String },
     /// Returns a group to Pass Through.
     SetPassThrough { layer: String },
     /// Puts the layer into a new group.
@@ -135,6 +138,10 @@ impl Session {
             }
             Command::State {} => return self.state(),
             Command::Preview { path, layer, max_dim, overwrite } => return self.preview(&path, layer.as_deref(), max_dim, overwrite),
+            Command::Snapshot {} => {
+                let name = self.engine.take_snapshot().map_err(text)?;
+                return Ok(json!({ "name": name }));
+            }
             Command::AddLayer { name, above } => {
                 self.document()?;
                 if let Some(id) = above {
@@ -169,6 +176,11 @@ impl Session {
                 let mut style = self.document()?.layers[idx].style.clone();
                 style.blend = mode;
                 self.engine.set_layer_style(idx, style).map_err(text)?;
+            }
+            Command::RestoreSnapshot { name } => {
+                if !self.engine.restore_snapshot(&name) {
+                    return Err(format!("There is no snapshot named {name}"));
+                }
             }
             Command::Fade { opacity, mode } => {
                 if !(0.0..=1.0).contains(&opacity) {

@@ -223,10 +223,44 @@ impl PhotoRustApp {
         }
     }
 
+    /// The document's thumbnail and name, then the snapshots.
+    fn snapshot_rows(&mut self, ui: &mut egui::Ui) {
+        let Some(active) = self.engine.active.as_ref() else {
+            return;
+        };
+        let (names, title) = (active.snapshot_names(), active.meta.name.clone());
+        let size = egui::vec2(active.meta.width as f32, active.meta.height as f32);
+        ui.horizontal(|ui| {
+            if let Some(texture) = &self.canvas_texture {
+                ui.image((texture.id(), size * (40.0 / size.x.max(size.y))));
+            }
+            ui.label(RichText::new(title).strong());
+        });
+        for name in names {
+            ui.horizontal(|ui| {
+                if ui.button(&name).clicked() {
+                    self.finish_type();
+                    self.engine.restore_snapshot(&name);
+                    self.force_full_upload = true;
+                }
+                if ui.small_button("×").on_hover_text("Delete snapshot").clicked() {
+                    self.engine.delete_snapshot(&name);
+                }
+            });
+        }
+        if ui.button("New Snapshot").clicked() {
+            self.finish_type();
+            let taken = self.engine.take_snapshot().map(|_| ());
+            self.report(taken);
+        }
+        ui.separator();
+    }
+
     pub(super) fn render_history_panel(&mut self, ui: &mut egui::Ui) {
         let Some(((done, undone), names)) = self.engine.active.as_ref().map(|a| (a.history_len(), a.history_names())) else {
             return;
         };
+        self.snapshot_rows(ui);
         let mut go = None;
         for step in 0..=done + undone {
             let name = if step == 0 { "Open" } else { names[step - 1] };

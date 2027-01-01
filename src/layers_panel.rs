@@ -47,6 +47,7 @@ enum Action {
 impl PhotoRustApp {
     pub(super) fn render_layers_tab(&mut self, ui: &mut egui::Ui) {
         filter_row(ui);
+        self.panel_options(ui);
         self.layers_header(ui);
         let Some(active) = self.engine.active.as_ref() else {
             return;
@@ -76,7 +77,7 @@ impl PhotoRustApp {
                     let mask_off = layer.mask.as_ref().map(|m| m.disabled);
                     let mask_active = self.mask_edit.as_deref() == Some(id.as_str());
                     let (rect, row) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 52.0),
+                        Vec2::new(ui.available_width(), (self.layout.thumbnail_size as f32 + 16.0).max(32.0)),
                         Sense::click_and_drag(),
                     );
                     rows.push((idx, rect));
@@ -101,9 +102,9 @@ impl PhotoRustApp {
                     if group || adjustment {
                         let glyph = if group { Small::Group } else { Small::Adjustment };
                         paint_glyph(ui.painter(), Pos2::new(rect.left() + 50.0 + indent, rect.center().y), glyph, color);
-                    } else if let Some(t) = thumb {
+                    } else if let Some(t) = thumb.filter(|_| self.layout.thumbnail_size > 0) {
                         let size = self.thumbs.values().find(|h| h.id() == t).map_or(Vec2::splat(40.0), |h| h.size_vec2());
-                        let size = size * (36.0 / size.x.max(size.y)).min(1.0);
+                        let size = size * (self.layout.thumbnail_size as f32 / size.x.max(size.y)).min(1.0);
                         let at = Rect::from_center_size(Pos2::new(rect.left() + 52.0 + indent, rect.center().y), size);
                         ui.painter().image(t, at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     }
@@ -287,6 +288,27 @@ impl PhotoRustApp {
         self.layers_footer(ui, current, &mut action);
         if let Some(action) = action {
             self.run_layer_action(action);
+        }
+    }
+
+    /// Thumbnail size and contents, kept with the layout.
+    fn panel_options(&mut self, ui: &mut egui::Ui) {
+        let before = (self.layout.thumbnail_size, self.layout.thumbnail_layer_bounds);
+        ui.menu_button("Panel Options", |ui| {
+            ui.label("Thumbnail Size");
+            for (name, size) in [("None", 0), ("Small", 24), ("Medium", 36), ("Large", 56)] {
+                ui.radio_value(&mut self.layout.thumbnail_size, size, name);
+            }
+            ui.separator();
+            ui.label("Thumbnail Contents");
+            ui.radio_value(&mut self.layout.thumbnail_layer_bounds, true, "Layer Bounds");
+            ui.radio_value(&mut self.layout.thumbnail_layer_bounds, false, "Entire Document");
+        });
+        if before != (self.layout.thumbnail_size, self.layout.thumbnail_layer_bounds) {
+            self.thumbs.clear();
+            if let Err(e) = self.engine.config_store.save_layout_config(&self.layout) {
+                self.set_status(format!("Failed to save setting: {e}"), true);
+            }
         }
     }
 

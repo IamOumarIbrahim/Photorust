@@ -64,6 +64,8 @@ impl PhotoRustApp {
         let copy = ctx.input(|i| i.events.contains(&Event::Copy));
         if ctrl && alt && shift && pressed(Key::W) {
             self.open_export_dialog();
+        } else if ctrl && !shift && !alt && pressed(Key::F) {
+            self.search = Some(Default::default());
         } else if ctrl && shift && pressed(Key::F) {
             self.start_fade();
         } else if ctrl && alt && pressed(Key::I) {
@@ -121,7 +123,7 @@ impl PhotoRustApp {
         true
     }
 
-    fn report(&mut self, result: crate::error::Result<()>) {
+    pub(super) fn report(&mut self, result: crate::error::Result<()>) {
         match result {
             Ok(()) => self.force_full_upload = true,
             Err(e) => self.set_status(e.to_string(), true),

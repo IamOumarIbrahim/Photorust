@@ -25,7 +25,7 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.21.0 added Pass Through groups, Minimum, Fade (src/fade.rs) and a Select Subject button; none tried by hand.
+Latest: 0.22.0 added snapshots, pattern preview, search (Ctrl+F), layer panel options and Add image; none tried by hand. Install with scripts/install.sh.
 
 Next step: continue the checklist, adding each edit as a command with a test. Rotate View (src/view_turn.rs) is a view setting, so it has no command; rulers are hidden while turned.
 

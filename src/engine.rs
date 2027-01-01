@@ -48,7 +48,7 @@ impl SaveOutcome {
 
 /// One undo step: layers, active layer and canvas size.
 #[derive(Debug, Clone)]
-struct Snapshot {
+pub(crate) struct Snapshot {
     /// What the edit after this state is called in the History panel.
     name: &'static str,
     layers: Vec<Layer>,
@@ -75,6 +75,9 @@ pub struct ActiveProject {
     /// Edits are limited to this part of the canvas; `None` means all of it.
     pub selection: Option<Selection>,
     undo_stack: Vec<Snapshot>,
+    /// Named states kept until the document is closed.
+    snapshots: Vec<(String, Snapshot)>,
+    snapshots_made: usize,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
@@ -99,6 +102,10 @@ impl ActiveProject {
     /// Names of all steps, oldest first, including those that were undone.
     pub fn history_names(&self) -> Vec<&'static str> {
         self.undo_stack.iter().chain(self.redo_stack.iter().rev()).map(|s| s.name).collect()
+    }
+
+    pub fn snapshot_names(&self) -> Vec<String> {
+        self.snapshots.iter().map(|(name, _)| name.clone()).collect()
     }
 
     pub fn current_layer(&self) -> Option<&Layer> {
@@ -342,6 +349,8 @@ impl RustEngine {
             preview_original: None,
             selection: None,
             undo_stack: Vec::new(),
+            snapshots: Vec::new(),
+            snapshots_made: 0,
             redo_stack: Vec::new(),
             layer_counter: 1,
             task: None,
@@ -413,6 +422,8 @@ impl RustEngine {
             preview_original: None,
             selection: None,
             undo_stack: Vec::new(),
+            snapshots: Vec::new(),
+            snapshots_made: 0,
             redo_stack: Vec::new(),
             layer_counter,
             task: None,
@@ -577,6 +588,36 @@ impl RustEngine {
             && let Some(step) = active.undo_stack.last_mut()
         {
             step.selection = Some(active.selection.clone());
+        }
+    }
+
+    /// Keeps the document as it is now under a new name, and returns the name.
+    pub fn take_snapshot(&mut self) -> Result<String> {
+        self.commit_live_preview();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.snapshots_made += 1;
+        let name = format!("Snapshot {}", active.snapshots_made);
+        let state = active.snapshot("Snapshot");
+        active.snapshots.push((name.clone(), state));
+        Ok(name)
+    }
+
+    /// Goes back to a snapshot as an ordinary, undoable step. False when there is none.
+    pub fn restore_snapshot(&mut self, name: &str) -> bool {
+        let found = self.active.as_ref().and_then(|a| a.snapshots.iter().find(|(n, _)| n == name));
+        let Some(state) = found.map(|(_, s)| s.clone()) else {
+            return false;
+        };
+        self.push_undo_snapshot("Snapshot");
+        if let Some(active) = self.active.as_mut() {
+            active.restore(state);
+        }
+        true
+    }
+
+    pub fn delete_snapshot(&mut self, name: &str) {
+        if let Some(active) = self.active.as_mut() {
+            active.snapshots.retain(|(n, _)| n != name);
         }
     }
 
