@@ -271,6 +271,29 @@ struct TransformState {
     flipped: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum ScreenMode {
+    Standard,
+    FullWithMenu,
+    Full,
+}
+
+impl ScreenMode {
+    const ALL: [(Self, &str); 3] = [
+        (Self::Standard, "Standard Screen Mode"),
+        (Self::FullWithMenu, "Full Screen Mode With Menu Bar"),
+        (Self::Full, "Full Screen Mode\tF"),
+    ];
+
+    fn next(self) -> Self {
+        match self {
+            Self::Standard => Self::FullWithMenu,
+            Self::FullWithMenu => Self::Full,
+            Self::Full => Self::Standard,
+        }
+    }
+}
+
 pub struct PhotoRustApp {
     engine: RustEngine,
     screen: Screen,
@@ -376,6 +399,8 @@ pub struct PhotoRustApp {
     viewport_size: Vec2,
     /// Tab hides the tools and panels without changing the saved workspace.
     panels_hidden: bool,
+    /// View > Screen Mode. Not saved with the workspace.
+    screen_mode: ScreenMode,
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
     export_dialog: Option<export_as::ExportDialog>,
@@ -524,6 +549,7 @@ impl PhotoRustApp {
 
             viewport_size: Vec2::ZERO,
             panels_hidden: false,
+            screen_mode: ScreenMode::Standard,
             tab_used: false,
             size_dialog: None,
             export_dialog: None,
@@ -1345,6 +1371,14 @@ impl PhotoRustApp {
         if self.handle_parity_keys(ctx) {
             return;
         }
+        if !ctrl && !alt && !shift && pressed(egui::Key::F) {
+            self.set_screen_mode(ctx, self.screen_mode.next());
+            return;
+        }
+        if self.screen_mode == ScreenMode::Full && pressed(egui::Key::Escape) {
+            self.set_screen_mode(ctx, ScreenMode::Standard);
+            return;
+        }
         // Ctrl+2 shows the picture again; Ctrl+3, 4 and 5 show one channel.
         let views = [(egui::Key::Num2, View::Picture), (egui::Key::Num3, View::Channel(0)), (egui::Key::Num4, View::Channel(1)), (egui::Key::Num5, View::Channel(2))];
         for (key, view) in views {
@@ -1571,8 +1605,20 @@ impl PhotoRustApp {
     }
 
 
+    fn set_screen_mode(&mut self, ctx: &egui::Context, mode: ScreenMode) {
+        self.screen_mode = mode;
+        ctx.send_viewport_cmd(egui::ViewportCommand::Fullscreen(mode != ScreenMode::Standard));
+    }
+
     fn render_editor_screen(&mut self, ctx: &egui::Context) {
         self.ensure_canvas_texture(ctx);
+        // Full screen shows the picture alone on black.
+        if self.screen_mode == ScreenMode::Full {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE.fill(Color32::BLACK))
+                .show(ctx, |ui| self.render_canvas_viewport(ui));
+            return;
+        }
 
         // 1. Photoshop-style Top Menu Bar (File / Edit / Image / Layer / View)
         egui::TopBottomPanel::top("ps_menu_bar")
@@ -1786,6 +1832,19 @@ impl PhotoRustApp {
                             self.zoom = 1.0;
                             self.pan = Vec2::ZERO;
                         }
+                        if ui.button("200%").clicked() {
+                            self.zoom = 2.0;
+                            self.pan = Vec2::ZERO;
+                        }
+                        ui.separator();
+                        ui.menu_button("Screen Mode", |ui| {
+                            for (mode, label) in ScreenMode::ALL {
+                                if ui.radio(self.screen_mode == mode, label).clicked() {
+                                    self.set_screen_mode(ui.ctx(), mode);
+                                    ui.close_menu();
+                                }
+                            }
+                        });
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_rulers, "Rulers\tCtrl+R");
                         ui.checkbox(&mut self.layout.show_grid, "Grid\tCtrl+'");

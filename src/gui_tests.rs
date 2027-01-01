@@ -2007,3 +2007,32 @@ fn shift_f5_opens_fill_and_enter_fills_with_the_foreground_colour() {
     assert!(h.state().fill_dialog.is_none());
     assert_eq!(px(&mut h, 100, 100), [10, 20, 30]);
 }
+
+#[test]
+fn view_200_percent_doubles_zoom_and_centres() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("view200");
+    h.state_mut().pan = Vec2::new(30.0, 40.0);
+    h.get_by_label("View").click();
+    h.run();
+    h.get_by_label("200%").click();
+    h.run();
+    assert_eq!(h.state().zoom, 2.0);
+    assert_eq!(h.state().pan, Vec2::ZERO);
+}
+
+#[test]
+fn f_cycles_screen_modes_and_escape_leaves_full_screen() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("screenmode");
+    assert_eq!(h.state().screen_mode, ScreenMode::Standard);
+    key(&mut h, Key::F, Modifiers::NONE);
+    assert_eq!(h.state().screen_mode, ScreenMode::FullWithMenu);
+    assert!(h.query_by_label("View").is_some());
+    key(&mut h, Key::F, Modifiers::NONE);
+    assert_eq!(h.state().screen_mode, ScreenMode::Full);
+    assert!(h.query_by_label("View").is_none());
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(h.state().screen_mode, ScreenMode::Standard);
+    assert!(h.query_by_label("View").is_some());
+}
