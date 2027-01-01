@@ -73,7 +73,7 @@ impl Default for LayoutConfig {
             show_tools_panel: true,
             show_layers_panel: true,
             show_grid: false,
-            show_rulers: true,
+            show_rulers: false,
             show_status_bar: true,
             tools_panel_width: 210.0,
             layers_panel_width: 270.0,

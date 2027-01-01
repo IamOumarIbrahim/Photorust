@@ -27,9 +27,7 @@ impl Panel {
 pub fn default_dock() -> DockState<Panel> {
     let mut dock = DockState::new(vec![Panel::Canvas]);
     let tree = dock.main_surface_mut();
-    let [_, layers] = tree.split_right(NodeIndex::root(), 0.76, vec![Panel::Layers]);
-    let [_, color] = tree.split_above(layers, 0.5, vec![Panel::Color, Panel::Swatches]);
-    tree.split_below(color, 0.4, vec![Panel::Adjustments]);
+    tree.split_right(NodeIndex::root(), 0.76, vec![Panel::Layers]);
     dock
 }
 
@@ -65,7 +63,7 @@ impl TabViewer for Viewer<'_> {
         match (*tab, &self.app.engine.active) {
             (Panel::Canvas, Some(a)) => {
                 let mark = if a.dirty { " *" } else { "" };
-                format!("{} @ {:.1}% (RGBA/8){mark}", a.meta.name, self.app.zoom * 100.0).into()
+                format!("{} @ {:.1}% (RGB/8{})", a.meta.name, self.app.zoom * 100.0, mark.trim()).into()
             }
             _ => tab.label().into(),
         }
@@ -81,7 +79,12 @@ impl TabViewer for Viewer<'_> {
             ui.disable();
         }
         match tab {
-            Panel::Canvas => self.app.render_canvas_viewport(ui),
+            Panel::Canvas => {
+                // The surround behind the picture is darker than the panels.
+                let shade = if self.app.layout.dark_mode { 40 } else { 205 };
+                ui.painter().rect_filled(ui.clip_rect(), 0.0, Color32::from_gray(shade));
+                self.app.render_canvas_viewport(ui);
+            }
             Panel::Layers => self.app.render_layers_tab(ui),
             Panel::Color => self.app.render_color_panel(ui),
             Panel::Swatches => self.app.render_swatches_panel(ui),
@@ -116,6 +119,25 @@ impl PhotoRustApp {
         style.overlay.overlay_type = egui_dock::OverlayType::HighlightedAreas;
         style.overlay.selection_color = Color32::from_rgba_unmultiplied(45, 140, 235, 140);
         style.tab.tab_body.inner_margin = egui::Margin::same(6);
+        style.tab.tab_body.stroke = egui::Stroke::NONE;
+        style.tab_bar.height = 32.0;
+        style.tab_bar.corner_radius = egui::CornerRadius::ZERO;
+        if self.layout.dark_mode {
+            let gray = Color32::from_gray;
+            style.tab_bar.bg_fill = gray(66);
+            style.tab_bar.hline_color = gray(66);
+            style.tab.tab_body.bg_fill = gray(83);
+            style.separator.color_idle = gray(56);
+            for tab in [&mut style.tab.active, &mut style.tab.focused, &mut style.tab.hovered] {
+                tab.bg_fill = gray(83);
+                tab.text_color = Color32::WHITE;
+                tab.outline_color = gray(83);
+                tab.corner_radius = egui::CornerRadius::ZERO;
+            }
+            style.tab.inactive.bg_fill = gray(66);
+            style.tab.inactive.text_color = gray(170);
+            style.tab.inactive.outline_color = gray(66);
+        }
         if !self.layout.show_layers_panel {
             self.render_canvas_viewport(ui);
             return;
@@ -124,6 +146,7 @@ impl PhotoRustApp {
         DockArea::new(&mut dock)
             .style(style)
             .show_leaf_close_all_buttons(false)
+            .show_close_buttons(false)
             .show_inside(ui, &mut Viewer { app: self });
         self.dock = dock;
         // Save once the mouse is up, not for every pixel of a drag.

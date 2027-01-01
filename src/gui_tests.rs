@@ -375,6 +375,8 @@ fn locked_layer_does_not_open_layer_style() {
 fn closing_moving_and_reopening_panels_is_saved_in_the_config() {
     use super::workspace::{Panel, default_dock, load_dock};
     let mut h = app("workspace");
+    h.state_mut().show_panel(Panel::Adjustments);
+    steps(&mut h);
     let at = h.state().dock.find_tab(&Panel::Adjustments).unwrap();
     h.state_mut().dock.remove_tab(at);
     steps(&mut h);
@@ -386,8 +388,6 @@ fn closing_moving_and_reopening_panels_is_saved_in_the_config() {
     assert!(h.state().dock.find_tab(&Panel::Adjustments).is_some());
     // A floating panel survives the round trip too.
     let mut dock = default_dock();
-    let at = dock.find_tab(&Panel::Swatches).unwrap();
-    dock.remove_tab(at);
     dock.add_window(vec![Panel::Swatches]);
     let text = super::workspace::dock_to_string(&dock).unwrap();
     assert_eq!(load_dock(&text).find_tab(&Panel::Swatches).unwrap().0.0, 1);

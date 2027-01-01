@@ -68,7 +68,6 @@ enum Icon {
     Lock(bool),
     Plus,
     Trash,
-    Duplicate,
     Clear,
     /// (vertical axis, 0 = start, 0.5 = center, 1 = end)
     Align(bool, f32),
@@ -119,10 +118,6 @@ fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
             line(at(-7.0, -5.0), at(7.0, -5.0));
             line(at(-2.5, -8.0), at(2.5, -8.0));
             boxed(at(-5.0, -5.0), at(5.0, 8.0));
-        }
-        Icon::Duplicate => {
-            boxed(at(-7.0, -7.0), at(3.0, 3.0));
-            boxed(at(-3.0, -3.0), at(7.0, 7.0));
         }
         Icon::Clear => {
             boxed(at(-7.0, -7.0), at(7.0, 7.0));
@@ -234,7 +229,6 @@ pub struct PhotoRustApp {
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
-    last_paint_tool: ToolKind,
     last_shape_tool: ToolKind,
     fg_color: [u8; 4],
     bg_color: [u8; 4],
@@ -264,7 +258,6 @@ pub struct PhotoRustApp {
     // Right panel collapsible states (matching Photoshop's 3-panel dock)
 
     // Hover flyout menus for grouped tool icons
-    paint_menu_open: bool,
     shapes_menu_open: bool,
 
     // Async native file explorer dialog
@@ -309,6 +302,7 @@ impl PhotoRustApp {
         cc.egui_ctx.options_mut(|o| {
             o.zoom_with_keyboard = false;
         });
+        load_ui_font(&cc.egui_ctx);
         apply_photoshop_theme(&cc.egui_ctx, layout.dark_mode);
 
         let default_size = engine.config.default_brush_size.max(1.0);
@@ -333,7 +327,6 @@ impl PhotoRustApp {
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
             tool: ToolKind::Brush,
-            last_paint_tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
             bg_color: [255, 255, 255, 255],
@@ -358,7 +351,6 @@ impl PhotoRustApp {
             move_dragging: None,
             transform: None,
             editing_layer_name: None,
-            paint_menu_open: false,
             shapes_menu_open: false,
             file_dialog_rx: None,
             #[cfg(test)]
@@ -389,7 +381,6 @@ impl PhotoRustApp {
     fn select_tool(&mut self, tool: ToolKind) {
         self.tool = tool;
         match tool {
-            ToolKind::Brush | ToolKind::Eraser => self.last_paint_tool = tool,
             ToolKind::Rect | ToolKind::Ellipse => self.last_shape_tool = tool,
             _ => {}
         }
@@ -1717,11 +1708,11 @@ impl PhotoRustApp {
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .fill(if self.layout.dark_mode {
-                        Color32::from_rgb(56, 56, 56)
+                        Color32::from_gray(83)
                     } else {
                         Color32::from_rgb(236, 236, 236)
                     })
-                    .inner_margin(egui::Margin::symmetric(10, 4)),
+                    .inner_margin(egui::Margin::symmetric(12, 9)),
             )
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
@@ -1744,10 +1735,10 @@ impl PhotoRustApp {
                             );
                             ui.separator();
                             ui.label("Opacity:");
-                            ui.add(egui::Slider::new(&mut self.brush_opacity, 0.05..=1.0));
+                            ui.add(percent_slider(&mut self.brush_opacity));
                             ui.separator();
                             ui.label("Hardness:");
-                            ui.add(egui::Slider::new(&mut self.brush_hardness, 0.05..=1.0));
+                            ui.add(percent_slider(&mut self.brush_hardness));
                         }
                         ToolKind::Fill => {
                             ui.label("Tolerance:");
@@ -1834,11 +1825,11 @@ impl PhotoRustApp {
         if self.layout.show_tools_panel {
             egui::SidePanel::left("ps_tool_rail")
                 .resizable(false)
-                .exact_width(86.0)
+                .exact_width(80.0)
                 .frame(
                     egui::Frame::side_top_panel(&ctx.style())
                         .fill(if self.layout.dark_mode {
-                            Color32::from_rgb(56, 56, 56)
+                            Color32::from_gray(83)
                         } else {
                             Color32::from_rgb(232, 232, 232)
                         })
@@ -1864,208 +1855,128 @@ impl PhotoRustApp {
     }
 
     fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
-        let btn_size = Vec2::splat(34.0);
-
-        ui.vertical_centered(|ui| {
-            ui.spacing_mut().item_spacing = Vec2::new(4.0, 5.0);
-
-            ui.horizontal_wrapped(|ui| {
-            // Move (V)
-            self.tool_icon_btn(ui, btn_size, ToolKind::Move, false, "Move (V)");
-
-            // Paint group (Brush / Eraser)
-            let paint_active = matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
-            let (p_rect, p_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let p_resp = p_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Paint group: Brush (B) / Eraser (E)");
-            draw_tool_button_bg(ui, p_rect, paint_active, p_resp.hovered());
-            draw_tool_icon(ui.painter(), p_rect, self.last_paint_tool, paint_active);
-            draw_group_chevron(ui.painter(), p_rect);
-            if p_resp.clicked() {
-                self.select_tool(self.last_paint_tool);
-                self.paint_menu_open = !self.paint_menu_open;
-                self.shapes_menu_open = false;
-            } else if p_resp.hovered() {
-                self.paint_menu_open = true;
-                self.shapes_menu_open = false;
-            }
-            if self.paint_menu_open {
-                let area_pos = p_rect.right_top() + Vec2::new(6.0, 0.0);
-                let mut keep_open = p_resp.hovered();
-                let area = egui::Area::new(egui::Id::new("paint_flyout"))
-                    .fixed_pos(area_pos)
-                    .order(egui::Order::Foreground)
-                    .show(ui.ctx(), |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            if ui
-                                .selectable_label(self.tool == ToolKind::Brush, "Brush (B)")
-                                .clicked()
-                            {
-                                self.select_tool(ToolKind::Brush);
-                                self.paint_menu_open = false;
-                            }
-                            if ui
-                                .selectable_label(self.tool == ToolKind::Eraser, "Eraser (E)")
-                                .clicked()
-                            {
-                                self.select_tool(ToolKind::Eraser);
-                                self.paint_menu_open = false;
-                            }
-                        });
-                    });
-                if area.response.hovered() {
-                    keep_open = true;
-                }
-                if !keep_open && !ui.input(|i| i.pointer.any_down()) {
-                    // Close when pointer leaves both icon and flyout
-                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
-                        let bridge = Rect::from_min_max(p_rect.min, area.response.rect.max);
-                        if !bridge.expand(8.0).contains(pos) {
-                            self.paint_menu_open = false;
-                        }
+        use RailItem::{Later, Shapes, Tool};
+        const ROWS: [[RailItem; 2]; 9] = [
+            [Tool(ToolKind::Move, "Move (V)"), Later(Glyph::Marquee, "Marquee")],
+            [Later(Glyph::Lasso, "Lasso"), Later(Glyph::QuickSelect, "Quick Selection")],
+            [Later(Glyph::Crop, "Crop"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
+            [Later(Glyph::Healing, "Healing"), Tool(ToolKind::Brush, "Brush (B)")],
+            [Later(Glyph::Stamp, "Clone Stamp"), Tool(ToolKind::Eraser, "Eraser (E)")],
+            [Tool(ToolKind::Fill, "Fill Bucket (G)"), Later(Glyph::Smudge, "Smudge")],
+            [Later(Glyph::Mixer, "Mixer Brush"), Later(Glyph::Pen, "Pen")],
+            [Later(Glyph::Type, "Type"), Later(Glyph::PathSelect, "Path Selection")],
+            [Shapes, Tool(ToolKind::Hand, "Hand / Pan (H)")],
+        ];
+        let size = Vec2::splat(32.0);
+        ui.spacing_mut().item_spacing = Vec2::new(2.0, 1.0);
+        for row in ROWS {
+            ui.horizontal(|ui| {
+                for item in row {
+                    match item {
+                        Tool(tool, tip) => self.tool_icon_btn(ui, size, tool, false, tip),
+                        Later(glyph, name) => later_button(ui, size, glyph, name),
+                        Shapes => self.shapes_button(ui, size),
                     }
                 }
-            }
+            });
+        }
+        ui.horizontal(|ui| {
+            self.tool_icon_btn(ui, size, ToolKind::Zoom, false, "Zoom (Z)");
+            later_button(ui, size, Glyph::More, "More tools");
+        });
+        ui.add_space(12.0);
+        self.rail_swatches(ui);
+    }
 
-            // Fill (G)
-            self.tool_icon_btn(ui, btn_size, ToolKind::Fill, false, "Fill Bucket (G)");
-
-            // Eyedropper (I)
-            self.tool_icon_btn(ui, btn_size, ToolKind::Eyedropper, false, "Eyedropper (I)");
-
-            // Shapes group (Rect / Ellipse)
-            let shape_active = matches!(self.tool, ToolKind::Rect | ToolKind::Ellipse);
-            let (s_rect, s_resp) = ui.allocate_exact_size(btn_size, Sense::click());
-            let s_resp = s_resp
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Shapes group: Rectangle (R) / Ellipse (O)");
-            draw_tool_button_bg(ui, s_rect, shape_active, s_resp.hovered());
-            draw_tool_icon(ui.painter(), s_rect, self.last_shape_tool, shape_active);
-            draw_group_chevron(ui.painter(), s_rect);
-            if s_resp.clicked() {
-                self.select_tool(self.last_shape_tool);
-                self.shapes_menu_open = !self.shapes_menu_open;
-                self.paint_menu_open = false;
-            } else if s_resp.hovered() {
-                self.shapes_menu_open = true;
-                self.paint_menu_open = false;
-            }
-            if self.shapes_menu_open {
-                let area_pos = s_rect.right_top() + Vec2::new(6.0, 0.0);
-                let mut keep_open = s_resp.hovered();
-                let area = egui::Area::new(egui::Id::new("shapes_flyout"))
-                    .fixed_pos(area_pos)
-                    .order(egui::Order::Foreground)
-                    .show(ui.ctx(), |ui| {
-                        egui::Frame::popup(ui.style()).show(ui, |ui| {
-                            if ui
-                                .selectable_label(self.tool == ToolKind::Rect, "Rectangle (R)")
-                                .clicked()
-                            {
-                                self.select_tool(ToolKind::Rect);
-                                self.shapes_menu_open = false;
-                            }
-                            if ui
-                                .selectable_label(self.tool == ToolKind::Ellipse, "Ellipse (O)")
-                                .clicked()
-                            {
-                                self.select_tool(ToolKind::Ellipse);
-                                self.shapes_menu_open = false;
-                            }
-                        });
-                    });
-                if area.response.hovered() {
-                    keep_open = true;
-                }
-                if !keep_open && !ui.input(|i| i.pointer.any_down()) {
-                    if let Some(pos) = ui.input(|i| i.pointer.hover_pos()) {
-                        let bridge = Rect::from_min_max(s_rect.min, area.response.rect.max);
-                        if !bridge.expand(8.0).contains(pos) {
+    /// Rectangle and ellipse share one button with a flyout.
+    fn shapes_button(&mut self, ui: &mut egui::Ui, size: Vec2) {
+        let active = matches!(self.tool, ToolKind::Rect | ToolKind::Ellipse);
+        let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
+        let resp = resp
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text("Shapes: Rectangle (R) / Ellipse (O)");
+        draw_tool_button_bg(ui, rect, active, resp.hovered());
+        draw_tool_icon(ui.painter(), rect, self.last_shape_tool, active);
+        draw_group_chevron(ui.painter(), rect);
+        if resp.clicked() {
+            self.select_tool(self.last_shape_tool);
+            self.shapes_menu_open = !self.shapes_menu_open;
+        } else if resp.hovered() {
+            self.shapes_menu_open = true;
+        }
+        if !self.shapes_menu_open {
+            return;
+        }
+        let area = egui::Area::new(egui::Id::new("shapes_flyout"))
+            .fixed_pos(rect.right_top() + Vec2::new(6.0, 0.0))
+            .order(egui::Order::Foreground)
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    for (tool, label) in [(ToolKind::Rect, "Rectangle (R)"), (ToolKind::Ellipse, "Ellipse (O)")] {
+                        if ui.selectable_label(self.tool == tool, label).clicked() {
+                            self.select_tool(tool);
                             self.shapes_menu_open = false;
                         }
                     }
-                }
-            }
-
-            // Hand (H) & Zoom (Z)
-            self.tool_icon_btn(ui, btn_size, ToolKind::Hand, false, "Hand / Pan (H)");
-            self.tool_icon_btn(ui, btn_size, ToolKind::Zoom, false, "Zoom (Z)");
-
+                });
             });
+        // Close when the pointer leaves both the button and the flyout.
+        let bridge = Rect::from_min_max(rect.min, area.response.rect.max).expand(8.0);
+        if !ui.input(|i| i.pointer.any_down())
+            && ui.input(|i| i.pointer.hover_pos()).is_some_and(|p| !bridge.contains(p))
+        {
+            self.shapes_menu_open = false;
+        }
+    }
 
-            ui.add_space(16.0);
-            ui.separator();
-            ui.add_space(8.0);
-
-            // Photoshop-style FG / BG overlapping swatches + Swap (X) + Reset (D)
-            let (sw_rect, _) = ui.allocate_exact_size(Vec2::new(36.0, 36.0), Sense::hover());
-            let bg_box = Rect::from_min_size(sw_rect.min + Vec2::new(12.0, 12.0), Vec2::splat(21.0));
-            let fg_box = Rect::from_min_size(sw_rect.min + Vec2::new(2.0, 2.0), Vec2::splat(21.0));
-
-            let bg_resp = ui.interact(bg_box, egui::Id::new("bg_swatch"), Sense::click())
+    /// Foreground and background squares with the small swap and reset controls.
+    fn rail_swatches(&mut self, ui: &mut egui::Ui) {
+        let (area, _) = ui.allocate_exact_size(Vec2::new(66.0, 62.0), Sense::hover());
+        let bg_box = Rect::from_min_size(area.min + Vec2::new(23.0, 19.0), Vec2::splat(28.0));
+        let fg_box = Rect::from_min_size(area.min + Vec2::new(9.0, 5.0), Vec2::splat(28.0));
+        let swap_box = Rect::from_min_size(area.min + Vec2::new(47.0, 0.0), Vec2::splat(16.0));
+        let reset_box = Rect::from_min_size(area.min + Vec2::new(2.0, 44.0), Vec2::splat(16.0));
+        let click = |rect: Rect, id: &str, tip: &str| {
+            ui.interact(rect, egui::Id::new(id), Sense::click())
                 .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Background color (click to edit)");
-            let fg_resp = ui.interact(fg_box, egui::Id::new("fg_swatch"), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand)
-                .on_hover_text("Foreground color (click to edit)");
+                .on_hover_text(tip)
+                .clicked()
+        };
+        let bg_clicked = click(bg_box, "bg_swatch", "Background color (click to edit)");
+        let fg_clicked = click(fg_box, "fg_swatch", "Foreground color (click to edit)");
+        let swap = click(swap_box, "swap_swatch", "Swap Foreground / Background (X)");
+        let reset = click(reset_box, "reset_swatch", "Reset to Black / White (D)");
+        let p = ui.painter();
+        for (rect, c) in [(bg_box, self.bg_color), (fg_box, self.fg_color)] {
+            p.rect_filled(rect, 3.0, Color32::from_rgb(c[0], c[1], c[2]));
+            p.rect_stroke(rect, 3.0, Stroke::new(1.5_f32, Color32::from_gray(200)), egui::StrokeKind::Inside);
+        }
+        let pen = Stroke::new(1.3_f32, Color32::from_gray(215));
+        let c = swap_box.center();
+        let (a, corner, b) = (c + Vec2::new(-5.0, -3.0), c + Vec2::new(3.0, -3.0), c + Vec2::new(3.0, 5.0));
+        p.add(egui::Shape::line(vec![a, corner, b], pen));
+        for (tip, d1, d2) in [(a, Vec2::new(3.0, -3.0), Vec2::new(3.0, 3.0)), (b, Vec2::new(-3.0, -3.0), Vec2::new(3.0, -3.0))] {
+            p.line_segment([tip, tip + d1], pen);
+            p.line_segment([tip, tip + d2], pen);
+        }
+        let small = Vec2::splat(8.0);
+        p.rect_filled(Rect::from_min_size(reset_box.min + Vec2::splat(6.0), small), 0.0, Color32::WHITE);
+        p.rect_filled(Rect::from_min_size(reset_box.min + Vec2::splat(1.0), small), 0.0, Color32::BLACK);
 
-            let bg_c = Color32::from_rgba_unmultiplied(
-                self.bg_color[0],
-                self.bg_color[1],
-                self.bg_color[2],
-                255,
-            );
-            let fg_c = Color32::from_rgba_unmultiplied(
-                self.fg_color[0],
-                self.fg_color[1],
-                self.fg_color[2],
-                255,
-            );
-
-            ui.painter().rect_filled(bg_box, 2.0, bg_c);
-            ui.painter().rect_stroke(
-                bg_box,
-                2.0,
-                Stroke::new(1.0_f32, Color32::from_gray(190)),
-                egui::StrokeKind::Inside,
-            );
-            ui.painter().rect_filled(fg_box, 2.0, fg_c);
-            ui.painter().rect_stroke(
-                fg_box,
-                2.0,
-                Stroke::new(1.0_f32, Color32::from_gray(230)),
-                egui::StrokeKind::Inside,
-            );
-
-            if fg_resp.clicked() {
-                self.editing_bg_swatch = false;
-                self.show_panel(workspace::Panel::Color);
-            }
-            if bg_resp.clicked() {
-                self.editing_bg_swatch = true;
-                self.show_panel(workspace::Panel::Color);
-            }
-
-            ui.horizontal(|ui| {
-                if ui
-                    .small_button("Swap")
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text("Swap Foreground / Background (X)")
-                    .clicked()
-                {
-                    self.swap_fg_bg();
-                }
-                if ui
-                    .small_button("BW")
-                    .on_hover_cursor(CursorIcon::PointingHand)
-                    .on_hover_text("Reset to Black / White (D)")
-                    .clicked()
-                {
-                    self.reset_fg_bg();
-                }
-            });
-        });
+        if fg_clicked {
+            self.editing_bg_swatch = false;
+            self.show_panel(workspace::Panel::Color);
+        }
+        if bg_clicked {
+            self.editing_bg_swatch = true;
+            self.show_panel(workspace::Panel::Color);
+        }
+        if swap {
+            self.swap_fg_bg();
+        }
+        if reset {
+            self.reset_fg_bg();
+        }
     }
 
     fn tool_icon_btn(
@@ -2088,7 +1999,6 @@ impl PhotoRustApp {
         }
         if resp.clicked() {
             self.select_tool(tool);
-            self.paint_menu_open = false;
             self.shapes_menu_open = false;
         }
     }
@@ -2933,7 +2843,7 @@ impl PhotoRustApp {
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
                     .fill(if self.layout.dark_mode {
-                        Color32::from_rgb(48, 48, 48)
+                        Color32::from_gray(75)
                     } else {
                         Color32::from_rgb(225, 225, 225)
                     })
@@ -2947,8 +2857,7 @@ impl PhotoRustApp {
                         ui.label(RichText::new(format!("{:.1}%", self.zoom * 100.0)).monospace().size(11.5));
                         ui.separator();
                         ui.label(
-                            RichText::new(format!("{}×{} px  RGBA/8", a.meta.width, a.meta.height))
-                                .weak()
+                            RichText::new(format!("{} px x {} px (RGB/8)", a.meta.width, a.meta.height))
                                 .size(11.5),
                         );
                         ui.separator();
@@ -3170,49 +3079,148 @@ impl eframe::App for PhotoRustApp {
     }
 }
 
+fn percent_slider(value: &mut f32) -> egui::Slider<'_> {
+    egui::Slider::new(value, 0.05..=1.0)
+        .custom_formatter(|v, _| format!("{:.0}%", v * 100.0))
+        .custom_parser(|s| s.trim().trim_end_matches('%').parse::<f64>().ok().map(|v| v / 100.0))
+}
+
 fn apply_photoshop_theme(ctx: &egui::Context, dark: bool) {
+    let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+    visuals.interact_cursor = Some(CursorIcon::PointingHand);
     if dark {
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = Color32::from_rgb(56, 56, 56);
-        visuals.window_fill = Color32::from_rgb(50, 50, 50);
-        visuals.faint_bg_color = Color32::from_rgb(66, 66, 66);
-        visuals.extreme_bg_color = Color32::from_rgb(40, 40, 40);
-        visuals.selection.bg_fill = Color32::from_rgb(72, 92, 118);
-        visuals.widgets.noninteractive.bg_fill = Color32::from_rgb(58, 58, 58);
-        visuals.widgets.inactive.bg_fill = Color32::from_rgb(72, 72, 72);
-        visuals.widgets.hovered.bg_fill = Color32::from_rgb(86, 86, 86);
-        visuals.widgets.active.bg_fill = Color32::from_rgb(98, 98, 98);
-        visuals.interact_cursor = Some(CursorIcon::PointingHand);
-        ctx.set_visuals(visuals);
-    } else {
-        let mut visuals = egui::Visuals::light();
-        visuals.interact_cursor = Some(CursorIcon::PointingHand);
-        ctx.set_visuals(visuals);
+        let gray = Color32::from_gray;
+        visuals.panel_fill = gray(83);
+        visuals.window_fill = gray(83);
+        visuals.faint_bg_color = gray(77);
+        visuals.extreme_bg_color = gray(69);
+        visuals.selection.bg_fill = gray(107);
+        visuals.selection.stroke = Stroke::new(1.0_f32, Color32::WHITE);
+        visuals.window_stroke = Stroke::new(1.0_f32, gray(48));
+        let w = &mut visuals.widgets;
+        w.noninteractive.bg_fill = gray(83);
+        w.noninteractive.bg_stroke = Stroke::new(1.0_f32, gray(66));
+        w.noninteractive.fg_stroke.color = gray(221);
+        for (state, fill) in [(&mut w.inactive, 69), (&mut w.hovered, 100), (&mut w.active, 110), (&mut w.open, 100)] {
+            state.bg_fill = gray(fill);
+            state.weak_bg_fill = gray(fill);
+            state.bg_stroke = Stroke::new(1.0_f32, gray(102));
+            state.fg_stroke.color = gray(230);
+        }
     }
+    ctx.set_visuals(visuals);
+}
+
+/// Inter is the closest installed match for the reference font; egui's own font is the fallback.
+fn load_ui_font(ctx: &egui::Context) {
+    let Ok(bytes) = std::fs::read("/usr/share/fonts/inter/InterVariable.ttf") else {
+        return;
+    };
+    let mut fonts = egui::FontDefinitions::default();
+    fonts.font_data.insert("inter".into(), egui::FontData::from_owned(bytes).into());
+    fonts.families.entry(egui::FontFamily::Proportional).or_default().insert(0, "inter".into());
+    ctx.set_fonts(fonts);
 }
 
 fn draw_tool_button_bg(ui: &egui::Ui, rect: Rect, active: bool, hovered: bool) {
     let fill = if active {
-        Color32::from_rgb(42, 42, 42)
+        Color32::from_gray(48)
     } else if hovered {
         ui.visuals().widgets.hovered.bg_fill
     } else {
         Color32::TRANSPARENT
     };
-    let stroke_color = if active {
-        Color32::from_rgb(56, 189, 248)
-    } else if hovered {
-        Color32::from_gray(120)
-    } else {
-        Color32::TRANSPARENT
+    ui.painter().rect_filled(rect, 5.0, fill);
+}
+
+#[derive(Clone, Copy)]
+enum RailItem {
+    Tool(ToolKind, &'static str),
+    Shapes,
+    /// A tool from the reference screens that is not built yet.
+    Later(Glyph, &'static str),
+}
+
+#[derive(Clone, Copy)]
+enum Glyph {
+    Marquee,
+    Lasso,
+    QuickSelect,
+    Crop,
+    Healing,
+    Stamp,
+    Smudge,
+    Mixer,
+    Pen,
+    Type,
+    PathSelect,
+    More,
+}
+
+/// A greyed-out rail button.
+fn later_button(ui: &mut egui::Ui, size: Vec2, glyph: Glyph, name: &str) {
+    let (rect, resp) = ui.allocate_exact_size(size, Sense::hover());
+    resp.on_hover_text(format!("{name}: not available yet"));
+    let p = ui.painter();
+    let c = rect.center();
+    let col = Color32::from_gray(140);
+    let pen = Stroke::new(1.5_f32, col);
+    let line = |points: &[(f32, f32)]| {
+        p.add(egui::Shape::line(points.iter().map(|&(x, y)| c + Vec2::new(x, y)).collect(), pen));
     };
-    ui.painter().rect_filled(rect, 4.0, fill);
-    ui.painter().rect_stroke(
-        rect,
-        4.0,
-        Stroke::new(1.0_f32, stroke_color),
-        egui::StrokeKind::Inside,
-    );
+    let dot = |x: f32, y: f32, r: f32| {
+        p.circle_filled(c + Vec2::new(x, y), r, col);
+    };
+    match glyph {
+        Glyph::Marquee => {
+            for x in [-8.0, -2.0, 4.0] {
+                line(&[(x, -6.0), (x + 4.0, -6.0)]);
+                line(&[(x, 6.0), (x + 4.0, 6.0)]);
+            }
+            for y in [-6.0, 2.0] {
+                line(&[(-8.0, y), (-8.0, y + 4.0)]);
+                line(&[(8.0, y), (8.0, y + 4.0)]);
+            }
+        }
+        Glyph::Lasso => line(&[(-5.0, 8.0), (-3.0, 3.0), (-8.0, -3.0), (-1.0, -7.0), (8.0, -5.0), (5.0, 2.0), (-3.0, 3.0)]),
+        Glyph::QuickSelect => {
+            p.circle_stroke(c + Vec2::new(-3.0, 3.0), 5.0, pen);
+            line(&[(1.0, -1.0), (8.0, -8.0)]);
+        }
+        Glyph::Crop => {
+            line(&[(-5.0, -9.0), (-5.0, 5.0), (9.0, 5.0)]);
+            line(&[(-9.0, -5.0), (5.0, -5.0), (5.0, 9.0)]);
+        }
+        Glyph::Healing => {
+            line(&[(-8.0, 3.0), (3.0, -8.0), (8.0, -3.0), (-3.0, 8.0), (-8.0, 3.0)]);
+            dot(0.0, 0.0, 1.5);
+        }
+        Glyph::Stamp => {
+            line(&[(-8.0, 5.0), (-8.0, 1.0), (-2.0, 1.0), (-3.0, -5.0), (0.0, -8.0), (3.0, -5.0), (2.0, 1.0), (8.0, 1.0), (8.0, 5.0), (-8.0, 5.0)]);
+            line(&[(-8.0, 8.0), (8.0, 8.0)]);
+        }
+        Glyph::Smudge => line(&[(-7.0, 8.0), (-7.0, 1.0), (-2.0, 1.0), (4.0, -8.0), (7.0, -6.0), (2.0, 3.0), (2.0, 8.0)]),
+        Glyph::Mixer => {
+            line(&[(-2.0, 2.0), (7.0, -7.0)]);
+            dot(-4.0, 4.0, 3.0);
+            p.circle_stroke(c + Vec2::new(5.0, 5.0), 3.0, pen);
+        }
+        Glyph::Pen => {
+            line(&[(-8.0, 8.0), (-5.0, -3.0), (2.0, -8.0), (8.0, -2.0), (3.0, 5.0), (-8.0, 8.0), (0.0, 0.0)]);
+            dot(1.0, -1.0, 1.8);
+        }
+        Glyph::Type => {
+            line(&[(-7.0, -5.0), (-7.0, -8.0), (7.0, -8.0), (7.0, -5.0)]);
+            line(&[(0.0, -8.0), (0.0, 8.0)]);
+            line(&[(-3.0, 8.0), (3.0, 8.0)]);
+        }
+        Glyph::PathSelect => line(&[(-4.0, -9.0), (-4.0, 7.0), (0.0, 3.0), (3.0, 9.0), (5.0, 8.0), (2.0, 2.0), (7.0, 2.0), (-4.0, -9.0)]),
+        Glyph::More => {
+            for x in [-6.0, 0.0, 6.0] {
+                dot(x, 0.0, 1.7);
+            }
+        }
+    }
 }
 
 fn draw_group_chevron(painter: &egui::Painter, rect: Rect) {

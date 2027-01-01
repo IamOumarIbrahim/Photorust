@@ -34,6 +34,7 @@ enum Action {
 
 impl PhotoRustApp {
     pub(super) fn render_layers_tab(&mut self, ui: &mut egui::Ui) {
+        filter_row(ui);
         self.layers_header(ui);
         let Some(active) = self.engine.active.as_ref() else {
             return;
@@ -57,7 +58,7 @@ impl PhotoRustApp {
                         (layer.id.clone(), layer.name.clone(), layer.visible, layer.locked);
                     let style = layer.style.clone();
                     let (rect, row) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 48.0),
+                        Vec2::new(ui.available_width(), 52.0),
                         Sense::click_and_drag(),
                     );
                     rows.push((idx, rect));
@@ -67,7 +68,10 @@ impl PhotoRustApp {
                         ui.visuals().faint_bg_color
                     };
                     let color = ui.visuals().text_color();
-                    ui.painter().rect_filled(rect, 2.0, fill);
+                    ui.painter().rect_filled(rect, 0.0, fill);
+                    let line = Stroke::new(1.0_f32, ui.visuals().widgets.noninteractive.bg_stroke.color);
+                    ui.painter().vline(rect.left() + 32.0, rect.y_range(), line);
+                    ui.painter().hline(rect.x_range(), rect.bottom(), line);
                     let cell = |x: f32| Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::splat(24.0));
                     let eye = ui
                         .interact(cell(rect.left() + 16.0), ui.id().with(("eye", idx)), Sense::click())
@@ -78,7 +82,7 @@ impl PhotoRustApp {
                     }
                     if let Some(t) = thumb {
                         let size = self.thumbs.values().find(|h| h.id() == t).map_or(Vec2::splat(40.0), |h| h.size_vec2());
-                        let at = Rect::from_center_size(Pos2::new(rect.left() + 52.0, rect.center().y), size);
+                        let at = Rect::from_center_size(Pos2::new(rect.left() + 58.0, rect.center().y), size);
                         ui.painter().image(t, at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                     }
                     let lock = ui
@@ -120,7 +124,7 @@ impl PhotoRustApp {
                         }
                     }
                     let name_rect = Rect::from_min_max(
-                        Pos2::new(rect.left() + 80.0, rect.top() + 12.0),
+                        Pos2::new(rect.left() + 88.0, rect.top() + 12.0),
                         Pos2::new(rect.right() - 70.0, rect.bottom() - 12.0),
                     );
                     match self.editing_layer_name.as_mut() {
@@ -254,6 +258,9 @@ impl PhotoRustApp {
         });
         ui.horizontal(|ui| {
             ui.label("Lock:");
+            for (glyph, tip) in [(Small::Checker, "Lock transparency"), (Small::Brush, "Lock pixels"), (Small::Move, "Lock position"), (Small::Frame, "Lock nesting")] {
+                later_icon(ui, glyph, tip);
+            }
             toggle_lock = icon_button(ui, Icon::Lock(locked), "Lock layer").clicked();
             ui.add_enabled_ui(!locked, |ui| {
                 ui.add_space((ui.available_width() - 90.0).max(0.0));
@@ -292,13 +299,9 @@ impl PhotoRustApp {
                 result = self.engine.add_layer(None).map(|_| ());
                 self.force_full_upload = true;
             }
-            if icon_button(ui, Icon::Duplicate, "Duplicate layer (Ctrl+J)").clicked() {
-                *action = Some(Action::Duplicate(current));
-            }
-            if icon_button(ui, Icon::Clear, "Clear layer").clicked() {
-                result = self.engine.clear_active_layer();
-                self.force_full_upload = true;
-            }
+            later_icon(ui, Small::Group, "New group");
+            later_icon(ui, Small::Adjustment, "New adjustment layer");
+            later_icon(ui, Small::Mask, "Add mask");
             ui.menu_button("fx", |ui| {
                 if ui.button("Blending Options…").clicked() {
                     *action = Some(Action::Style(current, None));
@@ -314,6 +317,7 @@ impl PhotoRustApp {
             })
             .response
             .on_hover_text("Add a layer style");
+            later_icon(ui, Small::Link, "Link layers");
             if let Err(e) = result {
                 self.set_status(e.to_string(), true);
             }
@@ -384,6 +388,109 @@ impl PhotoRustApp {
             self.set_status(e.to_string(), true);
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Small {
+    Image,
+    Adjustment,
+    Type,
+    Frame,
+    Smart,
+    Checker,
+    Brush,
+    Move,
+    Group,
+    Mask,
+    Link,
+}
+
+/// A greyed-out control from the reference screens that is not built yet.
+fn later_icon(ui: &mut egui::Ui, glyph: Small, name: &str) {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(22.0), Sense::hover());
+    resp.on_hover_text(format!("{name}: not available yet"));
+    let p = ui.painter();
+    let c = rect.center();
+    let col = Color32::from_gray(140);
+    let pen = Stroke::new(1.4_f32, col);
+    let at = |x: f32, y: f32| c + Vec2::new(x, y);
+    let boxed = |a: Pos2, b: Pos2| {
+        p.rect_stroke(Rect::from_two_pos(a, b), 1.0, pen, egui::StrokeKind::Middle);
+    };
+    let line = |a: Pos2, b: Pos2| {
+        p.line_segment([a, b], pen);
+    };
+    match glyph {
+        Small::Image => {
+            boxed(at(-7.0, -6.0), at(7.0, 6.0));
+            line(at(-7.0, 4.0), at(-1.0, -1.0));
+            line(at(-1.0, -1.0), at(7.0, 6.0));
+        }
+        Small::Adjustment => {
+            p.circle_stroke(c, 7.0, pen);
+            p.rect_filled(Rect::from_two_pos(at(0.0, -5.0), at(4.0, 5.0)), 2.0, col);
+        }
+        Small::Type => {
+            line(at(-6.0, -6.0), at(6.0, -6.0));
+            line(at(0.0, -6.0), at(0.0, 7.0));
+        }
+        Small::Frame => {
+            boxed(at(-5.0, -5.0), at(5.0, 5.0));
+            for (x, y) in [(-5.0, -5.0), (5.0, -5.0), (-5.0, 5.0), (5.0, 5.0)] {
+                p.rect_filled(Rect::from_center_size(at(x, y), Vec2::splat(3.5)), 0.0, col);
+            }
+        }
+        Small::Smart => {
+            boxed(at(-6.0, -7.0), at(6.0, 7.0));
+            p.rect_filled(Rect::from_two_pos(at(0.0, 1.0), at(6.0, 7.0)), 0.0, col);
+        }
+        Small::Checker => {
+            boxed(at(-7.0, -7.0), at(7.0, 7.0));
+            for (x, y) in [(-7.0, -7.0), (0.0, 0.0)] {
+                p.rect_filled(Rect::from_min_size(at(x, y), Vec2::splat(7.0)), 0.0, col);
+            }
+        }
+        Small::Brush => {
+            line(at(-3.0, 3.0), at(7.0, -7.0));
+            p.circle_filled(at(-4.0, 4.0), 3.0, col);
+        }
+        Small::Move => {
+            line(at(-8.0, 0.0), at(8.0, 0.0));
+            line(at(0.0, -8.0), at(0.0, 8.0));
+            for d in [-1.0, 1.0] {
+                line(at(8.0 * d, 0.0), at(5.0 * d, -3.0));
+                line(at(8.0 * d, 0.0), at(5.0 * d, 3.0));
+                line(at(0.0, 8.0 * d), at(-3.0, 5.0 * d));
+                line(at(0.0, 8.0 * d), at(3.0, 5.0 * d));
+            }
+        }
+        Small::Group => {
+            boxed(at(-8.0, -3.0), at(8.0, 6.0));
+            line(at(-8.0, -3.0), at(-8.0, -6.0));
+            line(at(-8.0, -6.0), at(-1.0, -6.0));
+            line(at(-1.0, -6.0), at(1.0, -3.0));
+        }
+        Small::Mask => {
+            boxed(at(-8.0, -6.0), at(8.0, 6.0));
+            p.circle_filled(c, 3.5, col);
+        }
+        Small::Link => {
+            boxed(at(-8.0, -3.0), at(1.0, 3.0));
+            boxed(at(-1.0, -3.0), at(8.0, 3.0));
+        }
+    }
+}
+
+/// The layer filter bar.
+fn filter_row(ui: &mut egui::Ui) {
+    ui.horizontal(|ui| {
+        ui.add_enabled_ui(false, |ui| {
+            egui::ComboBox::from_id_salt("layer_filter").width(86.0).selected_text("Kind").show_ui(ui, |_| {});
+        });
+        for (glyph, tip) in [(Small::Image, "Filter pixel layers"), (Small::Adjustment, "Filter adjustments"), (Small::Type, "Filter type"), (Small::Frame, "Filter shapes"), (Small::Smart, "Filter smart objects")] {
+            later_icon(ui, glyph, tip);
+        }
+    });
 }
 
 #[allow(clippy::too_many_arguments)]
