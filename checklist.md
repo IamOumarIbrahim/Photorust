@@ -49,7 +49,7 @@ A box is ticked only when a test passes for it.
 - [x] Rotate View (R), which then takes R from the rectangle tool
 - [x] Dodge, Burn, Sponge (O); shapes are on U
 - [x] Blur, Sharpen, Smudge
-- [ ] Healing brush
+- [x] Healing brush
 - [ ] Brush tips, flow, smoothing
 - [x] History panel steps are clickable, with named steps
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate

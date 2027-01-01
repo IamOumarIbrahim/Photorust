@@ -149,7 +149,7 @@ impl PhotoRustApp {
 
     /// Number keys set the brush opacity on painting tools, otherwise the layer's.
     fn set_opacity(&mut self, value: f32) {
-        if matches!(self.tool, ToolKind::Brush | ToolKind::Eraser | ToolKind::CloneStamp) {
+        if matches!(self.tool, ToolKind::Brush | ToolKind::Eraser | ToolKind::CloneStamp | ToolKind::Healing) {
             self.brush_opacity = value;
         } else if let Some(active) = self.engine.active.as_mut()
             && let Some(layer) = active.current_layer_mut()

@@ -1607,7 +1607,7 @@ impl PhotoRustApp {
             } else if pressed(egui::Key::S) {
                 self.select_tool(ToolKind::CloneStamp);
             } else if pressed(egui::Key::J) {
-                self.select_tool(ToolKind::Remove);
+                self.select_tool(if ctx.input(|i| i.modifiers.shift) { ToolKind::Healing } else { ToolKind::Remove });
             } else if pressed(egui::Key::T) {
                 self.select_tool(ToolKind::Type);
             } else if pressed(egui::Key::B) {
@@ -2041,7 +2041,7 @@ impl PhotoRustApp {
                             self.marquee_options(ui);
                         }
                         ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.marquee_options(ui),
-                        ToolKind::CloneStamp | ToolKind::Remove => self.retouch_options(ui),
+                        ToolKind::CloneStamp | ToolKind::Healing | ToolKind::Remove => self.retouch_options(ui),
                         ToolKind::Type => self.type_options(ui),
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
@@ -2133,7 +2133,7 @@ impl PhotoRustApp {
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
-            [Tool(ToolKind::Remove, "Remove (J)"), Tool(ToolKind::Brush, "Brush (B)")],
+            [Group(&[ToolKind::Remove, ToolKind::Healing]), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Group(&[ToolKind::Gradient, ToolKind::Fill]), Group(&[ToolKind::Smudge, ToolKind::Blur, ToolKind::Sharpen])],
             [Group(&[ToolKind::Dodge, ToolKind::Burn, ToolKind::Sponge]), Later(Glyph::Pen, "Pen")],
@@ -3233,7 +3233,7 @@ impl PhotoRustApp {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
             ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
-            ToolKind::CloneStamp | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
+            ToolKind::CloneStamp | ToolKind::Healing | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
             ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
             ToolKind::Gradient => self.handle_gradient(response, painter, canvas_rect, pointer_pos.map(&to_canvas)),
             ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => self.handle_toning(response, pointer_pos.map(&to_canvas)),
@@ -3954,6 +3954,7 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
         }
         ToolKind::Remove => draw_glyph(painter, c, Glyph::Healing, col),
         ToolKind::CloneStamp => draw_glyph(painter, c, Glyph::Stamp, col),
+        ToolKind::Healing => draw_glyph(painter, c, Glyph::Healing, col),
         ToolKind::Type => draw_glyph(painter, c, Glyph::Type, col),
         ToolKind::Zoom => {
             painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.5, s);

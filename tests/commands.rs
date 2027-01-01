@@ -518,6 +518,26 @@ fn black_and_white_tint_colours_the_gray_and_keeps_its_lightness() {
 }
 
 #[test]
+fn healing_stroke_takes_the_color_around_it_and_cloning_does_not() {
+    let dir = temp("healbrush");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    for (x0, x1, color) in [(0, 20, [50, 50, 50, 255]), (20, 40, [200, 200, 200, 255])] {
+        ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":x0,"y0":0,"x1":x1,"y1":20,"color":color,"filled":true}));
+    }
+    // Paint at x 30 with pixels read from 20 to the left, where it is dark.
+    let stroke = |heal: bool| json!({"cmd":"clone_stroke","source":[10,10],"points":[[30,10],[31,10]],"size":8,"hardness":1.0,"heal":heal});
+    ok(&mut s, stroke(false));
+    assert_eq!(pixel(&mut s, &dir, 30, 10), [50, 50, 50, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, stroke(true));
+    assert_eq!(pixel(&mut s, &dir, 30, 10), [200, 200, 200, 255]);
+    assert!(err(&mut s, json!({"cmd":"clone_stroke","source":[10,10],"points":[],"size":8})).contains("point"));
+    assert!(err(&mut s, json!({"cmd":"clone_stroke","source":[10,10],"points":[[30,10]],"size":0})).contains("size"));
+}
+
+#[test]
 fn minimum_keeps_roundness_or_squareness_and_takes_fractions() {
     let dir = temp("minimum-shaped");
     let mut s = session(&dir);

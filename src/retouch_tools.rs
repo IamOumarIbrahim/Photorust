@@ -65,7 +65,7 @@ impl PhotoRustApp {
                         return;
                     };
                     let start = response.ctx.input(|i| i.pointer.press_origin()).map_or(p, |s| to_canvas(s));
-                    self.engine.push_undo_snapshot("Clone Stamp");
+                    self.engine.push_undo_snapshot(self.tool.history_name());
                     let offset = source - start;
                     self.retouch.stroke = self
                         .engine
@@ -86,7 +86,7 @@ impl PhotoRustApp {
                 }
                 if ended
                     && let Some((offset, before)) = self.retouch.stroke.take()
-                    && self.retouch.heal
+                    && (self.retouch.heal || self.tool == ToolKind::Healing)
                     && let Some(active) = self.engine.active.as_mut()
                     && let Some(layer) = active.current_layer_mut()
                 {

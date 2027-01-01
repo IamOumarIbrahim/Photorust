@@ -68,6 +68,17 @@ pub enum Command {
         #[serde(default)]
         transparency: bool,
     },
+    /// Clone Stamp, or the Healing Brush when `heal` is set: paints along `points`
+    /// with pixels copied from around `source`, all in canvas pixels.
+    CloneStroke {
+        source: [f32; 2],
+        points: Vec<[f32; 2]>,
+        size: f32,
+        #[serde(default)]
+        hardness: f32,
+        #[serde(default)]
+        heal: bool,
+    },
     /// Levels on the active layer's mask.
     LevelsMask { black: u8, gamma: u16, white: u8 },
     /// Turns the active layer clockwise.
@@ -231,6 +242,19 @@ impl Session {
                 let gradient = crate::gradient::Gradient::noise(seed, roughness, !any_color, transparency);
                 if !self.engine.paint_gradient(from.into(), to.into(), Default::default(), &gradient, 1.0, false) {
                     return Err("The two points are too close".to_string());
+                }
+            }
+            Command::CloneStroke { source, points, size, hardness, heal } => {
+                self.document()?;
+                if points.is_empty() {
+                    return Err("A stroke needs at least one point".to_string());
+                }
+                if !(1.0..=500.0).contains(&size) {
+                    return Err("The brush size is 1 to 500".to_string());
+                }
+                let points: Vec<_> = points.into_iter().map(Into::into).collect();
+                if !self.engine.clone_stroke(source.into(), &points, size * 0.5, hardness.clamp(0.0, 1.0), heal) {
+                    return Err("There is no layer to paint on".to_string());
                 }
             }
             Command::DeleteAdjustmentPreset { name } => {

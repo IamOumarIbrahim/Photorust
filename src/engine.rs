@@ -658,6 +658,37 @@ impl RustEngine {
         }
     }
 
+    /// One whole clone or healing stroke. The first point reads from `source`.
+    pub fn clone_stroke(&mut self, source: Pos2, points: &[Pos2], radius: f32, hardness: f32, heal: bool) -> bool {
+        let Some(&start) = points.first() else { return false };
+        if self.active.as_ref().and_then(|a| a.current_layer()).is_none() {
+            return false;
+        }
+        self.push_undo_snapshot(if heal { "Healing Brush" } else { "Clone Stamp" });
+        let Some(active) = self.active.as_mut() else { return false };
+        let Some(layer) = active.current_layer_mut() else { return false };
+        let before = layer.clone();
+        let offset = ((source.x - start.x).round() as i32, (source.y - start.y).round() as i32);
+        // Dabs close enough together to leave no gaps between the given points.
+        let step = (radius * 0.25).max(1.0);
+        let mut last = start;
+        for &p in points {
+            let count = ((p - last).length() / step).ceil().max(1.0) as u32;
+            for i in 1..=count {
+                let at = last + (p - last) * (i as f32 / count as f32);
+                let centre = (at.x - layer.x as f32, at.y - layer.y as f32);
+                crate::retouch::clone_dab(layer, &before, centre, offset, radius, hardness);
+            }
+            last = p;
+        }
+        if heal {
+            crate::retouch::heal(layer, &before, offset);
+        }
+        active.clip_to_selection(None);
+        active.mark_dirty();
+        true
+    }
+
     /// Paints the gradient over the active layer, or its mask. False when nothing was painted.
     pub fn paint_gradient(&mut self, from: Pos2, to: Pos2, style: GradientStyle, gradient: &Gradient, opacity: f32, masking: bool) -> bool {
         if (to - from).length_sq() < 1.0 || self.active.is_none() {
