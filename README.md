@@ -7,10 +7,10 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 - **Project Management**: persistent local project index with search, create, open, rename, and delete.
 - **Canvas Picker**: screen, social, print, and design presets plus custom dimensions (`16`–`8192` px) and solid/transparent backgrounds.
 - **Layered Editor**: add, duplicate, delete, reorder, toggle visibility, adjust opacity, rename, and clear layers.
-- **Tools**: Brush, Eraser, Flood Fill, Eyedropper, Rectangle, and Ellipse (outline or filled).
-- **Adjustments & Filters**: Brightness, Contrast, Saturation, Grayscale, Invert, Box Blur, Flip H/V.
+- **Tools**: Move, Hand, Zoom, Brush, Eraser, Flood Fill, Eyedropper, Rectangle, and Ellipse (outline or filled).
+- **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.
-- **Import / Export**: import PNG/JPEG into a new layer; export flattened canvas as PNG or JPEG.
+- **Import / Export**: import PNG/JPEG into a new layer (larger images are scaled to fit); export as PNG or JPEG (transparency becomes white in JPEG).
 - **Persistent Layout**: panel visibility, grid overlay, and dark/light theme saved to TOML config.
 - **Full UML Lifecycle**: Launch → Create/Open → Edit/Save (with timestamp) → Close Project (confirm + save prompt) → Close App (check active project + clean engine shutdown).
 
@@ -44,4 +44,7 @@ cargo install --path . --force
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `Ctrl+W` | Close current project |
 | `Ctrl+Q` | Quit application |
+| `V` / `H` / `Z` / `U` | Move / Hand / Zoom / Last shape |
+| `X` / `D` / `[` / `]` | Swap colors / Reset colors / Brush size |
+| `Ctrl+T` / `Ctrl+J` / `Ctrl+R` | Transform / Duplicate layer / Rulers |
 | `B` / `E` / `G` / `I` / `R` / `O` | Brush / Eraser / Fill / Picker / Rect / Ellipse |

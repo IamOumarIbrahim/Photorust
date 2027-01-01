@@ -510,6 +510,7 @@ impl Layer {
         let brightness = adj.brightness / 100.0;
         let contrast = ((adj.contrast + 100.0) / 100.0).powi(2);
         let saturation = (adj.saturation + 100.0) / 100.0;
+        let (sin, cos) = adj.hue.to_radians().sin_cos();
 
         for px in self.pixels.chunks_exact_mut(4) {
             if px[3] == 0 {
@@ -522,6 +523,17 @@ impl Layer {
             r = (r - 0.5) * contrast + 0.5 + brightness;
             g = (g - 0.5) * contrast + 0.5 + brightness;
             b = (b - 0.5) * contrast + 0.5 + brightness;
+
+            if adj.hue != 0.0 {
+                // Rotate around the gray axis, so grays stay gray.
+                let k = (1.0 - cos) * (r + g + b) / 3.0;
+                let s = sin / 3f32.sqrt();
+                (r, g, b) = (
+                    r * cos + (b - g) * s + k,
+                    g * cos + (r - b) * s + k,
+                    b * cos + (g - r) * s + k,
+                );
+            }
 
             let luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
             if adj.grayscale {
@@ -538,6 +550,17 @@ impl Layer {
                 r = 1.0 - r;
                 g = 1.0 - g;
                 b = 1.0 - b;
+            }
+
+            if adj.posterize >= 2 {
+                let n = f32::from(adj.posterize - 1);
+                let step = |v: f32| (v.clamp(0.0, 1.0) * n).round() / n;
+                (r, g, b) = (step(r), step(g), step(b));
+            }
+            if adj.threshold > 0 {
+                let y = (0.2126 * r + 0.7152 * g + 0.0722 * b) * 255.0;
+                let v = if y.round() >= f32::from(adj.threshold) { 1.0 } else { 0.0 };
+                (r, g, b) = (v, v, v);
             }
 
             px[0] = (r.clamp(0.0, 1.0) * 255.0).round() as u8;
@@ -684,6 +707,9 @@ pub struct Adjustments {
     pub saturation: f32, // -100..=100
     pub grayscale: bool,
     pub invert: bool,
+    pub hue: f32,      // degrees, -180..=180
+    pub posterize: u8, // levels per channel, below 2 = off
+    pub threshold: u8, // 1..=255, 0 = off
 }
 
 impl Adjustments {
@@ -693,6 +719,9 @@ impl Adjustments {
             && self.saturation.abs() < 0.01
             && !self.grayscale
             && !self.invert
+            && self.hue.abs() < 0.01
+            && self.posterize < 2
+            && self.threshold == 0
     }
 }
 

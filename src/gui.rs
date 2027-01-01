@@ -2593,6 +2593,17 @@ impl PhotoRustApp {
             changed |= ui.checkbox(&mut self.adjustments.invert, "Invert").changed();
         });
         changed |= ui
+            .add(egui::Slider::new(&mut self.adjustments.hue, -180.0..=180.0).text("Hue"))
+            .changed();
+        changed |= ui
+            .add(egui::Slider::new(&mut self.adjustments.posterize, 0..=16).text("Posterize"))
+            .on_hover_text("Levels per channel (0 or 1: off)")
+            .changed();
+        changed |= ui
+            .add(egui::Slider::new(&mut self.adjustments.threshold, 0..=255).text("Threshold"))
+            .on_hover_text("0: off")
+            .changed();
+        changed |= ui
             .add(egui::Slider::new(&mut self.blur_radius, 0..=8).text("Blur"))
             .changed();
 

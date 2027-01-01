@@ -578,11 +578,19 @@ impl RustEngine {
     }
 
     pub fn import_image_as_layer(&mut self, path: &Path) -> Result<usize> {
-        let loaded = image::open(path)?.to_rgba8();
+        let mut loaded = image::open(path)?.to_rgba8();
+        let (cw, ch) = match &self.active {
+            Some(a) => (a.meta.width, a.meta.height),
+            None => return Err(PhotoRustError::NoActiveProject),
+        };
+        // Scale oversized images down so nothing is cut off.
+        if loaded.width() > cw || loaded.height() > ch {
+            loaded = image::DynamicImage::ImageRgba8(loaded)
+                .resize(cw, ch, image::imageops::FilterType::Lanczos3)
+                .to_rgba8();
+        }
         self.push_undo_snapshot();
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
-        let cw = active.meta.width;
-        let ch = active.meta.height;
 
         let mut layer = Layer::new_transparent(
             active.next_layer_id(),
@@ -594,13 +602,11 @@ impl RustEngine {
             ch,
         );
 
-        let ox = ((cw as i32 - loaded.width() as i32) / 2).max(0) as u32;
-        let oy = ((ch as i32 - loaded.height() as i32) / 2).max(0) as u32;
-        let copy_w = loaded.width().min(cw);
-        let copy_h = loaded.height().min(ch);
+        let ox = (cw - loaded.width()) / 2;
+        let oy = (ch - loaded.height()) / 2;
 
-        for y in 0..copy_h {
-            for x in 0..copy_w {
+        for y in 0..loaded.height() {
+            for x in 0..loaded.width() {
                 let p = loaded.get_pixel(x, y).0;
                 layer.set_pixel(ox + x, oy + y, p);
             }
@@ -628,7 +634,12 @@ impl RustEngine {
             .to_lowercase();
 
         if ext == "jpg" || ext == "jpeg" {
-            let rgb = image::DynamicImage::ImageRgba8(img).to_rgb8();
+            // JPEG has no transparency: blend onto white.
+            let rgb = image::RgbImage::from_fn(w, h, |x, y| {
+                let [r, g, b, a] = img.get_pixel(x, y).0;
+                let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
+                image::Rgb([over(r), over(g), over(b)])
+            });
             rgb.save_with_format(path, ImageFormat::Jpeg)?;
         } else {
             img.save_with_format(path, ImageFormat::Png)?;
