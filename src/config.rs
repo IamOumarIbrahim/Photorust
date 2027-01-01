@@ -63,6 +63,8 @@ pub struct LayoutConfig {
     /// Snap moved and resized layers to the canvas edges and center.
     pub snap: bool,
     pub default_zoom: f32,
+    /// Where the panels are docked; empty means the default workspace.
+    pub workspace: String,
 }
 
 impl Default for LayoutConfig {
@@ -78,6 +80,7 @@ impl Default for LayoutConfig {
             dark_mode: true,
             snap: true,
             default_zoom: 1.0,
+            workspace: String::new(),
         }
     }
 }

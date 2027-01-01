@@ -14,6 +14,13 @@ use crate::config::LayoutConfig;
 use crate::engine::RustEngine;
 use crate::projects::ProjectMeta;
 
+#[path = "layers_panel.rs"]
+mod layers_panel;
+#[path = "workspace.rs"]
+mod workspace;
+#[path = "style_dialog.rs"]
+mod style_dialog;
+
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
 
@@ -157,12 +164,6 @@ enum Screen {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ColorTab {
-    Color,
-    Swatches,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FileDialogKind {
     Import,
     Export,
@@ -215,7 +216,6 @@ pub struct PhotoRustApp {
     engine: RustEngine,
     screen: Screen,
     layout: LayoutConfig,
-    apply_layout_widths_frames: u8,
     projects_cache: Vec<ProjectMeta>,
     search_query: String,
 
@@ -239,7 +239,6 @@ pub struct PhotoRustApp {
     fg_color: [u8; 4],
     bg_color: [u8; 4],
     editing_bg_swatch: bool,
-    color_tab: ColorTab,
     brush_size: f32,
     brush_opacity: f32,
     brush_hardness: f32,
@@ -261,8 +260,6 @@ pub struct PhotoRustApp {
     editing_layer_name: Option<(usize, String)>,
 
     // Right panel collapsible states (matching Photoshop's 3-panel dock)
-    show_color_dock: bool,
-    show_adjustments_dock: bool,
 
     // Hover flyout menus for grouped tool icons
     paint_menu_open: bool,
@@ -287,6 +284,13 @@ pub struct PhotoRustApp {
     /// Kept alive so that copied images stay available to other programs.
     clipboard: Option<arboard::Clipboard>,
 
+    dock: egui_dock::DockState<workspace::Panel>,
+    /// Layers whose effect list is folded away.
+    folded_effects: std::collections::HashSet<String>,
+    copied_style: Option<crate::style::LayerStyle>,
+    /// The open Layer Style dialog.
+    style_editor: Option<style_dialog::StyleEditor>,
+
     // Dialog / shutdown state
     dialog: Dialog,
     allow_close: bool,
@@ -297,6 +301,7 @@ impl PhotoRustApp {
         let engine = RustEngine::with_defaults();
         let layout = engine.config_store.read_layout_config().unwrap_or_default();
         let projects_cache = engine.projects.read_projects_list().unwrap_or_default();
+        let dock = workspace::load_dock(&layout.workspace);
 
         // Disable egui's built-in Ctrl+Plus / Ctrl+Minus GUI scaling so Ctrl+/- zooms ONLY the canvas!
         cc.egui_ctx.options_mut(|o| {
@@ -314,7 +319,6 @@ impl PhotoRustApp {
             engine,
             screen: Screen::Projects,
             layout,
-            apply_layout_widths_frames: 2,
             projects_cache,
             search_query: String::new(),
             status_message: "Ready".to_string(),
@@ -332,7 +336,6 @@ impl PhotoRustApp {
             fg_color: [0, 0, 0, 255],
             bg_color: [255, 255, 255, 255],
             editing_bg_swatch: false,
-            color_tab: ColorTab::Color,
             brush_size: default_size,
             brush_opacity: 1.0,
             brush_hardness: 0.7,
@@ -352,8 +355,6 @@ impl PhotoRustApp {
             move_dragging: None,
             transform: None,
             editing_layer_name: None,
-            show_color_dock: false,
-            show_adjustments_dock: false,
             paint_menu_open: false,
             shapes_menu_open: false,
             file_dialog_rx: None,
@@ -369,6 +370,10 @@ impl PhotoRustApp {
             v_down: false,
             clipboard: None,
             dialog: Dialog::None,
+            style_editor: None,
+            dock,
+            folded_effects: Default::default(),
+            copied_style: None,
             allow_close: false,
         }
     }
@@ -549,6 +554,7 @@ impl PhotoRustApp {
         let busy = self.screen != Screen::Editor
             || !matches!(self.dialog, Dialog::None)
             || self.transform.is_some()
+            || self.style_editor.is_some()
             || ctx.wants_keyboard_input();
         if busy {
             return;
@@ -570,6 +576,7 @@ impl PhotoRustApp {
         if self.screen != Screen::Editor
             || !matches!(self.dialog, Dialog::None)
             || self.transform.is_some()
+            || self.style_editor.is_some()
         {
             self.set_status("Open a project before dropping images", true);
             return;
@@ -620,7 +627,6 @@ impl PhotoRustApp {
                 self.canvas_error = None;
                 self.canvas_texture = None;
                 self.force_full_upload = true;
-                self.apply_layout_widths_frames = 2;
                 self.pan = Vec2::ZERO;
                 self.zoom = self.fit_zoom_for_default();
                 self.last_saved_label = None;
@@ -645,7 +651,6 @@ impl PhotoRustApp {
                 }
                 self.canvas_texture = None;
                 self.force_full_upload = true;
-                self.apply_layout_widths_frames = 2;
                 self.pan = Vec2::ZERO;
                 self.zoom = self.fit_zoom_for_default();
                 self.last_saved_label =
@@ -750,7 +755,7 @@ impl PhotoRustApp {
     fn save_layout(&mut self) {
         match self.engine.config_store.save_layout_config(&self.layout) {
             Ok(()) => self.set_status(
-                format!("Layout saved (Right panel {:.0}px)", self.layout.layers_panel_width),
+                "Workspace saved",
                 false,
             ),
             Err(e) => self.set_status(format!("Failed to save layout: {e}"), true),
@@ -1684,7 +1689,7 @@ impl PhotoRustApp {
                         }
                         ui.separator();
                         ui.checkbox(&mut self.layout.show_tools_panel, "Tools Rail");
-                        ui.checkbox(&mut self.layout.show_layers_panel, "Right Dock");
+                        ui.checkbox(&mut self.layout.show_layers_panel, "Panels");
                         ui.separator();
                         if ui
                             .button(if self.layout.dark_mode {
@@ -1699,6 +1704,8 @@ impl PhotoRustApp {
                             apply_photoshop_theme(ctx, self.layout.dark_mode);
                         }
                     });
+
+                    self.window_menu(ui);
                 });
             });
 
@@ -1842,64 +1849,6 @@ impl PhotoRustApp {
                 });
         }
 
-        // 5. Right Docked 3-Section Panel Stack (Color/Swatches, Adjustments, Layers)
-        let force_widths = self.apply_layout_widths_frames > 0;
-        if self.layout.show_layers_panel {
-            let mut panel = egui::SidePanel::right("ps_right_dock")
-                .width_range(240.0..=520.0)
-                .frame(
-                    egui::Frame::side_top_panel(&ctx.style())
-                        .fill(if self.layout.dark_mode {
-                            Color32::from_rgb(58, 58, 58)
-                        } else {
-                            Color32::from_rgb(236, 236, 236)
-                        })
-                        .inner_margin(egui::Margin::same(6)),
-                );
-            panel = if force_widths {
-                panel.exact_width(self.layout.layers_panel_width.clamp(240.0, 520.0))
-            } else {
-                panel.default_width(self.layout.layers_panel_width.clamp(240.0, 520.0))
-            };
-            let resp = panel.show(ctx, |ui| {
-                if self.transform.is_some() {
-                    ui.disable();
-                }
-                self.render_right_dock(ui);
-            });
-            if !force_widths {
-                self.layout.layers_panel_width = resp.response.rect.width().clamp(240.0, 520.0);
-            }
-        }
-
-        if self.apply_layout_widths_frames > 0 {
-            self.apply_layout_widths_frames -= 1;
-        }
-
-        // 6. Center Document Tab Bar + Dark Canvas Viewport + Optional Rulers
-        egui::TopBottomPanel::top("ps_doc_tab")
-            .frame(
-                egui::Frame::side_top_panel(&ctx.style())
-                    .fill(if self.layout.dark_mode {
-                        Color32::from_rgb(44, 44, 44)
-                    } else {
-                        Color32::from_rgb(218, 218, 218)
-                    })
-                    .inner_margin(egui::Margin::symmetric(8, 3)),
-            )
-            .show(ctx, |ui| {
-                if let Some(a) = &self.engine.active {
-                    ui.horizontal(|ui| {
-                        if ui.small_button("×").on_hover_text("Close project (Ctrl+W)").clicked() {
-                            self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::Projects };
-                        }
-                        let dirty_mark = if a.dirty { " *" } else { "" };
-                        let title = format!("{} @ {:.1}% (RGBA/8){}", a.meta.name, self.zoom * 100.0, dirty_mark);
-                        ui.label(RichText::new(title).strong().size(12.0));
-                    });
-                }
-            });
-
         egui::CentralPanel::default()
             .frame(egui::Frame::central_panel(&ctx.style()).fill(if self.layout.dark_mode {
                 Color32::from_rgb(40, 40, 40)
@@ -1907,7 +1856,7 @@ impl PhotoRustApp {
                 Color32::from_rgb(205, 205, 205)
             }))
             .show(ctx, |ui| {
-                self.render_canvas_viewport(ui);
+                self.render_workspace(ui);
             });
     }
 
@@ -2088,13 +2037,11 @@ impl PhotoRustApp {
 
             if fg_resp.clicked() {
                 self.editing_bg_swatch = false;
-                self.color_tab = ColorTab::Color;
-                self.show_color_dock = true;
+                self.show_panel(workspace::Panel::Color);
             }
             if bg_resp.clicked() {
                 self.editing_bg_swatch = true;
-                self.color_tab = ColorTab::Color;
-                self.show_color_dock = true;
+                self.show_panel(workspace::Panel::Color);
             }
 
             ui.horizontal(|ui| {
@@ -2143,43 +2090,19 @@ impl PhotoRustApp {
         }
     }
 
-    fn render_right_dock(&mut self, ui: &mut egui::Ui) {
+    fn render_color_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            ui.label(RichText::new("Layers").strong().size(13.0));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.toggle_value(&mut self.show_adjustments_dock, "Adjustments");
-                ui.toggle_value(&mut self.show_color_dock, "Color");
-            });
+            let label = if self.editing_bg_swatch { "BG" } else { "FG" };
+            if ui.small_button(label).on_hover_text("Toggle editing Foreground / Background").clicked() {
+                self.editing_bg_swatch = !self.editing_bg_swatch;
+            }
         });
-        ui.separator();
-
-        // Section 1: Color / Swatches (top dock)
-        if self.show_color_dock {
-            ui.scope(|ui| {
-                ui.horizontal(|ui| {
-                    ui.selectable_value(&mut self.color_tab, ColorTab::Color, "Color");
-                    ui.selectable_value(&mut self.color_tab, ColorTab::Swatches, "Swatches");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let label = if self.editing_bg_swatch { "BG" } else { "FG" };
-                        if ui
-                            .small_button(label)
-                            .on_hover_text("Toggle editing Foreground / Background")
-                            .clicked()
-                        {
-                            self.editing_bg_swatch = !self.editing_bg_swatch;
-                        }
-                    });
-                });
-                ui.separator();
-
                 let active_color = if self.editing_bg_swatch {
                     &mut self.bg_color
                 } else {
                     &mut self.fg_color
                 };
 
-                match self.color_tab {
-                    ColorTab::Color => {
                         ui.horizontal(|ui| {
                             ui.label(if self.editing_bg_swatch {
                                 "Background:"
@@ -2196,8 +2119,15 @@ impl PhotoRustApp {
                                 .size(11.5),
                             );
                         });
-                    }
-                    ColorTab::Swatches => {
+    }
+
+    fn render_swatches_panel(&mut self, ui: &mut egui::Ui) {
+                let active_color = if self.editing_bg_swatch {
+                    &mut self.bg_color
+                } else {
+                    &mut self.fg_color
+                };
+
                         let palette: &[[u8; 4]] = &[
                             [0, 0, 0, 255],
                             [64, 64, 64, 255],
@@ -2238,19 +2168,6 @@ impl PhotoRustApp {
                                 }
                             }
                         });
-                    }
-                }
-            });
-        }
-
-        // Section 2: Adjustments & Live Filters (middle dock)
-        if self.show_adjustments_dock {
-            ui.separator();
-            self.render_adjustments_tab(ui);
-            ui.separator();
-        }
-
-        self.render_layers_tab(ui);
     }
 
     fn render_canvas_viewport(&mut self, ui: &mut egui::Ui) {
@@ -2879,182 +2796,6 @@ impl PhotoRustApp {
         Some(id)
     }
 
-    fn render_layers_tab(&mut self, ui: &mut egui::Ui) {
-        let Some(active) = self.engine.active.as_mut() else {
-            return;
-        };
-        let current = active.active_layer;
-        if let Some(cur) = active.layers.get_mut(current) {
-            let mut op = cur.opacity * 100.0;
-            let slider = egui::Slider::new(&mut op, 0.0..=100.0).suffix("%").max_decimals(0).text("Opacity");
-            if ui.add_enabled(!cur.locked, slider).changed() {
-                cur.opacity = op / 100.0;
-                active.mark_dirty();
-                self.force_full_upload = true;
-            }
-        }
-        let locked = active.current_layer().is_some_and(|l| l.locked);
-        let count = active.layers.len();
-        let mut toggle_lock = None;
-        ui.horizontal(|ui| {
-            ui.label("Lock:");
-            if icon_button(ui, Icon::Lock(locked), "Lock layer").clicked() {
-                toggle_lock = Some(current);
-            }
-        });
-        ui.separator();
-
-        let (mut select, mut rename, mut visibility) = (None, None, None);
-        let mut rows = Vec::with_capacity(count);
-        egui::ScrollArea::vertical()
-            .max_height(ui.available_height() - 34.0)
-            .auto_shrink(false)
-            .show(ui, |ui| {
-                for idx in (0..count).rev() {
-                    let thumb = self.thumbnail(ui.ctx(), idx);
-                    let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(idx)) else {
-                        continue;
-                    };
-                    let (name, visible, locked) = (layer.name.clone(), layer.visible, layer.locked);
-                    let (rect, row) = ui.allocate_exact_size(
-                        Vec2::new(ui.available_width(), 48.0),
-                        Sense::click_and_drag(),
-                    );
-                    rows.push((idx, rect));
-                    let fill = if idx == current {
-                        ui.visuals().selection.bg_fill
-                    } else {
-                        ui.visuals().faint_bg_color
-                    };
-                    ui.painter().rect_filled(rect, 2.0, fill);
-                    let cell = |x: f32| Rect::from_center_size(Pos2::new(x, rect.center().y), Vec2::splat(24.0));
-                    let eye = ui.interact(cell(rect.left() + 16.0), ui.id().with(("eye", idx)), Sense::click())
-                        .on_hover_text("Toggle visibility");
-                    draw_icon(ui.painter(), eye.rect, Icon::Eye(visible), ui.visuals().text_color());
-                    if eye.clicked() {
-                        visibility = Some(idx);
-                    }
-                    if let Some(t) = thumb {
-                        let size = self.thumbs.values().find(|h| h.id() == t).map_or(Vec2::splat(40.0), |h| h.size_vec2());
-                        let at = Rect::from_center_size(Pos2::new(rect.left() + 52.0, rect.center().y), size);
-                        ui.painter().image(t, at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-                    }
-                    let lock = ui.interact(cell(rect.right() - 16.0), ui.id().with(("lock", idx)), Sense::click())
-                        .on_hover_text("Lock layer");
-                    draw_icon(ui.painter(), lock.rect, Icon::Lock(locked), ui.visuals().text_color());
-                    if lock.clicked() {
-                        toggle_lock = Some(idx);
-                    }
-                    let name_rect = Rect::from_min_max(
-                        Pos2::new(rect.left() + 80.0, rect.top() + 12.0),
-                        Pos2::new(rect.right() - 32.0, rect.bottom() - 12.0),
-                    );
-                    match self.editing_layer_name.as_mut() {
-                        Some((edit, draft)) if *edit == idx => {
-                            let field = ui.put(name_rect, egui::TextEdit::singleline(draft));
-                            field.request_focus();
-                            if ui.input(|i| i.key_pressed(egui::Key::Enter) || i.key_pressed(egui::Key::Escape))
-                                || field.clicked_elsewhere()
-                            {
-                                rename = Some((idx, draft.trim().to_string()));
-                            }
-                        }
-                        _ => {
-                            ui.painter().with_clip_rect(name_rect).text(
-                                name_rect.left_center(),
-                                egui::Align2::LEFT_CENTER,
-                                &name,
-                                egui::FontId::proportional(13.0),
-                                ui.visuals().text_color(),
-                            );
-                        }
-                    }
-                    if row.clicked() {
-                        select = Some(idx);
-                    }
-                    if row.double_clicked() {
-                        self.editing_layer_name = Some((idx, name));
-                    }
-                    if row.drag_started() {
-                        self.drag_layer = Some(idx);
-                    }
-                    if self.drag_layer.is_some() && (row.dragged() || row.drag_stopped()) {
-                        ui.ctx().set_cursor_icon(CursorIcon::Grabbing);
-                    }
-                    ui.add_space(2.0);
-                }
-            });
-        self.thumbs_stale = false;
-        #[cfg(test)]
-        {
-            self.row_rects = rows.iter().map(|r| r.1).collect();
-        }
-
-        // The dragged row lands on whichever row the pointer is over.
-        if let Some(from) = self.drag_layer
-            && let Some(p) = ui.input(|i| i.pointer.interact_pos())
-        {
-            let target = rows.iter().min_by(|a, b| {
-                (a.1.center().y - p.y).abs().total_cmp(&(b.1.center().y - p.y).abs())
-            });
-            if let Some(&(to, rect)) = target {
-                if to != from {
-                    let y = if to > from { rect.top() } else { rect.bottom() };
-                    ui.painter().hline(rect.x_range(), y, Stroke::new(2.0_f32, Color32::from_rgb(56, 189, 248)));
-                }
-                if ui.input(|i| i.pointer.any_released()) {
-                    if self.engine.move_layer(from, to).is_ok() {
-                        self.force_full_upload = true;
-                    }
-                    self.drag_layer = None;
-                }
-            }
-        }
-        if let Some(idx) = select {
-            self.engine.set_active_layer(idx);
-            self.force_full_upload = true;
-        }
-        if let Some(idx) = toggle_lock {
-            self.engine.toggle_lock(idx);
-            self.force_full_upload = true;
-        }
-        if let Some(a) = self.engine.active.as_mut() {
-            if let Some(idx) = visibility {
-                a.layers[idx].visible = !a.layers[idx].visible;
-                a.mark_dirty();
-                self.force_full_upload = true;
-            }
-            if let Some((idx, name)) = rename {
-                if !name.is_empty() && idx < a.layers.len() {
-                    a.layers[idx].name = name;
-                    a.dirty = true;
-                }
-                self.editing_layer_name = None;
-            }
-        }
-
-        ui.separator();
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            let mut result = Ok(());
-            if icon_button(ui, Icon::Trash, "Delete layer (Delete)").clicked() {
-                result = self.engine.delete_active_layer();
-            }
-            if icon_button(ui, Icon::Plus, "New layer").clicked() {
-                result = self.engine.add_layer(None).map(|_| ());
-            }
-            if icon_button(ui, Icon::Duplicate, "Duplicate layer (Ctrl+J)").clicked() {
-                result = self.engine.duplicate_active_layer().map(|_| ());
-            }
-            if icon_button(ui, Icon::Clear, "Clear layer").clicked() {
-                result = self.engine.clear_active_layer();
-            }
-            if let Err(e) = result {
-                self.set_status(e.to_string(), true);
-            }
-            self.force_full_upload |= ui.input(|i| i.pointer.any_released());
-        });
-    }
-
     fn render_adjustments_tab(&mut self, ui: &mut egui::Ui) {
         let mut changed = false;
         changed |= ui
@@ -3174,7 +2915,8 @@ impl PhotoRustApp {
                 egui::Window::new("Confirm Close Project")
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         let name = self
                             .engine
@@ -3197,7 +2939,8 @@ impl PhotoRustApp {
                 egui::Window::new("Save Changes?")
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         ui.label("Do you want to save your project before closing?");
                         ui.add_space(12.0);
@@ -3220,7 +2963,8 @@ impl PhotoRustApp {
                 egui::Window::new("Close Photorust?")
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         ui.label("Are you sure you want to exit Photorust?");
                         ui.add_space(12.0);
@@ -3245,7 +2989,8 @@ impl PhotoRustApp {
                 egui::Window::new("Delete Project")
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         ui.label(format!(
                             "Permanently delete \"{name}\"? This cannot be undone."
@@ -3279,7 +3024,8 @@ impl PhotoRustApp {
                 egui::Window::new("Rename Project")
                     .collapsible(false)
                     .resizable(false)
-                    .anchor(egui::Align2::CENTER_CENTER, Vec2::ZERO)
+                    .pivot(egui::Align2::CENTER_CENTER)
+                    .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         ui.add(egui::TextEdit::singleline(&mut name).desired_width(260.0));
                         ui.add_space(12.0);
@@ -3315,6 +3061,7 @@ impl eframe::App for PhotoRustApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+            self.close_style_editor(false);
             if matches!(self.dialog, Dialog::None) {
                 self.dialog = Dialog::ConfirmCloseApp;
             }
@@ -3335,7 +3082,9 @@ impl eframe::App for PhotoRustApp {
         }
         self.handle_dropped_files(ctx);
         self.handle_clipboard_keys(ctx);
-        self.handle_shortcuts(ctx);
+        if self.style_editor.is_none() {
+            self.handle_shortcuts(ctx);
+        }
         // Another edit may have committed the preview; the sliders must then return to zero.
         if !self.engine.active.as_ref().is_some_and(|a| a.has_live_preview())
             && (!self.adjustments.is_neutral() || self.blur_radius > 0)
@@ -3350,6 +3099,7 @@ impl eframe::App for PhotoRustApp {
             Screen::Editor => self.render_editor_screen(ctx),
         }
 
+        self.render_style_editor(ctx);
         self.render_dialogs(ctx);
     }
 }

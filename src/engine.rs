@@ -8,6 +8,7 @@ use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, composite_layers,
 use crate::config::{ConfigStore, EngineConfig};
 use crate::error::{PhotoRustError, Result};
 use crate::projects::{ProjectMeta, ProjectsStore};
+use crate::style::LayerStyle;
 
 #[derive(Debug, Clone)]
 pub enum SaveOutcome {
@@ -81,7 +82,9 @@ impl ActiveProject {
 
     pub fn mark_dirty_rect(&mut self, rect: DirtyRect) {
         self.dirty = true;
-        if !self.composite_dirty {
+        if self.layers.iter().any(|l| l.style != Default::default()) {
+            self.mark_dirty();
+        } else if !self.composite_dirty {
             DirtyRect::merge_into(&mut self.dirty_rect, rect);
         }
     }
@@ -404,6 +407,50 @@ impl RustEngine {
             layer.translate(dx.round() as i32, dy.round() as i32, cw, ch);
             active.mark_dirty();
         }
+        Ok(())
+    }
+
+    pub fn set_layer_style(&mut self, idx: usize, style: LayerStyle) -> Result<()> {
+        let layer = self.active.as_ref().and_then(|a| a.layers.get(idx));
+        if layer.ok_or(PhotoRustError::InvalidLayerIndex(idx))?.locked {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.layers[idx].style = style;
+        active.mark_dirty();
+        Ok(())
+    }
+
+    /// Replaces the visible layers with one layer that looks the same on the canvas.
+    pub fn merge_visible(&mut self) -> Result<()> {
+        self.merge(false)
+    }
+
+    /// Merges everything into one background layer; hidden layers are discarded.
+    pub fn flatten(&mut self) -> Result<()> {
+        self.merge(true)
+    }
+
+    fn merge(&mut self, flatten: bool) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        if active.layers.iter().any(|l| l.locked && (flatten || l.visible)) {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        let Some(lowest) = active.layers.iter().position(|l| l.visible) else {
+            return Ok(());
+        };
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (w, h) = (active.meta.width, active.meta.height);
+        let name = if flatten { "Background".to_string() } else { active.layers[lowest].name.clone() };
+        let mut merged = Layer::new_transparent(active.next_layer_id(), name, w, h);
+        merged.pixels = composite_layers(w, h, &active.layers);
+        active.layers.retain(|l| !flatten && !l.visible);
+        let at = if flatten { 0 } else { lowest.min(active.layers.len()) };
+        active.layers.insert(at, merged);
+        active.active_layer = at;
+        active.mark_dirty();
         Ok(())
     }
 

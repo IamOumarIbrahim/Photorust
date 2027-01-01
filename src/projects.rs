@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::canvas::Layer;
 use crate::error::{PhotoRustError, Result};
+use crate::style::LayerStyle;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ProjectMeta {
@@ -33,6 +34,8 @@ struct LayerManifestEntry {
     x: i32,
     #[serde(default)]
     y: i32,
+    #[serde(default)]
+    style: LayerStyle,
 }
 
 #[derive(Debug, Clone)]
@@ -151,6 +154,7 @@ impl ProjectsStore {
                 x: entry.x,
                 y: entry.y,
                 pixels: img.into_raw(),
+                style: entry.style,
             });
         }
 
@@ -232,6 +236,7 @@ impl ProjectsStore {
                 file,
                 x: layer.x,
                 y: layer.y,
+                style: layer.style.clone(),
             });
         }
 

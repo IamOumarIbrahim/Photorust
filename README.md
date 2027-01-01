@@ -8,6 +8,9 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 - **Canvas Picker**: screen, social, print, and design presets plus custom dimensions (`16`–`8192` px) and solid/transparent backgrounds.
 - **Layered Editor**: add, duplicate, delete, drag to reorder, lock, toggle visibility, adjust opacity, rename, and clear layers; align a layer to the canvas.
 - **Tools**: Move, Hand, Zoom, Brush, Eraser, Flood Fill, Eyedropper, Rectangle, and Ellipse (outline or filled).
+- **Workspace**: drag panel tabs to dock, tab or float them (blue highlight shows the landing spot), drag dividers to resize, collapse or close panels, and reopen or reset them from the Window menu. The layout is saved in `config.toml`.
+- **Layers panel**: blend mode, opacity, fill, effect list with eyes, `fx` menu, and a right-click menu with copy/paste/clear style, Merge Visible and Flatten.
+- **Layer Style**: double-click a layer row (the name itself renames). Blend mode, opacity, fill opacity, channels, Blend If, Stroke, Inner/Outer Glow, Inner/Drop Shadow and Color Overlay, with live preview. Greyed entries are not available yet.
 - **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.
 - **Import / Export**: import PNG/JPEG into a new layer (larger images keep their full size; the part outside the canvas is hidden, and Move or Free Transform brings it back); export as PNG or JPEG (transparency becomes white in JPEG). Drag image files onto the window to add layers.

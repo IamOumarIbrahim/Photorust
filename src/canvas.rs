@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{PhotoRustError, Result};
+use crate::style::{LayerStyle, composite_styled};
 
 pub const MIN_CANVAS_DIM: u32 = 16;
 pub const MAX_CANVAS_DIM: u32 = 8192;
@@ -136,6 +137,8 @@ pub struct Layer {
     pub y: i32,
     /// RGBA8 row-major pixel buffer (length = width * height * 4)
     pub pixels: Vec<u8>,
+    /// Blending options and effects.
+    pub style: LayerStyle,
 }
 
 impl Layer {
@@ -156,6 +159,7 @@ impl Layer {
             x: 0,
             y: 0,
             pixels,
+            style: LayerStyle::default(),
         }
     }
 
@@ -901,6 +905,12 @@ pub fn composite_layers_rect(
 
     for layer in layers {
         if !layer.visible || layer.opacity <= 0.001 {
+            continue;
+        }
+        // Styled layers read their neighbors, so they are always drawn on a full canvas
+        // (`ActiveProject::mark_dirty_rect` keeps `rect` full in that case).
+        if layer.style != LayerStyle::default() {
+            composite_styled(out, w, height as usize, layer);
             continue;
         }
         let op = layer.opacity.clamp(0.0, 1.0);

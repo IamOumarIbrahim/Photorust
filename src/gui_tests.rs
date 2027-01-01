@@ -313,3 +313,126 @@ fn align_moves_content_to_the_canvas_center() {
     h.state_mut().engine.align_active_layer(Some(0.5), Some(1.0)).unwrap();
     assert_eq!(bounds(&h), (80.0, 160.0, 120.0, 200.0));
 }
+
+fn double_click(h: &mut App, pos: Pos2) {
+    move_to(h, pos);
+    // Both clicks go in one frame: a harness step is longer than the double-click delay.
+    for pressed in [true, false, true, false] {
+        h.input_mut().events.push(Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        });
+    }
+    steps(h);
+}
+
+#[test]
+fn double_clicking_a_layer_row_opens_layer_style_and_the_name_renames() {
+    let mut h = app("style_open");
+    steps(&mut h);
+    let row = h.state().row_rects[0];
+    double_click(&mut h, Pos2::new(row.right() - 60.0, row.center().y));
+    assert!(h.state().style_editor.is_some());
+    assert!(h.state().editing_layer_name.is_none());
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().style_editor.is_none());
+    for _ in 0..40 {
+        h.step();
+    }
+    double_click(&mut h, Pos2::new(row.left() + 90.0, row.center().y));
+    assert!(h.state().editing_layer_name.is_some());
+    assert!(h.state().style_editor.is_none());
+}
+
+#[test]
+fn layer_style_previews_then_cancel_restores_and_ok_can_be_undone() {
+    let mut h = app("style_apply");
+    for keep in [false, true] {
+        h.state_mut().open_style_editor(0);
+        let ed = h.state_mut().style_editor.as_mut().unwrap();
+        ed.style.color_overlay.enabled = true;
+        steps(&mut h);
+        assert_eq!(px(&mut h, 50, 50), [255, 0, 0], "preview");
+        h.state_mut().close_style_editor(keep);
+        steps(&mut h);
+        assert_eq!(px(&mut h, 50, 50), if keep { [255, 0, 0] } else { WHITE });
+    }
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(px(&mut h, 50, 50), WHITE);
+}
+
+#[test]
+fn locked_layer_does_not_open_layer_style() {
+    let mut h = app("style_locked");
+    h.state_mut().engine.toggle_lock(0);
+    h.state_mut().open_style_editor(0);
+    assert!(h.state().style_editor.is_none());
+}
+
+#[test]
+fn closing_moving_and_reopening_panels_is_saved_in_the_config() {
+    use super::workspace::{Panel, default_dock, load_dock};
+    let mut h = app("workspace");
+    let at = h.state().dock.find_tab(&Panel::Adjustments).unwrap();
+    h.state_mut().dock.remove_tab(at);
+    steps(&mut h);
+    let saved = h.state().engine.config_store.read_layout_config().unwrap().workspace;
+    assert!(load_dock(&saved).find_tab(&Panel::Adjustments).is_none());
+    assert!(load_dock(&saved).find_tab(&Panel::Layers).is_some());
+    h.state_mut().show_panel(Panel::Adjustments);
+    steps(&mut h);
+    assert!(h.state().dock.find_tab(&Panel::Adjustments).is_some());
+    // A floating panel survives the round trip too.
+    let mut dock = default_dock();
+    let at = dock.find_tab(&Panel::Swatches).unwrap();
+    dock.remove_tab(at);
+    dock.add_window(vec![Panel::Swatches]);
+    let text = super::workspace::dock_to_string(&dock).unwrap();
+    assert_eq!(load_dock(&text).find_tab(&Panel::Swatches).unwrap().0.0, 1);
+    assert!(load_dock("nonsense").find_tab(&Panel::Canvas).is_some());
+}
+
+#[test]
+fn merge_visible_and_flatten_keep_the_picture_and_undo() {
+    let mut h = app("merge");
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.fill_active_layer([0, 0, 0, 255]).unwrap();
+    h.state_mut().engine.add_layer(None).unwrap();
+    h.state_mut().engine.active.as_mut().unwrap().layers[2].visible = false;
+    let count = |h: &App| h.state().engine.active.as_ref().unwrap().layers.len();
+    h.state_mut().engine.merge_visible().unwrap();
+    assert_eq!((count(&h), px(&mut h, 5, 5)), (2, BLACK));
+    h.state_mut().engine.flatten().unwrap();
+    assert_eq!((count(&h), px(&mut h, 5, 5)), (1, BLACK));
+    assert!(h.state_mut().engine.undo());
+    assert_eq!(count(&h), 2);
+}
+
+#[test]
+fn hiding_an_effect_keeps_it_listed_but_undrawn() {
+    let mut h = app("effect_eye");
+    let mut style = crate::style::LayerStyle::default();
+    style.color_overlay.enabled = true;
+    style.color_overlay.hidden = true;
+    h.state_mut().engine.set_layer_style(0, style).unwrap();
+    assert_eq!(px(&mut h, 50, 50), WHITE);
+    assert!(h.state().engine.active.as_ref().unwrap().layers[0].style.has_effects());
+}
+
+#[test]
+fn layer_style_title_bar_drags_the_dialog() {
+    let mut h = app("style_drag");
+    h.state_mut().open_style_editor(0);
+    steps(&mut h);
+    let title = Pos2::new(700.0, 147.0);
+    move_to(&mut h, title);
+    button(&mut h, title, true);
+    move_to(&mut h, title + Vec2::new(30.0, 20.0));
+    move_to(&mut h, title + Vec2::new(60.0, 40.0));
+    button(&mut h, title + Vec2::new(60.0, 40.0), false);
+    steps(&mut h);
+    let moved = h.state().style_editor.as_ref().unwrap().position().unwrap();
+    assert!((moved - Pos2::new(340.0, 170.0)).length() < 2.0, "{moved:?}");
+}
