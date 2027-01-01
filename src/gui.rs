@@ -40,6 +40,8 @@ mod select_crop;
 mod style_dialog;
 #[path = "shortcuts.rs"]
 mod shortcuts;
+#[path = "image_size.rs"]
+mod image_size;
 
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
@@ -309,6 +311,7 @@ pub struct PhotoRustApp {
     /// Tab hides the tools and panels without changing the saved workspace.
     panels_hidden: bool,
     tab_used: bool,
+    size_dialog: Option<image_size::SizeDialog>,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -425,6 +428,7 @@ impl PhotoRustApp {
             viewport_size: Vec2::ZERO,
             panels_hidden: false,
             tab_used: false,
+            size_dialog: None,
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -617,7 +621,8 @@ impl PhotoRustApp {
         let mut paste = false;
         for event in ctx.input(|i| i.events.clone()) {
             match event {
-                egui::Event::Copy => copy = true,
+                // Ctrl+Alt+C arrives as Copy too; that one is Canvas Size.
+                egui::Event::Copy => copy |= !ctx.input(|i| i.modifiers.alt),
                 egui::Event::Key { key: egui::Key::V, pressed, .. } => {
                     paste |= !pressed && !self.v_down;
                     self.v_down = pressed;
@@ -757,6 +762,13 @@ impl PhotoRustApp {
                 self.set_status(format!("Failed to open project: {e}"), true);
             }
         }
+    }
+
+    /// Title of the document tab, e.g. "name @ 50.0% (RGB/8*)".
+    fn document_title(&self) -> Option<String> {
+        let a = self.engine.active.as_ref()?;
+        let mark = if a.dirty { "*" } else { "" };
+        Some(format!("{} @ {:.1}% (RGB/8{mark})", a.meta.name, self.zoom * 100.0))
     }
 
     fn fit_zoom_for_default(&self) -> f32 {
@@ -987,6 +999,9 @@ impl PhotoRustApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
+        if self.size_dialog.is_some() {
+            return;
+        }
         if !matches!(self.dialog, Dialog::None) {
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
                 self.dialog = Dialog::None;
@@ -2896,6 +2911,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_color_picker(ctx);
         self.render_preferences(ctx);
+        self.render_size_dialog(ctx);
         self.render_dialogs(ctx);
         // Tab toggled the panels, so it must not also move keyboard focus.
         if std::mem::take(&mut self.tab_used) {
@@ -3303,7 +3319,7 @@ fn run_open_dialog() -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getopenfilename")
         .arg(&start_dir)
-        .arg("Images (*.png *.jpg *.jpeg)")
+        .arg("Images (*.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif)")
         .arg("--title")
         .arg("Import Image")
         .output()
@@ -3318,7 +3334,7 @@ fn run_open_dialog() -> Option<PathBuf> {
     if let Ok(out) = Command::new("zenity")
         .arg("--file-selection")
         .arg("--title=Import Image")
-        .arg("--file-filter=Images | *.png *.jpg *.jpeg")
+        .arg("--file-filter=Images | *.png *.jpg *.jpeg *.webp *.tif *.tiff *.bmp *.gif")
         .output()
         && out.status.success()
     {
@@ -3335,7 +3351,7 @@ fn run_save_dialog(start_path: &PathBuf) -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getsavefilename")
         .arg(start_path)
-        .arg("PNG Image (*.png);;JPEG Image (*.jpg *.jpeg)")
+        .arg("PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)")
         .arg("--title")
         .arg("Export Image")
         .output()

@@ -78,11 +78,8 @@ impl TabViewer for Viewer<'_> {
     type Tab = Panel;
 
     fn title(&mut self, tab: &mut Panel) -> WidgetText {
-        match (*tab, &self.app.engine.active) {
-            (Panel::Canvas, Some(a)) => {
-                let mark = if a.dirty { " *" } else { "" };
-                format!("{} @ {:.1}% (RGB/8{})", a.meta.name, self.app.zoom * 100.0, mark.trim()).into()
-            }
+        match (*tab, self.app.document_title()) {
+            (Panel::Canvas, Some(title)) => title.into(),
             _ => tab.label().into(),
         }
     }
@@ -123,10 +120,6 @@ impl TabViewer for Viewer<'_> {
             return false;
         }
         true
-    }
-
-    fn closeable(&mut self, tab: &mut Panel) -> bool {
-        *tab != Panel::Canvas
     }
 
     fn allowed_in_windows(&self, tab: &mut Panel) -> bool {

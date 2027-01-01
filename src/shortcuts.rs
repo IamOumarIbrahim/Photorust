@@ -65,7 +65,12 @@ impl PhotoRustApp {
             ctx.input(|i| (i.modifiers.ctrl || i.modifiers.command, i.modifiers.alt, i.modifiers.shift));
         let pressed = |key: Key| ctx.input(|i| i.key_pressed(key));
 
-        if ctrl && shift && pressed(Key::N) {
+        let copy = ctx.input(|i| i.events.contains(&Event::Copy));
+        if ctrl && alt && pressed(Key::I) {
+            self.open_size_dialog(false);
+        } else if ctrl && alt && (pressed(Key::C) || copy) {
+            self.open_size_dialog(true);
+        } else if ctrl && shift && pressed(Key::N) {
             let added = self.engine.add_layer(None).map(|_| ());
             self.report(added);
         } else if ctrl && pressed(Key::E) {

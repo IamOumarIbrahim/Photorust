@@ -950,3 +950,91 @@ fn shift_letters_cycle_the_tool_groups() {
     key(&mut h, Key::L, shift);
     assert_eq!(h.state().tool, ToolKind::PolygonLasso);
 }
+
+fn doc_size(h: &App) -> (u32, u32) {
+    let m = h.state().engine.check_project().unwrap();
+    (m.width, m.height)
+}
+
+const CTRL_ALT: Modifiers = Modifiers { alt: true, ..Modifiers::COMMAND };
+
+#[test]
+fn image_size_scales_the_picture_and_undoes() {
+    let mut h = app("image_size");
+    h.state_mut().fg_color = [0, 0, 0, 255];
+    h.state_mut().bg_color = [255, 255, 255, 255];
+    let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
+    for y in 0..200 {
+        layer.pixels[y * 800..y * 800 + 400].copy_from_slice(&[0, 0, 0, 255].repeat(100));
+    }
+    key(&mut h, Key::I, CTRL_ALT);
+    let dialog = h.state_mut().size_dialog.as_mut().expect("Ctrl+Alt+I opens Image Size");
+    assert!(!dialog.canvas);
+    (dialog.width, dialog.height) = (100, 100);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(doc_size(&h), (100, 100));
+    let c = h.state_mut().engine.active.as_mut().unwrap().composite().to_vec();
+    assert_eq!(&c[(50 * 100 + 25) * 4..][..3], &BLACK);
+    assert_eq!(&c[(50 * 100 + 75) * 4..][..3], &WHITE);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(doc_size(&h), (200, 200));
+    assert_eq!(px(&mut h, 50, 100), BLACK);
+    assert_eq!(px(&mut h, 150, 100), WHITE);
+}
+
+#[test]
+fn canvas_size_keeps_the_anchor_and_fills_the_background() {
+    let mut h = app("canvas_size");
+    // The harness unlocks the first layer; make it the Background again.
+    let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
+    (layer.locked, layer.background) = (true, true);
+    h.state_mut().bg_color = [255, 0, 0, 255];
+    h.state_mut().engine.active.as_mut().unwrap().layers[0].pixels[..4].copy_from_slice(&[0, 0, 0, 255]);
+    key(&mut h, Key::C, CTRL_ALT);
+    let dialog = h.state_mut().size_dialog.as_mut().expect("Ctrl+Alt+C opens Canvas Size");
+    assert!(dialog.canvas);
+    (dialog.width, dialog.height, dialog.anchor) = (300, 200, (2, 1));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(doc_size(&h), (300, 200));
+    let c = h.state_mut().engine.active.as_mut().unwrap().composite().to_vec();
+    assert_eq!(&c[100 * 4..][..3], &BLACK, "the old corner moved right by 100");
+    assert_eq!(&c[50 * 4..][..3], &[255, 0, 0], "new Background area takes the background color");
+}
+
+#[test]
+fn ctrl_alt_c_arriving_as_copy_opens_canvas_size() {
+    let mut h = app("canvas_copy");
+    h.input_mut().modifiers = CTRL_ALT;
+    h.input_mut().events.push(Event::Copy);
+    h.step();
+    h.input_mut().modifiers = Modifiers::NONE;
+    steps(&mut h);
+    assert!(h.state().size_dialog.as_ref().is_some_and(|d| d.canvas));
+}
+
+#[test]
+fn document_title_and_status_bar_show_name_zoom_and_size() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("title");
+    h.state_mut().zoom = 0.5;
+    h.state_mut().engine.active.as_mut().unwrap().dirty = true;
+    steps(&mut h);
+    let title = h.state().document_title().unwrap();
+    assert!(title.ends_with(" @ 50.0% (RGB/8*)"), "{title}");
+    h.get_by_label("50.0%");
+    h.get_by_label("200 px x 200 px (RGB/8)");
+}
+
+#[test]
+fn every_offered_format_exports_and_opens_again() {
+    let mut h = app("formats");
+    for ext in ["png", "jpg", "webp", "tif", "bmp", "gif"] {
+        let path = std::env::temp_dir().join(format!("photorust_format_{}.{ext}", std::process::id()));
+        h.state_mut().engine.export_flattened(&path).unwrap();
+        let reader = image::ImageReader::open(&path).unwrap().with_guessed_format().unwrap();
+        assert_eq!(reader.format(), image::ImageFormat::from_extension(ext), "{ext}");
+        h.state_mut().engine.open_image(&path).unwrap();
+        assert_eq!(doc_size(&h), (200, 200), "{ext}");
+        let _ = std::fs::remove_file(path);
+    }
+}

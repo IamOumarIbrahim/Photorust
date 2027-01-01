@@ -44,6 +44,7 @@ impl PhotoRustApp {
         self.filter_item(ui, Filter::AutoTone, "Ctrl+Shift+L");
         self.filter_item(ui, Filter::AutoContrast, "");
         ui.separator();
+        self.size_menu_items(ui);
         ui.menu_button("Image Rotation", |ui| {
             for (label, turn) in [("180°", Turn::Half), ("90° Clockwise", Turn::Clockwise), ("90° Counter Clockwise", Turn::CounterClockwise)] {
                 if ui.button(label).clicked() {

@@ -13,7 +13,7 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 - **Layer Style**: double-click a layer row (the name itself renames). Blend mode, opacity, fill opacity, channels, Blend If, Stroke, Inner/Outer Glow, Inner/Drop Shadow and Color Overlay, with live preview. Greyed entries are not available yet.
 - **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.
-- **Import / Export**: import PNG/JPEG into a new layer (larger images keep their full size; the part outside the canvas is hidden, and Move or Free Transform brings it back); export as PNG or JPEG (transparency becomes white in JPEG). Drag image files onto the window to add layers.
+- **Import / Export**: open or import PNG, JPEG, WebP, TIFF, BMP and GIF (first frame) (larger images keep their full size; the part outside the canvas is hidden, and Move or Free Transform brings it back); export to the same formats (transparency becomes white in JPEG). Drag image files onto the window to add layers.
 - **Persistent Layout**: panel visibility, grid overlay, and dark/light theme saved to TOML config. View → Snap to Canvas (`snap` in the config) turns snapping on or off.
 - **Full UML Lifecycle**: Launch → Create/Open → Edit/Save (with timestamp) → Close Project (confirm + save prompt) → Close App (check active project + clean engine shutdown).
 
@@ -51,6 +51,7 @@ cargo install --path . --force
 | `Shift` + drag corner | Free Transform without keeping the ratio |
 | `Ctrl+S` | Save project |
 | `Ctrl+O` | Open a picture |
+| `Ctrl+Alt+I` / `Ctrl+Alt+C` | Image Size / Canvas Size |
 | Wheel / `Ctrl`+wheel / `Alt`+wheel | Scroll / scroll sideways / zoom at the pointer |
 | `Ctrl+0` / `Ctrl+1` | Fit on screen / 100% |
 | `Ctrl+Shift+N` | New layer |

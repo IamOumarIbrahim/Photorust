@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use chrono::{DateTime, Local, Utc};
 use image::{ImageFormat, RgbaImage};
 
-use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, Selection, composite_layers, composite_layers_rect, MIN_CANVAS_DIM};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, Selection, composite_layers, composite_layers_rect, MAX_CANVAS_DIM, MIN_CANVAS_DIM};
 use crate::config::{ConfigStore, EngineConfig};
 use crate::error::{PhotoRustError, Result};
 use crate::projects::{ProjectMeta, ProjectsStore};
@@ -453,6 +453,55 @@ impl RustEngine {
         active.selection = None;
         active.mark_dirty();
         Ok(())
+    }
+
+    /// Resamples the whole document to `width` x `height`.
+    pub fn resize_image(&mut self, width: u32, height: u32) -> Result<()> {
+        let (old_w, old_h) = self.check_new_size(width, height)?;
+        if (width, height) == (old_w, old_h) {
+            return Ok(());
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (kx, ky) = (width as f32 / old_w as f32, height as f32 / old_h as f32);
+        (active.meta.width, active.meta.height) = (width, height);
+        for layer in &mut active.layers {
+            layer.resample(kx, ky, width, height);
+        }
+        active.selection = None;
+        active.mark_dirty();
+        Ok(())
+    }
+
+    /// Changes the canvas without scaling. `anchor` is the part that stays put:
+    /// 0, 1 or 2 across and down. New Background area takes `fill`.
+    pub fn resize_canvas(&mut self, width: u32, height: u32, anchor: (u8, u8), fill: [u8; 4]) -> Result<()> {
+        let (old_w, old_h) = self.check_new_size(width, height)?;
+        if (width, height) == (old_w, old_h) {
+            return Ok(());
+        }
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let dx = (width as i32 - old_w as i32) * i32::from(anchor.0) / 2;
+        let dy = (height as i32 - old_h as i32) * i32::from(anchor.1) / 2;
+        (active.meta.width, active.meta.height) = (width, height);
+        for layer in &mut active.layers {
+            layer.shift(dx, dy);
+            let fill = if layer.background { fill } else { [0; 4] };
+            layer.cover(width, height, fill);
+        }
+        active.selection = None;
+        active.mark_dirty();
+        Ok(())
+    }
+
+    fn check_new_size(&self, width: u32, height: u32) -> Result<(u32, u32)> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let range = MIN_CANVAS_DIM..=MAX_CANVAS_DIM;
+        if !range.contains(&width) || !range.contains(&height) {
+            return Err(PhotoRustError::InvalidCanvasSize { width, height });
+        }
+        Ok((active.meta.width, active.meta.height))
     }
 
     pub fn set_active_layer(&mut self, idx: usize) {
@@ -969,7 +1018,14 @@ impl RustEngine {
             });
             rgb.save_with_format(path, ImageFormat::Jpeg)?;
         } else {
-            img.save_with_format(path, ImageFormat::Png)?;
+            let format = match ext.as_str() {
+                "webp" => ImageFormat::WebP,
+                "tif" | "tiff" => ImageFormat::Tiff,
+                "bmp" => ImageFormat::Bmp,
+                "gif" => ImageFormat::Gif,
+                _ => ImageFormat::Png,
+            };
+            img.save_with_format(path, format)?;
         }
         Ok(())
     }

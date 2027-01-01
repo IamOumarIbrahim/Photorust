@@ -10,9 +10,14 @@ History), floating action bar, Select Subject, Remove Background, smart guides, 
 Limits: Free Transform scales and moves type but does not rotate it. Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.
 
-Not built: pen, paths, layer masks, gradients, warp, Camera Raw, quick compare, timelapse,
-icon strip, top-right icons.
+Parity work: checklist.md holds the list and what is ticked. A box is ticked only with a passing test.
 
-Next step: user testing, then layer masks.
+Not tested: File > Open through the real file dialog, the document tab close button, and the new
+dialogs and wheel behaviour by hand.
+
+Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
+Image Size does not scale layer style effects; GIF opens its first frame.
+
+Next step: user testing, then layer masks (checklist batch 4).
 
 Run: `cargo run --release`. Test: `cargo test`.

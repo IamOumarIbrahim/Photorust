@@ -799,6 +799,59 @@ impl Layer {
         self.fit_to_canvas(cw, ch);
     }
 
+    /// Scales the layer with the document. Type is redrawn from its outlines.
+    pub fn resample(&mut self, kx: f32, ky: f32, cw: u32, ch: u32) {
+        if let Some(mut text) = self.text.take() {
+            text.matrix = crate::text::then(text.matrix, [kx, 0.0, 0.0, ky, 0.0, 0.0]);
+            text.render(self, cw, ch);
+            self.text = Some(text);
+            return;
+        }
+        let w = ((self.width as f32 * kx).round() as u32).max(1);
+        let h = ((self.height as f32 * ky).round() as u32).max(1);
+        let Some(mut source) = image::RgbaImage::from_raw(self.width, self.height, std::mem::take(&mut self.pixels))
+        else {
+            return;
+        };
+        // Filter premultiplied colors, or transparent pixels darken the edges.
+        for p in source.pixels_mut() {
+            let a = u32::from(p.0[3]);
+            p.0[..3].iter_mut().for_each(|c| *c = ((u32::from(*c) * a + 127) / 255) as u8);
+        }
+        let mut scaled = image::imageops::resize(&source, w, h, image::imageops::FilterType::Triangle);
+        for p in scaled.pixels_mut() {
+            let a = u32::from(p.0[3]);
+            if a > 0 {
+                p.0[..3].iter_mut().for_each(|c| *c = ((u32::from(*c) * 255 + a / 2) / a).min(255) as u8);
+            }
+        }
+        self.x = (self.x as f32 * kx).round() as i32;
+        self.y = (self.y as f32 * ky).round() as i32;
+        (self.width, self.height, self.pixels) = (w, h, scaled.into_raw());
+    }
+
+    /// Grows the buffer so that it covers the canvas, filling new pixels with `fill`.
+    pub fn cover(&mut self, cw: u32, ch: u32, fill: [u8; 4]) {
+        if let Some(text) = self.text.take() {
+            text.render(self, cw, ch);
+            self.text = Some(text);
+            return;
+        }
+        let (x0, y0) = (self.x.min(0), self.y.min(0));
+        let w = ((self.x + self.width as i32).max(cw as i32) - x0) as u32;
+        let h = ((self.y + self.height as i32).max(ch as i32) - y0) as u32;
+        if (x0, y0, w, h) == (self.x, self.y, self.width, self.height) {
+            return;
+        }
+        let mut pixels = fill.repeat(w as usize * h as usize);
+        let row = self.width as usize * 4;
+        for y in 0..self.height as usize {
+            let at = ((y + (self.y - y0) as usize) * w as usize + (self.x - x0) as usize) * 4;
+            pixels[at..at + row].copy_from_slice(&self.pixels[y * row..][..row]);
+        }
+        (self.x, self.y, self.width, self.height, self.pixels) = (x0, y0, w, h, pixels);
+    }
+
     /// Moves the buffer and any type with it, without resizing.
     pub fn shift(&mut self, dx: i32, dy: i32) {
         self.x += dx;

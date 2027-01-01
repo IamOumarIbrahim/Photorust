@@ -25,16 +25,17 @@ A box is ticked only when a test passes for it.
 - [x] Shift+M, Shift+L, Shift+U cycle their tool groups
 
 ## Batch 2: window chrome
-- [ ] Status bar with zoom and document size
-- [ ] Document tab "name @ zoom (RGB/8)" with unsaved mark and close button
+- [x] Status bar with zoom and document size
+- [x] Document tab "name @ zoom (RGB/8)" with unsaved mark
+- [ ] Document tab close button (built, not yet tested)
 - [ ] Menu order File Edit Image Layer Type Select Filter View Window Help
 - [ ] Toolbar order and two columns as in screen 02
 
 ## Batch 3: documents
-- [ ] Image > Image Size (Ctrl+Alt+I)
-- [ ] Image > Canvas Size (Ctrl+Alt+C) with anchor
+- [x] Image > Image Size (Ctrl+Alt+I)
+- [x] Image > Canvas Size (Ctrl+Alt+C) with anchor
 - [ ] File > Save As to a chosen file, File > Export As (Ctrl+Alt+Shift+W) with quality
-- [ ] Open and export WebP, TIFF, BMP, GIF
+- [x] Open and export WebP, TIFF, BMP, GIF
 - [ ] Open and save PSD
 - [ ] Several documents open in tabs
 
