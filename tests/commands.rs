@@ -538,6 +538,39 @@ fn healing_stroke_takes_the_color_around_it_and_cloning_does_not() {
 }
 
 #[test]
+fn brush_stroke_keeps_opacity_flow_tip_and_smoothing() {
+    let dir = temp("brushstroke");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":40,"y1":40,"color":[255,255,255,255],"filled":true}));
+    let red = |points: serde_json::Value, extra: serde_json::Value| {
+        let mut c = json!({"cmd":"paint_stroke","points":points,"size":8,"hardness":1.0,"color":[255,0,0,255]});
+        c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        c
+    };
+    // Going over the same place in one stroke never passes the opacity.
+    ok(&mut s, red(json!([[10,10],[14,10],[10,10]]), json!({"opacity":0.5})));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 128, 128, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    // Flow builds up from one stroke to the next.
+    for want in [128, 64] {
+        ok(&mut s, red(json!([[10,10]]), json!({"flow":0.5})));
+        assert_eq!(pixel(&mut s, &dir, 10, 10), [255, want, want, 255]);
+    }
+    // The corner of the square tip lies outside the round one.
+    for (square, want) in [(false, 255), (true, 0)] {
+        ok(&mut s, red(json!([[30,10]]), json!({"square":square})));
+        assert_eq!(pixel(&mut s, &dir, 33, 13), [255, want, want, 255]);
+    }
+    // Full smoothing covers a tenth of the way to each new point.
+    ok(&mut s, red(json!([[5,30],[35,30]]), json!({"smoothing":1.0})));
+    assert_eq!(pixel(&mut s, &dir, 8, 30), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 30, 30), [255, 255, 255, 255]);
+    assert!(err(&mut s, red(json!([]), json!({}))).contains("point"));
+}
+
+#[test]
 fn minimum_keeps_roundness_or_squareness_and_takes_fractions() {
     let dir = temp("minimum-shaped");
     let mut s = session(&dir);

@@ -1,3 +1,4 @@
+pub mod brush;
 pub mod canvas;
 pub mod command;
 pub mod config;

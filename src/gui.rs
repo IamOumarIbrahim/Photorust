@@ -379,10 +379,15 @@ pub struct PhotoRustApp {
     pan: Vec2,
     canvas_texture: Option<TextureHandle>,
     force_full_upload: bool,
+    brush_stroke: Option<crate::brush::Stroke>,
+    brush_flow: f32,
+    brush_smoothing: f32,
+    brush_square: bool,
+    /// A painting tool drag is in progress (masks and tone tools).
+    is_painting: bool,
     last_paint_pos: Option<Pos2>,
     shape_start: Option<Pos2>,
     shape_current: Option<Pos2>,
-    is_painting: bool,
     move_dragging: Option<(usize, Layer, Pos2, (f32, f32, f32, f32))>,
     transform: Option<TransformState>,
     editing_layer_name: Option<(usize, String)>,
@@ -545,10 +550,14 @@ impl PhotoRustApp {
             pan: Vec2::ZERO,
             canvas_texture: None,
             force_full_upload: true,
+            brush_stroke: None,
+            brush_flow: 1.0,
+            brush_smoothing: 0.0,
+            brush_square: false,
+            is_painting: false,
             last_paint_pos: None,
             shape_start: None,
             shape_current: None,
-            is_painting: false,
             move_dragging: None,
             transform: None,
             editing_layer_name: None,
@@ -1968,6 +1977,12 @@ impl PhotoRustApp {
                             ui.separator();
                             ui.label("Hardness:");
                             ui.add(percent_slider(&mut self.brush_hardness));
+                            ui.separator();
+                            ui.label("Flow:");
+                            ui.add(percent_slider(&mut self.brush_flow));
+                            ui.label("Smoothing:");
+                            ui.add(egui::Slider::new(&mut self.brush_smoothing, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|s| s.trim().trim_end_matches('%').parse::<f64>().ok().map(|v| v / 100.0)));
+                            ui.checkbox(&mut self.brush_square, "Square tip");
                         }
                         ToolKind::Gradient => {
                             ui.label("Opacity:");
@@ -2893,6 +2908,30 @@ impl PhotoRustApp {
         }
     }
 
+    /// Starts a brush or eraser stroke with a dab at `at`, in canvas pixels.
+    fn paint_dab(&mut self, at: Pos2, cw: f32, ch: f32) {
+        let erase = self.tool == ToolKind::Eraser;
+        let brush = crate::brush::Brush {
+            radius: self.brush_size * 0.5,
+            hardness: self.brush_hardness,
+            opacity: self.brush_opacity,
+            flow: self.brush_flow,
+            smoothing: self.brush_smoothing,
+            square: self.brush_square,
+            color: self.fg_color,
+            erase,
+        };
+        self.engine.push_undo_snapshot(if erase { "Eraser" } else { "Brush Tool" });
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let Some(layer) = active.current_layer_mut() else { return };
+        let (stroke, dirty) = crate::brush::Stroke::begin(layer, brush, at - Vec2::new(layer.x as f32, layer.y as f32));
+        self.brush_stroke = Some(stroke);
+        if let Some(r) = dirty.and_then(|d| layer.to_canvas_rect(d, cw as u32, ch as u32)) {
+            active.clip_to_selection(Some(r));
+            active.mark_dirty_rect(r);
+        }
+    }
+
     fn handle_canvas_tool_interaction(
         &mut self,
         response: &egui::Response,
@@ -3030,88 +3069,32 @@ impl PhotoRustApp {
                 self.paint_mask_input(response, at);
             }
             ToolKind::Brush | ToolKind::Eraser => {
-                let erase = self.tool == ToolKind::Eraser;
-                if response.drag_started_by(egui::PointerButton::Primary)
+                let primary = egui::PointerButton::Primary;
+                let started = response.drag_started_by(primary);
+                if (started || response.clicked_by(primary))
                     && let Some(pos) = pointer_pos
                 {
-                    let start = response.ctx.input(|i| i.pointer.press_origin()).unwrap_or(pos);
-                    let cp = to_canvas(start);
+                    let origin = if started { response.ctx.input(|i| i.pointer.press_origin()) } else { None };
+                    let cp = to_canvas(origin.unwrap_or(pos));
                     if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                        self.engine.push_undo_snapshot(if erase { "Eraser" } else { "Brush Tool" });
-                        if let Some(active) = self.engine.active.as_mut()
-                            && let Some(layer) = active.current_layer_mut()
-                            && let Some(rect) = layer.stamp_brush(
-                                cp.x - layer.x as f32,
-                                cp.y - layer.y as f32,
-                                self.brush_size * 0.5,
-                                self.fg_color,
-                                self.brush_opacity,
-                                self.brush_hardness,
-                                erase,
-                            )
-                        {
-                            if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
-                                active.clip_to_selection(Some(r));
-                                active.mark_dirty_rect(r);
-                            }
-                        }
-                        self.is_painting = true;
-                        self.last_paint_pos = Some(cp);
+                        self.paint_dab(cp, cw, ch);
                     }
-                } else if response.dragged_by(egui::PointerButton::Primary)
-                    && self.is_painting
+                } else if response.dragged_by(primary)
                     && let Some(pos) = pointer_pos
+                    && let Some(stroke) = self.brush_stroke.as_mut()
+                    && let Some(active) = self.engine.active.as_mut()
+                    && let Some(layer) = active.current_layer_mut()
                 {
-                    let cp = to_canvas(pos);
-                    let prev = self.last_paint_pos.unwrap_or(cp);
-                    if let Some(active) = self.engine.active.as_mut()
-                        && let Some(layer) = active.current_layer_mut()
-                        && let Some(rect) = layer.draw_stroke(
-                            prev.x - layer.x as f32,
-                            prev.y - layer.y as f32,
-                            cp.x - layer.x as f32,
-                            cp.y - layer.y as f32,
-                            self.brush_size * 0.5,
-                            self.fg_color,
-                            self.brush_opacity,
-                            self.brush_hardness,
-                            erase,
-                        )
+                    let cp = to_canvas(pos) - Vec2::new(layer.x as f32, layer.y as f32);
+                    if let Some(rect) = stroke.extend(layer, cp)
+                        && let Some(r) = layer.to_canvas_rect(rect, cw as u32, ch as u32)
                     {
-                        if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
-                                active.clip_to_selection(Some(r));
-                                active.mark_dirty_rect(r);
-                            }
-                    }
-                    self.last_paint_pos = Some(cp);
-                } else if response.clicked_by(egui::PointerButton::Primary)
-                    && let Some(pos) = pointer_pos
-                {
-                    let cp = to_canvas(pos);
-                    if cp.x >= 0.0 && cp.y >= 0.0 && cp.x < cw && cp.y < ch {
-                        self.engine.push_undo_snapshot(if erase { "Eraser" } else { "Brush Tool" });
-                        if let Some(active) = self.engine.active.as_mut()
-                            && let Some(layer) = active.current_layer_mut()
-                            && let Some(rect) = layer.stamp_brush(
-                                cp.x - layer.x as f32,
-                                cp.y - layer.y as f32,
-                                self.brush_size * 0.5,
-                                self.fg_color,
-                                self.brush_opacity,
-                                self.brush_hardness,
-                                erase,
-                            )
-                        {
-                            if let Some(r) = active.current_layer().and_then(|l| l.to_canvas_rect(rect, cw as u32, ch as u32)) {
-                                active.clip_to_selection(Some(r));
-                                active.mark_dirty_rect(r);
-                            }
-                        }
+                        active.clip_to_selection(Some(r));
+                        active.mark_dirty_rect(r);
                     }
                 }
-                if response.drag_stopped() {
-                    self.is_painting = false;
-                    self.last_paint_pos = None;
+                if response.drag_stopped() || response.clicked_by(primary) {
+                    self.brush_stroke = None;
                 }
             }
             ToolKind::Fill => {

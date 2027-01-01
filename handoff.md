@@ -11,7 +11,7 @@ documents in tabs, rotation in Free Transform, Export As, PSD open and save (src
 Command API: src/command.rs (JSON commands over RustEngine), host src/bin/photorust-headless.rs,
 tests in tests/commands.rs. addons/mcp/ holds only a Blood proof test. The GUI still calls engine
 methods directly; only shape drawing was moved out of gui.rs for this.
-Not covered by commands yet: painting and retouch tools, selections, masks, type, layer styles,
+Not covered by commands yet: retouch tools other than clone and healing, selections, masks, type, layer styles,
 ungrouping, clipping, transforms, crop and sizes, paste. The socket host is not built.
 
 Limits: Type is point text (no text box
@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.33.0. Healing Brush tool (Shift+J, clone_stroke command). Not checked by eye.
+Latest: 0.34.0. Brush and Eraser have Flow, Smoothing and a square tip; one stroke no longer passes its opacity (src/brush.rs, paint_stroke command). Not checked by eye.
+
+Before that: 0.33.0. Healing Brush tool (Shift+J, clone_stroke command). Not checked by eye.
 
 Before that: 0.32.0. Black & White has a Tint box and color (BlackWhiteTint filter). The default tint color is from memory; dialog not checked by eye.
 

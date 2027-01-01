@@ -2128,3 +2128,21 @@ fn a_moved_layer_snaps_to_a_guide() {
     assert_eq!(guide_snap(20.0, 47.0, &[50.0], 4.0), Some(3.0));
     assert_eq!(guide_snap(20.0, 40.0, &[50.0], 4.0), None);
 }
+
+#[test]
+fn one_brush_drag_over_the_same_place_stays_at_its_opacity() {
+    let mut h = app("brush_cap");
+    h.state_mut().tool = ToolKind::Brush;
+    h.state_mut().fg_color = [255, 0, 0, 255];
+    (h.state_mut().brush_size, h.state_mut().brush_hardness, h.state_mut().brush_opacity) = (20.0, 1.0, 0.5);
+    let (a, b) = (at(&h, 100.0, 100.0), at(&h, 140.0, 100.0));
+    move_to(&mut h, a);
+    h.input_mut().events.push(Event::PointerButton { pos: a, button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    for pos in [b, a, b] {
+        move_to(&mut h, pos);
+    }
+    h.input_mut().events.push(Event::PointerButton { pos: b, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    steps(&mut h);
+    assert_eq!(px(&mut h, 120, 100), [255, 128, 128]);
+}

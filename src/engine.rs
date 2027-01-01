@@ -658,6 +658,27 @@ impl RustEngine {
         }
     }
 
+    /// One whole brush or eraser stroke through canvas points.
+    pub fn paint_stroke(&mut self, points: &[Pos2], brush: crate::brush::Brush) -> bool {
+        let Some((&start, rest)) = points.split_first() else { return false };
+        if self.active.as_ref().and_then(|a| a.current_layer()).is_none() {
+            return false;
+        }
+        self.push_undo_snapshot(if brush.erase { "Eraser" } else { "Brush Tool" });
+        let Some(active) = self.active.as_mut() else { return false };
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        let Some(layer) = active.current_layer_mut() else { return false };
+        layer.cover(cw, ch, [0; 4]);
+        let origin = eframe::egui::Vec2::new(layer.x as f32, layer.y as f32);
+        let (mut stroke, _) = crate::brush::Stroke::begin(layer, brush, start - origin);
+        for &p in rest {
+            stroke.extend(layer, p - origin);
+        }
+        active.clip_to_selection(None);
+        active.mark_dirty();
+        true
+    }
+
     /// One whole clone or healing stroke. The first point reads from `source`.
     pub fn clone_stroke(&mut self, source: Pos2, points: &[Pos2], radius: f32, hardness: f32, heal: bool) -> bool {
         let Some(&start) = points.first() else { return false };

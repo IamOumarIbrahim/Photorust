@@ -50,7 +50,7 @@ A box is ticked only when a test passes for it.
 - [x] Dodge, Burn, Sponge (O); shapes are on U
 - [x] Blur, Sharpen, Smudge
 - [x] Healing brush
-- [ ] Brush tips, flow, smoothing
+- [x] Brush tips, flow, smoothing: round and square tips; no preset picker
 - [x] History panel steps are clickable, with named steps
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
 - [ ] Type: wrapping text boxes (rotation works through Free Transform)
