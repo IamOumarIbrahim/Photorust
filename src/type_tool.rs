@@ -42,6 +42,37 @@ fn word(data: &TextData, at: usize) -> (usize, usize) {
 }
 
 impl PhotoRustApp {
+    /// The floating bar of common actions along the bottom of the picture.
+    pub(super) fn action_bar(&mut self, ctx: &egui::Context, viewport: Rect) {
+        if self.screen != super::Screen::Editor || self.transform.is_some() || self.tool == ToolKind::Crop || viewport.width() < 420.0 {
+            return;
+        }
+        egui::Area::new(egui::Id::new("action_bar"))
+            .order(egui::Order::Middle)
+            .pivot(egui::Align2::CENTER_BOTTOM)
+            .fixed_pos(viewport.center_bottom() - egui::vec2(0.0, 12.0))
+            .show(ctx, |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        if self.tool == ToolKind::Type {
+                            self.face_toggles(ui);
+                            self.size_and_color(ui);
+                            return;
+                        }
+                        if ui.button("Select subject").clicked() {
+                            self.select_subject(false);
+                        }
+                        if ui.button("Remove background").clicked() {
+                            self.select_subject(true);
+                        }
+                        if ui.button("Adjust colors").clicked() {
+                            self.show_panel(super::workspace::Panel::Adjustments);
+                        }
+                    });
+                });
+            });
+    }
+
     fn session_data(&self) -> Option<&TextData> {
         let id = &self.text_session.as_ref()?.layer;
         self.engine.active.as_ref()?.current_layer().filter(|l| &l.id == id)?.text.as_deref()

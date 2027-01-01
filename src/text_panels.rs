@@ -22,7 +22,7 @@ impl PhotoRustApp {
         });
     }
 
-    fn size_and_color(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn size_and_color(&mut self, ui: &mut egui::Ui) {
         let style = self.current_style();
         let mut size = style.size;
         if ui.add(egui::DragValue::new(&mut size).range(1.0..=1296.0).suffix(" px")).on_hover_text("Size").changed() {
@@ -34,7 +34,7 @@ impl PhotoRustApp {
         }
     }
 
-    fn face_toggles(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn face_toggles(&mut self, ui: &mut egui::Ui) {
         let s = self.current_style();
         let toggle = |ui: &mut egui::Ui, on: bool, label: RichText, tip: &str| {
             ui.selectable_label(on, label).on_hover_text(tip).clicked()

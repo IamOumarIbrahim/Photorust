@@ -101,7 +101,9 @@ impl TabViewer for Viewer<'_> {
                 // The surround behind the picture is darker than the panels.
                 let shade = if self.app.layout.dark_mode { 40 } else { 205 };
                 ui.painter().rect_filled(ui.clip_rect(), 0.0, Color32::from_gray(shade));
+                let viewport = ui.available_rect_before_wrap();
                 self.app.render_canvas_viewport(ui);
+                self.app.action_bar(ui.ctx(), viewport);
             }
             Panel::Layers => self.app.render_layers_tab(ui),
             Panel::Color => self.app.render_color_panel(ui),

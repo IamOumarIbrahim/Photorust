@@ -13,6 +13,8 @@ pub(super) struct Retouch {
     stroke: Option<((i32, i32), Layer)>,
     /// Points painted with Remove, in canvas pixels.
     marks: Vec<Pos2>,
+    /// Clone Stamp blends the copy into its surroundings when set.
+    heal: bool,
 }
 
 impl PhotoRustApp {
@@ -81,8 +83,16 @@ impl PhotoRustApp {
                     active.mark_dirty();
                     self.force_full_upload = true;
                 }
-                if ended {
-                    self.retouch.stroke = None;
+                if ended
+                    && let Some((offset, before)) = self.retouch.stroke.take()
+                    && self.retouch.heal
+                    && let Some(active) = self.engine.active.as_mut()
+                    && let Some(layer) = active.current_layer_mut()
+                {
+                    retouch::heal(layer, &before, offset);
+                    active.clip_to_selection(None);
+                    active.mark_dirty();
+                    self.force_full_upload = true;
                 }
             }
         }
@@ -117,6 +127,9 @@ impl PhotoRustApp {
     pub(super) fn retouch_options(&mut self, ui: &mut egui::Ui) {
         ui.label("Size");
         ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=500.0).logarithmic(true));
+        if self.tool == ToolKind::CloneStamp {
+            ui.checkbox(&mut self.retouch.heal, "Healing").on_hover_text("Match the colors around the stroke");
+        }
         ui.label(if self.tool == ToolKind::Remove { "Paint over the object" } else { "Alt+click sets the source" });
     }
 

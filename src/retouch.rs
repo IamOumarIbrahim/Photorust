@@ -27,6 +27,45 @@ pub fn clone_dab(layer: &mut Layer, source: &Layer, centre: (f32, f32), offset: 
     }
 }
 
+/// Finishes a healing stroke: shifts what was cloned into `layer` so that its colors
+/// match the surroundings it was painted into. `before` is the layer before the stroke
+/// and `offset` is where each pixel was copied from.
+pub fn heal(layer: &mut Layer, before: &Layer, offset: (i32, i32)) {
+    let (w, h) = (layer.width as i32, layer.height as i32);
+    if (layer.width, layer.height) != (before.width, before.height) {
+        return;
+    }
+    let inside = |x: i32, y: i32| x >= 0 && y >= 0 && x < w && y < h;
+    let changed = |x: i32, y: i32| inside(x, y) && layer.get_pixel(x as u32, y as u32) != before.get_pixel(x as u32, y as u32);
+    let painted: Vec<(i32, i32)> = (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).filter(|&(x, y)| changed(x, y)).collect();
+    // The untouched pixels just outside the stroke, compared with their counterparts at the source.
+    let (mut sum, mut count) = ([0i64; 3], 0i64);
+    for &(x, y) in &painted {
+        for (dx, dy) in [(2, 0), (-2, 0), (0, 2), (0, -2)] {
+            let (nx, ny) = (x + dx, y + dy);
+            if !inside(nx, ny) || changed(nx, ny) || !inside(nx + offset.0, ny + offset.1) {
+                continue;
+            }
+            let here = before.get_pixel(nx as u32, ny as u32);
+            let there = before.get_pixel((nx + offset.0) as u32, (ny + offset.1) as u32);
+            for c in 0..3 {
+                sum[c] += i64::from(here[c]) - i64::from(there[c]);
+            }
+            count += 1;
+        }
+    }
+    if count == 0 {
+        return;
+    }
+    for (x, y) in painted {
+        let mut p = layer.get_pixel(x as u32, y as u32);
+        for c in 0..3 {
+            p[c] = (i64::from(p[c]) + sum[c] / count).clamp(0, 255) as u8;
+        }
+        layer.set_pixel(x as u32, y as u32, p);
+    }
+}
+
 const PATCH: i32 = 3;
 
 /// Fills the pixels marked in `hole` (one flag per layer pixel) from the surroundings:
@@ -102,6 +141,21 @@ mod tests {
         }
         remove(&mut layer, &hole);
         assert!(layer.pixels.chunks_exact(4).all(|p| p == [40, 90, 160, 255]));
+    }
+
+    #[test]
+    fn healing_takes_the_color_of_the_destination() {
+        // Dark left half, light right half: cloning left onto right must end up light.
+        let mut before = Layer::new_filled("l".into(), "l".into(), 40, 20, [50, 50, 50, 255]);
+        for y in 0..20 {
+            for x in 20..40 {
+                before.set_pixel(x, y, [200, 200, 200, 255]);
+            }
+        }
+        let mut layer = before.clone();
+        clone_dab(&mut layer, &before, (30.0, 10.0), (-20, 0), 4.0, 1.0);
+        heal(&mut layer, &before, (-20, 0));
+        assert_eq!(layer.get_pixel(30, 10), [200, 200, 200, 255]);
     }
 
     #[test]
