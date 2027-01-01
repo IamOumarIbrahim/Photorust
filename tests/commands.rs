@@ -610,3 +610,20 @@ fn resolution_is_set_checked_undone_and_saved() {
     ok(&mut again, json!({"cmd":"open","project_id":id}));
     assert_eq!(ok(&mut again, json!({"cmd":"state"}))["resolution"], json!(2400.0));
 }
+
+#[test]
+fn a_guide_is_moved_and_removed_by_index() {
+    let dir = temp("guidemove");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"add_guide","vertical":true,"position":10}));
+    ok(&mut s, json!({"cmd":"move_guide","index":0,"position":20}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], json!([{"vertical":true,"position":20}]));
+    err(&mut s, json!({"cmd":"move_guide","index":0,"position":65}));
+    err(&mut s, json!({"cmd":"move_guide","index":1,"position":5}));
+    err(&mut s, json!({"cmd":"remove_guide","index":1}));
+    ok(&mut s, json!({"cmd":"remove_guide","index":0}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], json!([]));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["guides"], json!([{"vertical":true,"position":20}]));
+}

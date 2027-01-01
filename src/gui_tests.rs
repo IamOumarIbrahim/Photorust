@@ -2070,3 +2070,49 @@ fn view_print_size_zooms_to_the_printed_size_and_centres() {
     assert_eq!(h.state().zoom, 0.32);
     assert_eq!(h.state().pan, Vec2::ZERO);
 }
+
+fn guides_of(h: &App) -> Vec<(bool, i32)> {
+    h.state().engine.active.as_ref().unwrap().guides.iter().map(|g| (g.vertical, g.position)).collect()
+}
+
+fn drag_screen(h: &mut App, a: Pos2, b: Pos2) {
+    move_to(h, a);
+    button(h, a, true);
+    move_to(h, a.lerp(b, 0.5));
+    move_to(h, b);
+    button(h, b, false);
+    steps(h);
+}
+
+#[test]
+fn guides_are_dragged_from_rulers_moved_locked_and_dragged_away() {
+    let mut h = app("guidedrag");
+    h.state_mut().layout.show_rulers = true;
+    h.state_mut().select_tool(ToolKind::Move);
+    steps(&mut h);
+    let corner = h.state().ruler_origin;
+    let (top, left) = (corner + Vec2::new(200.0, 8.0), corner + Vec2::new(8.0, 200.0));
+    let to = at(&h, 100.0, 50.0);
+    drag_screen(&mut h, top, to);
+    let to = at(&h, 30.0, 100.0);
+    drag_screen(&mut h, left, to);
+    assert_eq!(guides_of(&h), [(false, 50), (true, 30)]);
+    // The Move tool drags a guide, not the layer.
+    drag(&mut h, (30.0, 120.0), (70.0, 120.0));
+    assert_eq!(guides_of(&h), [(false, 50), (true, 70)]);
+    h.state_mut().lock_guides = true;
+    drag(&mut h, (70.0, 120.0), (90.0, 120.0));
+    assert_eq!(guides_of(&h), [(false, 50), (true, 70)]);
+    h.state_mut().lock_guides = false;
+    // Dragging back onto the ruler removes it.
+    let from = at(&h, 70.0, 120.0);
+    drag_screen(&mut h, from, left);
+    assert_eq!(guides_of(&h), [(false, 50)]);
+}
+
+#[test]
+fn a_moved_layer_snaps_to_a_guide() {
+    assert_eq!(guide_snap(48.0, 68.0, &[50.0], 4.0), Some(2.0));
+    assert_eq!(guide_snap(20.0, 47.0, &[50.0], 4.0), Some(3.0));
+    assert_eq!(guide_snap(20.0, 40.0, &[50.0], 4.0), None);
+}

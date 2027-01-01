@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.30.0. Documents store a resolution (New Document, set_resolution command, saved with the project, not read from or written to PSD or image files) and View > Print Size uses it, taking the screen as 96 points per inch. Not checked by eye.
+Latest: 0.31.0. Guides are dragged from the rulers, moved with the Move tool, dragged off to delete, locked (Ctrl+Alt+;) and snapped to by moved layers (move_guide, remove_guide commands). Not checked by eye.
+
+Before that: 0.30.0. Documents store a resolution (New Document, set_resolution command, saved with the project, not read from or written to PSD or image files) and View > Print Size uses it, taking the screen as 96 points per inch. Not checked by eye.
 
 Before that: 0.29.0. Guides (View > Guides, Ctrl+;, add_guide and clear_guides commands), saved with the project, not in PSD; they follow crop, Image Size and Canvas Size but not Rotate Canvas. Not checked by eye.
 

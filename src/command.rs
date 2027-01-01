@@ -106,6 +106,8 @@ pub enum Command {
     /// `position` in canvas pixels from the left (vertical) or top.
     AddGuide { vertical: bool, position: i32 },
     ClearGuides {},
+    MoveGuide { index: usize, position: i32 },
+    RemoveGuide { index: usize },
     SetResolution { ppi: f32 },
     ApplyFilter { layer: String, filter: Filter },
     AddAdjustment { filter: Filter },
@@ -338,6 +340,12 @@ impl Session {
             }
             Command::SetResolution { ppi } => {
                 self.engine.set_resolution(ppi).map_err(text)?;
+            }
+            Command::MoveGuide { index, position } => {
+                self.engine.move_guide(index, Some(position)).map_err(text)?;
+            }
+            Command::RemoveGuide { index } => {
+                self.engine.move_guide(index, None).map_err(text)?;
             }
             Command::ClearGuides {} => {
                 self.document()?;

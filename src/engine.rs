@@ -883,6 +883,31 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Moves guide `index` to `position`, or removes it when there is none.
+    pub fn move_guide(&mut self, index: usize, position: Option<i32>) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let guide = *active.guides.get(index).ok_or(PhotoRustError::NoGuide(index))?;
+        let limit = if guide.vertical { active.meta.width } else { active.meta.height } as i32;
+        if let Some(position) = position
+            && !(0..=limit).contains(&position)
+        {
+            return Err(PhotoRustError::GuideOutside { position, limit });
+        }
+        if position == Some(guide.position) {
+            return Ok(());
+        }
+        self.push_undo_snapshot(if position.is_some() { "Move Guide" } else { "Delete Guide" });
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        match position {
+            Some(position) => active.guides[index].position = position,
+            None => {
+                active.guides.remove(index);
+            }
+        }
+        active.mark_dirty();
+        Ok(())
+    }
+
     pub fn clear_guides(&mut self) {
         if self.active.as_ref().is_none_or(|a| a.guides.is_empty()) {
             return;

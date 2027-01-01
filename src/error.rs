@@ -22,6 +22,8 @@ pub enum PhotoRustError {
 
     #[error("Resolution {0} is outside 1 to 2400 pixels per inch")]
     BadResolution(f32),
+    #[error("There is no guide {0}")]
+    NoGuide(usize),
     #[error("A guide at {position} px is outside the canvas (0 to {limit})")]
     GuideOutside { position: i32, limit: i32 },
 

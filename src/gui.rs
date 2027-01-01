@@ -22,6 +22,7 @@ mod search;
 pub(crate) mod adjust_controls;
 #[path = "guides.rs"]
 mod guides;
+use guides::guide_snap;
 #[path = "fill_dialog.rs"]
 mod fill_dialog;
 #[path = "fade_dialog.rs"]
@@ -404,6 +405,11 @@ pub struct PhotoRustApp {
     /// View > Screen Mode. Not saved with the workspace.
     screen_mode: ScreenMode,
     show_guides: bool,
+    lock_guides: bool,
+    guide_drag: Option<guides::GuideDrag>,
+    /// Top left of the rulers in the last frame.
+    #[cfg(test)]
+    ruler_origin: Pos2,
     guide_dialog: Option<guides::GuideDialog>,
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
@@ -555,6 +561,10 @@ impl PhotoRustApp {
             panels_hidden: false,
             screen_mode: ScreenMode::Standard,
             show_guides: true,
+            lock_guides: false,
+            guide_drag: None,
+            #[cfg(test)]
+            ruler_origin: Pos2::ZERO,
             guide_dialog: None,
             tab_used: false,
             size_dialog: None,
@@ -1510,7 +1520,11 @@ impl PhotoRustApp {
             return;
         }
         if ctrl && pressed(egui::Key::Semicolon) {
-            self.show_guides = !self.show_guides;
+            if ctx.input(|i| i.modifiers.alt) {
+                self.lock_guides = !self.lock_guides;
+            } else {
+                self.show_guides = !self.show_guides;
+            }
             return;
         }
         if ctrl && pressed(egui::Key::Quote) {
@@ -2497,6 +2511,7 @@ impl PhotoRustApp {
         #[cfg(test)]
         {
             self.canvas_rect = canvas_rect;
+            self.ruler_origin = full_rect.min;
         }
 
         // Clip canvas drawing inside viewport (so rulers never get painted over)
@@ -2565,7 +2580,8 @@ impl PhotoRustApp {
         };
 
         // Handle Free Transform (Ctrl+T) dashed box & corner handles
-        if pan_mode || resizing || turning {
+        let guiding = !pan_mode && !resizing && !turning && self.handle_guide_drag(ui, &response, full_rect, canvas_rect, turn);
+        if pan_mode || resizing || turning || guiding {
             // The drag belongs to the view or to the brush settings.
         } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
@@ -2970,8 +2986,10 @@ impl PhotoRustApp {
                     let (mut dx, mut dy) = (cur.x - start_c.x, cur.y - start_c.y);
                     if self.layout.snap && self.moving_selection.is_none() {
                         let reach = SNAP_PX / self.zoom;
-                        dx += snap_delta(x0 + dx, x1 + dx, cw, reach);
-                        dy += snap_delta(y0 + dy, y1 + dy, ch, reach);
+                        dx += guide_snap(x0 + dx, x1 + dx, &self.guide_positions(true), reach)
+                            .unwrap_or_else(|| snap_delta(x0 + dx, x1 + dx, cw, reach));
+                        dy += guide_snap(y0 + dy, y1 + dy, &self.guide_positions(false), reach)
+                            .unwrap_or_else(|| snap_delta(y0 + dy, y1 + dy, ch, reach));
                     }
                     let (dx, dy) = (dx.round() as i32, dy.round() as i32);
                     if let Some(active) = self.engine.active.as_mut()
