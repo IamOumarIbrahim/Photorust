@@ -45,6 +45,7 @@ cargo install --path . --force
 | `Ctrl+N` | New project (Canvas Picker) |
 | `Ctrl+C` / `Ctrl+V` | Copy layer / Paste image onto layer |
 | `Space` + drag | Pan the view |
+| `Alt` + drag (left or right button) | Brush/eraser size (sideways, doubles or halves every 100 px) and hardness (up softer, down harder) |
 | `Shift` + drag corner | Free Transform without keeping the ratio |
 | `Ctrl+S` | Save project |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |

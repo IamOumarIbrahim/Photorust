@@ -242,6 +242,8 @@ pub struct PhotoRustApp {
     brush_size: f32,
     brush_opacity: f32,
     brush_hardness: f32,
+    /// Alt+drag in progress: start point, size and hardness.
+    brush_resize: Option<(Pos2, f32, f32)>,
     fill_tolerance: u8,
     shape_filled: bool,
     show_transform_controls: bool,
@@ -339,6 +341,7 @@ impl PhotoRustApp {
             brush_size: default_size,
             brush_opacity: 1.0,
             brush_hardness: 0.7,
+            brush_resize: None,
             fill_tolerance: 18,
             shape_filled: false,
             show_transform_controls: false,
@@ -2208,6 +2211,8 @@ impl PhotoRustApp {
             });
         }
 
+        let resizing = self.handle_brush_resize(ui, &response);
+
         // Middle-button pan or Hand tool drag
         if response.dragged_by(egui::PointerButton::Middle)
             || (pan_mode && response.dragged_by(egui::PointerButton::Primary))
@@ -2300,8 +2305,8 @@ impl PhotoRustApp {
         };
 
         // Handle Free Transform (Ctrl+T) dashed box & corner handles
-        if pan_mode {
-            // The drag belongs to the view.
+        if pan_mode || resizing {
+            // The drag belongs to the view or to the brush settings.
         } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
         } else {
@@ -2341,8 +2346,13 @@ impl PhotoRustApp {
             }
         }
 
+        if let Some((at, ..)) = self.brush_resize {
+            self.draw_brush_resize(&clipped_painter, at);
+        }
+
         // Brush cursor preview
-        if self.transform.is_none()
+        if self.brush_resize.is_none()
+            && self.transform.is_none()
             && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser)
             && let Some(hover) = response.hover_pos()
             && canvas_rect.contains(hover)
@@ -2359,6 +2369,62 @@ impl PhotoRustApp {
         if self.layout.show_rulers {
             draw_rulers(ui.painter(), full_rect, ruler_thickness, canvas_rect, self.zoom);
         }
+    }
+
+    /// Alt + drag (left or right button): sideways sets the brush size, up and down the
+    /// hardness (down is harder). Returns `true` while the pointer must not paint.
+    fn handle_brush_resize(&mut self, ui: &egui::Ui, response: &egui::Response) -> bool {
+        let brush = self.transform.is_none() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
+        let alt = ui.input(|i| i.modifiers.alt);
+        let button = |i: &egui::InputState| i.pointer.primary_down() || i.pointer.secondary_down();
+        if brush && alt && response.drag_started() && ui.input(button)
+            && let Some(at) = ui.input(|i| i.pointer.press_origin())
+        {
+            self.brush_resize = Some((at, self.brush_size, self.brush_hardness));
+        }
+        let Some((at, size, hardness)) = self.brush_resize else {
+            return brush && alt;
+        };
+        if let Some(p) = ui.input(|i| i.pointer.latest_pos()) {
+            let d = p - at;
+            // Exponential: every 100 px doubles (right) or halves (left) the size.
+            self.brush_size = (size * (d.x / 100.0).exp2()).round().clamp(1.0, 500.0);
+            self.brush_hardness = (hardness + d.y / 200.0).clamp(0.05, 1.0);
+        }
+        if !ui.input(button) {
+            self.brush_resize = None;
+        }
+        true
+    }
+
+    /// A red disc at the start point that shows the size and how soft the edge is.
+    fn draw_brush_resize(&self, painter: &egui::Painter, at: Pos2) {
+        const STEPS: u32 = 64;
+        let outer = self.brush_size * 0.5 * self.zoom;
+        let inner = outer * self.brush_hardness;
+        let solid = Color32::from_rgba_unmultiplied(230, 50, 50, 130);
+        let mut mesh = egui::Mesh::default();
+        mesh.colored_vertex(at, solid);
+        for i in 0..=STEPS {
+            let a = i as f32 / STEPS as f32 * std::f32::consts::TAU;
+            let dir = Vec2::angled(a);
+            mesh.colored_vertex(at + dir * inner, solid);
+            mesh.colored_vertex(at + dir * outer, Color32::TRANSPARENT);
+        }
+        for i in 0..STEPS {
+            let (a, b) = (1 + i * 2, 3 + i * 2);
+            mesh.add_triangle(0, a, b);
+            mesh.add_triangle(a, a + 1, b);
+            mesh.add_triangle(a + 1, b + 1, b);
+        }
+        painter.add(mesh);
+        painter.circle_stroke(at, outer, Stroke::new(1.0_f32, Color32::WHITE));
+        let label = format!("Size: {:.0} px\nHardness: {:.0}%", self.brush_size, self.brush_hardness * 100.0);
+        let font = egui::FontId::proportional(13.0);
+        let text = painter.layout_no_wrap(label, font, Color32::WHITE);
+        let pos = at + Vec2::new(outer + 12.0, -text.size().y / 2.0);
+        painter.rect_filled(Rect::from_min_size(pos, text.size()).expand(5.0), 3.0, Color32::from_black_alpha(200));
+        painter.galley(pos, text, Color32::WHITE);
     }
 
     fn handle_free_transform(

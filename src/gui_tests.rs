@@ -436,3 +436,52 @@ fn layer_style_title_bar_drags_the_dialog() {
     let moved = h.state().style_editor.as_ref().unwrap().position().unwrap();
     assert!((moved - Pos2::new(340.0, 170.0)).length() < 2.0, "{moved:?}");
 }
+
+#[test]
+fn alt_drag_changes_brush_size_and_hardness_without_painting() {
+    for mouse in [PointerButton::Primary, PointerButton::Secondary] {
+        let mut h = app("brush_resize");
+        h.state_mut().tool = ToolKind::Brush;
+        (h.state_mut().brush_size, h.state_mut().brush_hardness) = (20.0, 0.5);
+        let from = at(&h, 100.0, 100.0);
+        let to = from + Vec2::new(30.0, 40.0);
+        h.input_mut().modifiers = Modifiers::ALT;
+        move_to(&mut h, from);
+        for (pos, pressed) in [(from, true), (to, false)] {
+            move_to(&mut h, pos);
+            h.input_mut().events.push(Event::PointerButton { pos, button: mouse, pressed, modifiers: Modifiers::ALT });
+            h.step();
+        }
+        steps(&mut h);
+        assert_eq!(h.state().brush_size, 25.0);
+        assert!((h.state().brush_hardness - 0.7).abs() < 0.001);
+        assert!(h.state().brush_resize.is_none());
+        assert_eq!(px(&mut h, 100, 100), WHITE);
+    }
+}
+
+#[test]
+fn alt_right_drag_left_and_up_shrinks_and_softens_within_limits() {
+    // Start size, drag, then expected size (start * 2^(dx / 100), within 1..=500) and hardness.
+    for (start, delta, size, hardness) in [
+        (60.0, Vec2::new(-10.0, -40.0), 56.0, 0.3),
+        (60.0, Vec2::new(-100.0, 0.0), 30.0, 0.5),
+        (2.0, Vec2::new(-140.0, -150.0), 1.0, 0.05),
+        (400.0, Vec2::new(90.0, 150.0), 500.0, 1.0),
+    ] {
+        let mut h = app("brush_shrink");
+        h.state_mut().tool = ToolKind::Brush;
+        (h.state_mut().brush_size, h.state_mut().brush_hardness) = (start, 0.5);
+        let from = at(&h, 150.0, 150.0);
+        h.input_mut().modifiers = Modifiers::ALT;
+        move_to(&mut h, from);
+        for (pos, pressed) in [(from, true), (from + delta, false)] {
+            move_to(&mut h, pos);
+            h.input_mut().events.push(Event::PointerButton { pos, button: PointerButton::Secondary, pressed, modifiers: Modifiers::ALT });
+            h.step();
+        }
+        steps(&mut h);
+        assert_eq!(h.state().brush_size, size);
+        assert!((h.state().brush_hardness - hardness).abs() < 0.001);
+    }
+}
