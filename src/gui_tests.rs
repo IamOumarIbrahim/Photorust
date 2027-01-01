@@ -2241,3 +2241,47 @@ fn an_open_warp_hides_the_task_bar_and_offers_apply_and_cancel() {
     assert!(h.query_by_label("Apply (Enter)").is_some());
     assert!(h.query_by_label("Cancel (Esc)").is_some());
 }
+
+#[test]
+fn pen_clicks_make_a_closed_path_and_ctrl_enter_selects_inside_it() {
+    let mut h = app("pen");
+    key(&mut h, Key::P, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Pen);
+    for p in [(40.0, 40.0), (160.0, 40.0), (100.0, 160.0), (40.0, 40.0)] {
+        drag(&mut h, p, p);
+    }
+    let path = h.state().engine.active.as_ref().unwrap().path.clone().unwrap();
+    assert_eq!((path.anchors.len(), path.closed), (3, true));
+    key(&mut h, Key::Enter, Modifiers::CTRL);
+    let inside = |h: &App, x, y| h.state().engine.active.as_ref().unwrap().selection.as_ref().map_or(0, |s| s.coverage(x, y));
+    assert_eq!((inside(&h, 100, 60), inside(&h, 40, 150)), (255, 0));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().engine.active.as_ref().unwrap().path.is_none());
+}
+
+fn anchor(h: &App, i: usize) -> [[i32; 2]; 3] {
+    let a = h.state().engine.active.as_ref().unwrap().path.as_ref().unwrap().anchors[i];
+    [Some(a.point), a.handle_in, a.handle_out].map(|p| p.unwrap_or([-1.0, -1.0]).map(|v| v.round() as i32))
+}
+
+#[test]
+fn pen_drag_pulls_mirrored_handles_and_an_anchor_can_be_moved() {
+    let mut h = app("pen_curve");
+    key(&mut h, Key::P, Modifiers::NONE);
+    drag(&mut h, (40.0, 100.0), (70.0, 60.0));
+    assert_eq!(anchor(&h, 0), [[40, 100], [10, 140], [70, 60]]);
+    drag(&mut h, (40.0, 100.0), (60.0, 100.0));
+    assert_eq!(anchor(&h, 0), [[60, 100], [30, 140], [90, 60]]);
+    key(&mut h, Key::Backspace, Modifiers::NONE);
+    assert!(h.state().engine.active.as_ref().unwrap().path.is_none());
+}
+
+#[test]
+fn pen_puts_the_anchor_under_the_pointer_in_a_flipped_view() {
+    let mut h = app("pen_flip");
+    key(&mut h, Key::P, Modifiers::NONE);
+    h.state_mut().view_flip = true;
+    steps(&mut h);
+    drag(&mut h, (40.0, 40.0), (40.0, 40.0));
+    assert_eq!(anchor(&h, 0)[0], [160, 40]);
+}

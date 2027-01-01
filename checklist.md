@@ -54,7 +54,7 @@ A box is ticked only when a test passes for it.
 - [x] History panel steps are clickable, with named steps
 - [x] Adjustment layers: Levels, Curves, Hue/Saturation, Invert, Desaturate
 - [x] Type: wrapping text boxes, drawn by dragging the Type tool (rotation works through Free Transform); no resize handles yet
-- [ ] Pen and Paths
+- [x] Pen and Paths: one work path, straight and curved sides, path to selection (set_path, path_to_selection, clear_path commands); no Paths panel, handle editing, path saving or other pen tools
 - [x] Warp: custom 4 by 4 mesh (warp command); no presets (cylinder and others) or splits; masks do not bend
 - [x] Channels panel shows real channels (view with Ctrl+2 to 5)
 

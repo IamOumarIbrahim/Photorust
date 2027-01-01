@@ -46,6 +46,8 @@ pub enum PhotoRustError {
     ChannelExists,
     #[error("The layer is locked")]
     LayerLocked,
+    #[error("The path encloses nothing")]
+    EmptyPath,
     #[error("Rasterize the type layer first (Layer > Rasterize Type)")]
     TypeLayer,
     #[error("The shape lies outside the layer")]

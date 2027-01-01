@@ -744,3 +744,27 @@ fn warp_moves_the_picture_along_its_mesh() {
     let far = vec![[9000.0, 0.0]; 16];
     assert!(err(&mut s, json!({"cmd":"warp","points":far})).contains("8192"));
 }
+
+#[test]
+fn a_pen_path_becomes_a_selection_with_straight_and_curved_sides() {
+    let dir = temp("path");
+    let mut s = session(&dir);
+    ok(&mut s, json!({"cmd":"create","name":"p","width":64,"height":64,"background":[255,255,255,255]}));
+    let layer = ok(&mut s, json!({"cmd":"add_layer"}))["id"].clone();
+    assert!(err(&mut s, json!({"cmd":"path_to_selection"})).contains("path"));
+    assert!(err(&mut s, json!({"cmd":"set_path","anchors":[{"point":[1,1]}]})).contains("2"));
+    assert!(err(&mut s, json!({"cmd":"set_path","anchors":[{"point":[0,0]},{"point":[200000,0]}]})).contains("100000"));
+    // A flat bottom at y 32 and a curve above it that peaks at y 14.
+    ok(&mut s, json!({"cmd":"set_path","closed":true,"anchors":[
+        {"point":[16,32],"out":[16,8]},
+        {"point":[48,32],"in":[48,8]}]}));
+    ok(&mut s, json!({"cmd":"path_to_selection"}));
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[255,0,0]}));
+    let path = dir.join("p.png");
+    ok(&mut s, json!({"cmd":"preview","path":path,"overwrite":true}));
+    let picture = image::open(path).unwrap().to_rgb8();
+    let (red, white) = ([255, 0, 0], [255, 255, 255]);
+    assert_eq!([(32, 20), (32, 30), (32, 12), (32, 36), (10, 30)].map(|(x, y)| picture.get_pixel(x, y).0), [red, red, white, white, white]);
+    ok(&mut s, json!({"cmd":"clear_path"}));
+    assert!(err(&mut s, json!({"cmd":"path_to_selection"})).contains("path"));
+}

@@ -47,6 +47,12 @@ pub enum Command {
     RestoreSnapshot { name: String },
     /// Selects a box of canvas pixels; `x1` and `y1` are outside it.
     SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Replaces the work path. An anchor is `{"point":[x,y],"in":[x,y],"out":[x,y]}`;
+    /// without `in` or `out` that side is straight.
+    SetPath { anchors: Vec<crate::path::Anchor>, #[serde(default)] closed: bool },
+    ClearPath {},
+    /// Selects the inside of the work path.
+    PathToSelection {},
     /// Keeps the selection as an alpha channel; replies with its `name`.
     SaveSelection { #[serde(default)] name: Option<String> },
     LoadSelection { name: String },
@@ -251,6 +257,26 @@ impl Session {
                     a.selection = Some(crate::canvas::Selection::shape(x0, y0, x1, y1, false));
                 }
             }
+            Command::SetPath { anchors, closed } => {
+                self.document()?;
+                if !(2..=crate::path::MAX_ANCHORS).contains(&anchors.len()) {
+                    return Err(format!("A path needs 2 to {} anchors", crate::path::MAX_ANCHORS));
+                }
+                let mut values = anchors.iter().flat_map(|a| [Some(a.point), a.handle_in, a.handle_out].into_iter().flatten().flatten());
+                if values.any(|v| v.abs() > MAX_COORDINATE as f32) {
+                    return Err("Coordinates must be within 100000".to_string());
+                }
+                if let Some(a) = self.engine.active.as_mut() {
+                    a.path = Some(crate::path::VectorPath { anchors, closed });
+                }
+            }
+            Command::ClearPath {} => {
+                self.document()?;
+                if let Some(a) = self.engine.active.as_mut() {
+                    a.path = None;
+                }
+            }
+            Command::PathToSelection {} => self.engine.select_path().map_err(text)?,
             Command::SaveSelection { name } => {
                 let name = self.engine.save_selection(name).map_err(text)?;
                 return Ok(json!({ "name": name }));

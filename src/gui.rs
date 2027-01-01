@@ -67,6 +67,8 @@ mod view_turn;
 mod compare;
 #[path = "warp_ui.rs"]
 mod warp_ui;
+#[path = "pen_ui.rs"]
+mod pen_ui;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -346,6 +348,7 @@ pub struct PhotoRustApp {
     view_flip: bool,
     compare: Option<compare::Compare>,
     warp: Option<warp_ui::Warping>,
+    pen_drag: Option<pen_ui::PenDrag>,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
     /// Font list search text and class.
@@ -527,6 +530,7 @@ impl PhotoRustApp {
             view_flip: false,
             compare: None,
             warp: None,
+            pen_drag: None,
             tiled: false,
             font_search: Default::default(),
             layer_angle: 0.0,
@@ -1404,6 +1408,24 @@ impl PhotoRustApp {
 
         let typing = ctx.wants_keyboard_input();
 
+        // With the Pen, these keys work on the path while there is one.
+        if !typing && self.tool == ToolKind::Pen && self.engine.active.as_ref().is_some_and(|a| a.path.is_some()) {
+            if ctx.input(|i| i.key_pressed(egui::Key::Enter)) {
+                self.path_to_selection();
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+                if let Some(a) = self.engine.active.as_mut() {
+                    a.path = None;
+                }
+                return;
+            }
+            if ctx.input(|i| i.key_pressed(egui::Key::Backspace) && i.modifiers.is_none()) {
+                self.remove_last_anchor();
+                return;
+            }
+        }
+
         let (ctrl, alt, shift) = ctx.input(|i| {
             (
                 i.modifiers.ctrl || i.modifiers.command,
@@ -1643,6 +1665,8 @@ impl PhotoRustApp {
                 self.select_tool(ToolKind::CloneStamp);
             } else if pressed(egui::Key::J) {
                 self.select_tool(if ctx.input(|i| i.modifiers.shift) { ToolKind::Healing } else { ToolKind::Remove });
+            } else if pressed(egui::Key::P) {
+                self.select_tool(ToolKind::Pen);
             } else if pressed(egui::Key::T) {
                 self.select_tool(ToolKind::Type);
             } else if pressed(egui::Key::B) {
@@ -2083,6 +2107,16 @@ impl PhotoRustApp {
                             );
                         }
                         ToolKind::Crop => self.crop_options(ui),
+                        ToolKind::Pen => {
+                            if ui.button("Make Selection").on_hover_text("Ctrl+Enter").clicked() {
+                                self.path_to_selection();
+                            }
+                            if ui.button("Clear Path").on_hover_text("Esc").clicked()
+                                && let Some(a) = self.engine.active.as_mut()
+                            {
+                                a.path = None;
+                            }
+                        }
                         ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                             self.marquee_options(ui);
                         }
@@ -2193,7 +2227,7 @@ impl PhotoRustApp {
             [Group(&[ToolKind::Remove, ToolKind::Healing]), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Group(&[ToolKind::Gradient, ToolKind::Fill]), Group(&[ToolKind::Smudge, ToolKind::Blur, ToolKind::Sharpen])],
-            [Group(&[ToolKind::Dodge, ToolKind::Burn, ToolKind::Sponge]), Later(Glyph::Pen, "Pen")],
+            [Group(&[ToolKind::Dodge, ToolKind::Burn, ToolKind::Sponge]), Tool(ToolKind::Pen, "Pen (P): click for corners, drag for curves")],
             [Tool(ToolKind::Type, "Type (T)"), Later(Glyph::PathSelect, "Path Selection")],
             [Shapes, Group(&[ToolKind::Hand, ToolKind::RotateView])],
             [Tool(ToolKind::Zoom, "Zoom (Z)"), Later(Glyph::More, "More tools")],
@@ -2661,6 +2695,10 @@ impl PhotoRustApp {
                 ch,
                 &to_canvas,
             );
+        }
+
+        if self.tool == ToolKind::Pen {
+            self.draw_path(&clipped_painter, canvas_rect, turn);
         }
 
         // Draw dashed layer bounds when Move tool has "Show Transform Controls" checked
@@ -3268,6 +3306,7 @@ impl PhotoRustApp {
             ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
             ToolKind::CloneStamp | ToolKind::Healing | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
             ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
+            ToolKind::Pen => self.handle_pen(response, to_canvas),
             ToolKind::Gradient => self.handle_gradient(response, painter, canvas_rect, pointer_pos.map(&to_canvas)),
             ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => self.handle_toning(response, pointer_pos.map(&to_canvas)),
         }
@@ -3990,6 +4029,7 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
         ToolKind::CloneStamp => draw_glyph(painter, c, Glyph::Stamp, col),
         ToolKind::Healing => draw_glyph(painter, c, Glyph::Healing, col),
         ToolKind::Type => draw_glyph(painter, c, Glyph::Type, col),
+        ToolKind::Pen => draw_glyph(painter, c, Glyph::Pen, col),
         ToolKind::Zoom => {
             painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.5, s);
             painter.line_segment(

@@ -39,6 +39,7 @@ pub enum ToolKind {
     Blur,
     Sharpen,
     Smudge,
+    Pen,
 }
 
 impl ToolKind {
@@ -88,6 +89,7 @@ impl ToolKind {
             ToolKind::Blur => "Blur",
             ToolKind::Sharpen => "Sharpen",
             ToolKind::Smudge => "Smudge",
+            ToolKind::Pen => "Pen (P)",
         }
     }
 }

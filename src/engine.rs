@@ -95,6 +95,8 @@ pub struct ActiveProject {
     /// Saved selections (alpha channels).
     pub channels: Vec<Layer>,
     pub guides: Vec<Guide>,
+    /// The Pen tool's work path. Not saved and not an undo step.
+    pub path: Option<crate::path::VectorPath>,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
@@ -384,6 +386,7 @@ impl RustEngine {
             snapshots: Vec::new(),
             snapshots_made: 0,
             guides: Vec::new(),
+            path: None,
             channels: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
@@ -466,6 +469,7 @@ impl RustEngine {
             snapshots_made: 0,
             channels,
             guides,
+            path: None,
             redo_stack: Vec::new(),
             layer_counter,
             task: None,
@@ -827,6 +831,15 @@ impl RustEngine {
             crate::warp::warp(layer, &src, bounds, mesh, cw, ch);
             active.mark_dirty();
         }
+        Ok(())
+    }
+
+    /// Selects the pixels inside the work path; an open path is closed by a straight side.
+    pub fn select_path(&mut self) -> Result<()> {
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let points = active.path.as_ref().map(|p| p.flatten()).unwrap_or_default();
+        let size = (active.meta.width as usize, active.meta.height as usize);
+        active.selection = Some(crate::selection::polygon(&points, size).ok_or(PhotoRustError::EmptyPath)?);
         Ok(())
     }
 

@@ -1,5 +1,6 @@
 pub mod brush;
 pub mod warp;
+pub mod path;
 pub mod canvas;
 pub mod command;
 pub mod config;

@@ -14,6 +14,7 @@ A lightweight desktop photo & layered canvas editor built with Rust and `eframe`
 - **Adjustments & Filters**: Brightness, Contrast, Saturation, Hue, Posterize, Threshold, Grayscale, Invert, Box Blur, Flip H/V.
 - **Undo / Redo**: configurable history depth from `config.toml`.
 - **Warp** (Edit > Warp): bend a pixel layer by dragging 16 mesh points; Enter applies, Esc cancels. No preset shapes or splits yet, and a layer mask does not bend with it.
+- **Pen** (P): click for corners, drag for curves, click the first point to close. Drag a point to move it, Backspace removes the last one, Ctrl+Enter selects inside the path, Esc clears it. One path per document; it is not saved, not an undo step, and does not follow crop or resize. No handle editing after drawing and no Paths panel.
 - **Import / Export**: open or import PNG, JPEG, WebP, TIFF, BMP and GIF (first frame) (larger images keep their full size; the part outside the canvas is hidden, and Move or Free Transform brings it back); export to the same formats (transparency becomes white in JPEG). Drag image files onto the window to add layers.
 - **Persistent Layout**: panel visibility, grid overlay, and dark/light theme saved to TOML config. View → Snap to Canvas (`snap` in the config) turns snapping on or off.
 - **Full UML Lifecycle**: Launch → Create/Open → Edit/Save (with timestamp) → Close Project (confirm + save prompt) → Close App (check active project + clean engine shutdown).
