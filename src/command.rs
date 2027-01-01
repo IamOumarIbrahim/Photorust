@@ -52,6 +52,10 @@ pub enum Command {
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Maps the active layer's colors through a 3D .cube file.
+    ColorLookup { path: PathBuf },
+    /// Straightens the area between four corners, clockwise from the top left.
+    PerspectiveCrop { corners: [(f32, f32); 4] },
     /// Replaces the work path. An anchor is `{"point":[x,y],"in":[x,y],"out":[x,y]}`;
     /// without `in` or `out` that side is straight.
     SetPath { anchors: Vec<crate::path::Anchor>, #[serde(default)] closed: bool },
@@ -284,6 +288,8 @@ impl Session {
                 let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
                 a.selection = Some(found.ok_or("No subject stands out in that box")?);
             }
+            Command::ColorLookup { path } => self.engine.color_lookup(&path).map_err(text)?,
+            Command::PerspectiveCrop { corners } => self.engine.perspective_crop(corners).map_err(text)?,
             Command::SelectRect { x0, y0, x1, y1 } => {
                 self.document()?;
                 if x1 <= x0 || y1 <= y0 {

@@ -919,3 +919,44 @@ fn a_jpeg_is_written_progressive_only_when_asked() {
         assert!(read.get_pixel(5, 5).0.iter().all(|&v| v > 250));
     }
 }
+
+#[test]
+fn color_lookup_maps_colors_through_a_cube_file() {
+    let dir = temp("lut");
+    let mut s = session(&dir);
+    doc_on(&mut s, [200, 100, 0, 255]);
+    // A two-step table that inverts; red changes fastest.
+    let mut cube = String::from("TITLE \"invert\"\nLUT_3D_SIZE 2\n");
+    for i in 0..8 {
+        cube += &format!("{} {} {}\n", 1 - (i & 1), 1 - (i >> 1 & 1), 1 - (i >> 2 & 1));
+    }
+    let (good, bad) = (dir.join("invert.cube"), dir.join("bad.cube"));
+    std::fs::write(&good, cube).unwrap();
+    std::fs::write(&bad, "LUT_3D_SIZE 2\n0 0 0\n").unwrap();
+    assert!(err(&mut s, json!({"cmd":"color_lookup","path":bad})).contains("complete"));
+    ok(&mut s, json!({"cmd":"color_lookup","path":good}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [55, 155, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [200, 100, 0, 255]);
+}
+
+#[test]
+fn perspective_crop_makes_the_marked_area_the_canvas() {
+    let dir = temp("perspective");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, red_box(&bg));
+    let crop = |c: [[i32; 2]; 4]| json!({"cmd":"perspective_crop","corners":c});
+    assert!(err(&mut s, crop([[4, 4], [20, 20], [20, 4], [4, 20]])).contains("corners"));
+    ok(&mut s, crop([[4, 4], [20, 4], [20, 20], [4, 20]]));
+    let size = ok(&mut s, json!({"cmd":"preview","path":dir.join("c.png")}));
+    assert_eq!([&size["width"], &size["height"]], [16, 16]);
+    assert_eq!(pixel(&mut s, &dir, 0, 0), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 15, 15), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    // A slanted area takes the length of its longest sides.
+    ok(&mut s, crop([[10, 0], [30, 0], [40, 30], [0, 30]]));
+    let size = ok(&mut s, json!({"cmd":"preview","path":dir.join("d.png")}));
+    assert_eq!([&size["width"], &size["height"]], [40, 32]);
+}

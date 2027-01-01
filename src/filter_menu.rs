@@ -64,6 +64,10 @@ impl PhotoRustApp {
             }
             let (fg, bg) = (self.fg_color, self.bg_color);
             self.filter_item(ui, Filter::GradientMap([fg[0], fg[1], fg[2]], [bg[0], bg[1], bg[2]]), "");
+            if ui.button("Color Lookup…").clicked() {
+                ui.close_menu();
+                self.open_native_file_dialog(super::FileDialogKind::Lut);
+            }
             self.filter_item(ui, Filter::Invert, "Ctrl+I");
             self.filter_item(ui, Filter::Desaturate, "Ctrl+Shift+U");
         });
@@ -143,6 +147,11 @@ impl PhotoRustApp {
                         && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
                     {
                         preview_box(ui, layer, &mut d.zoom);
+                    }
+                    if matches!(d.filter, Filter::CameraRaw(_))
+                        && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
+                    {
+                        super::extras_ui::rgb_histogram(ui, &layer.pixels);
                     }
                     if let Filter::Levels(black, gamma, white) = &mut d.filter {
                         levels_controls(ui, &histogram(&d.original, d.mask), d.mask, [black, white], gamma, &mut d.output);

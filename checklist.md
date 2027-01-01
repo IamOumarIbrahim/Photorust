@@ -109,7 +109,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Smart filters (133; needs Smart Objects)
 - [x] Alt+click a mask to view it on the canvas (135)
 - [x] Rotate View angle field and Reset View (136; extends Rotate View)
-- [ ] Brush preset picker (137; extends Brush tips)
+- [x] Brush preset picker (137; extends Brush tips) 0.43.0: Presets menu with eight fixed brushes; no search, folders or saved presets.
 - [x] Grain adjustment layer: amount, size, roughness (138)
 - [x] Font picker with search and classes (139): classes are guessed from the font name; no favourites or samples
 - [ ] Smart Object file name and size (140, replaces 98)
@@ -120,9 +120,9 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Customize the save format list (145; extends Save format options)
 - [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154)
 - [ ] Camera Raw glow: style, range, spread, warmth, direction (147)
-- [ ] Camera Raw info panel and histogram readout (148)
+- [ ] Camera Raw info panel and histogram readout (148) Update 0.43.0: RGB histogram done; info panel and readout missing.
 - [ ] Camera Raw floating histogram and scope menu (150, 151)
-- [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152)
+- [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152) Update 0.43.0: Crop and Perspective Crop done; Slice missing.
 - [x] Alpha channels: view, and save selection as channel (155)
 
 ## Batch 9: screens 156 to 196 (100 tricks video)
@@ -133,11 +133,11 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
-- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done.
+- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done. Update 0.43.0: Color Lookup loads a .cube file onto the layer; not an adjustment layer, no built-in tables.
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)
 - [x] On-canvas brush size display and color picker (167, 180, verify)
-- [ ] Perspective crop with grid (168; extends Crop tool flyout)
+- [x] Perspective crop with grid (168; extends Crop tool flyout) 0.43.0: click four corners, Enter; plain pixel layers only.
 - [ ] Select and Mask workspace (172; same item as in Batch 6)
 - [x] Noise gradient type (161; extends Gradient editor): randomize, roughness, restrict and transparency; no per-channel ranges
 - [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing.

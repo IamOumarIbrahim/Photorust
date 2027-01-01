@@ -2317,3 +2317,22 @@ fn the_object_and_quick_selection_tools_select_by_dragging() {
     drag(&mut h, middle, (middle.0 + 3.0, middle.1));
     assert_eq!(found(&h), Some(object));
 }
+
+#[test]
+fn a_brush_preset_and_the_perspective_crop_tool_work() {
+    let mut h = app("presets_perspective");
+    h.state_mut().apply_brush_preset(6);
+    assert!(h.state().brush_square);
+    assert_eq!((h.state().brush_size, h.state().brush_hardness), (30.0, 1.0));
+    h.state_mut().tool = ToolKind::PerspectiveCrop;
+    for (x, y) in [(40.0, 40.0), (140.0, 40.0), (140.0, 100.0), (40.0, 100.0)] {
+        let p = at(&h, x, y);
+        move_to(&mut h, p);
+        button(&mut h, p, true);
+        button(&mut h, p, false);
+        steps(&mut h);
+    }
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let size = h.state().engine.active.as_ref().map(|a| (a.meta.width, a.meta.height)).unwrap();
+    assert!(size.0.abs_diff(100) <= 1 && size.1.abs_diff(60) <= 1, "{size:?}");
+}

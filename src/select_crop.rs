@@ -440,6 +440,10 @@ impl PhotoRustApp {
             self.close_polygon();
         } else if self.tool == ToolKind::PolygonLasso && pressed(egui::Key::Escape) {
             self.selecting.points.clear();
+        } else if self.tool == ToolKind::PerspectiveCrop && pressed(egui::Key::Enter) {
+            self.apply_perspective();
+        } else if self.tool == ToolKind::PerspectiveCrop && pressed(egui::Key::Escape) {
+            self.perspective.clear();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Enter) {
             self.apply_crop();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Escape) {

@@ -1187,7 +1187,7 @@ impl RustEngine {
     }
 
     /// Like `ensure_unlocked`, for edits that only change pixels: the Background allows those.
-    fn ensure_paintable(&self) -> Result<()> {
+    pub(crate) fn ensure_paintable(&self) -> Result<()> {
         match self.active.as_ref().and_then(|a| a.current_layer()) {
             Some(l) if l.pixels_locked() => Err(PhotoRustError::LayerLocked),
             Some(l) if l.text.is_some() => Err(PhotoRustError::TypeLayer),

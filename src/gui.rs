@@ -71,6 +71,8 @@ mod warp_ui;
 mod pen_ui;
 #[path = "timelapse_ui.rs"]
 mod timelapse_ui;
+#[path = "extras_ui.rs"]
+mod extras_ui;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -224,6 +226,7 @@ enum FileDialogKind {
     Open,
     SaveAs,
     Timelapse,
+    Lut,
 }
 
 #[derive(Debug)]
@@ -435,6 +438,8 @@ pub struct PhotoRustApp {
     export_dialog: Option<export_as::ExportDialog>,
     export_quality: u8,
     export_progressive: bool,
+    /// Corners marked with the Perspective Crop tool, in canvas pixels.
+    perspective: Vec<(f32, f32)>,
     export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
@@ -600,6 +605,7 @@ impl PhotoRustApp {
             export_dialog: None,
             export_quality: 90,
             export_progressive: false,
+            perspective: Vec::new(),
             export_extension: None,
             mask_edit: None,
             tone: Default::default(),
@@ -1224,6 +1230,7 @@ impl PhotoRustApp {
         thread::spawn(move || {
             let path = match kind {
                 FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
+                FileDialogKind::Lut => run_lut_dialog(),
                 FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::Timelapse => {
                     let title = match kind {
                         FileDialogKind::SaveAs => "Save As",
@@ -1266,6 +1273,10 @@ impl PhotoRustApp {
                 FileDialogKind::Open => self.open_image_file(&path, ctx),
                 FileDialogKind::SaveAs => self.save_as(path),
                 FileDialogKind::Timelapse => self.export_timelapse_to(path),
+                FileDialogKind::Lut => match self.engine.color_lookup(&path) {
+                    Ok(()) => self.force_full_upload = true,
+                    Err(e) => self.set_status(e.to_string(), true),
+                },
                 FileDialogKind::Import => match self.engine.import_image_as_layer(&path) {
                     Ok(_) => {
                         self.force_full_upload = true;
@@ -2034,6 +2045,7 @@ impl PhotoRustApp {
 
                     match self.tool {
                         ToolKind::Brush | ToolKind::Eraser => {
+                            self.brush_picker(ui);
                             // Exponential (logarithmic) brush size slider!
                             ui.label("Size:");
                             ui.add(
@@ -2053,7 +2065,6 @@ impl PhotoRustApp {
                             ui.add(percent_slider(&mut self.brush_flow));
                             ui.label("Smoothing:");
                             ui.add(egui::Slider::new(&mut self.brush_smoothing, 0.0..=1.0).custom_formatter(|v, _| format!("{:.0}%", v * 100.0)).custom_parser(|s| s.trim().trim_end_matches('%').parse::<f64>().ok().map(|v| v / 100.0)));
-                            ui.checkbox(&mut self.brush_square, "Square tip");
                         }
                         ToolKind::Gradient => {
                             ui.label("Opacity:");
@@ -2123,6 +2134,9 @@ impl PhotoRustApp {
                             );
                         }
                         ToolKind::Crop => self.crop_options(ui),
+                        ToolKind::PerspectiveCrop => {
+                            ui.label("Click four corners clockwise from the top left, then press Enter. Esc clears.");
+                        }
                         ToolKind::Pen => {
                             if ui.button("Make Selection").on_hover_text("Ctrl+Enter").clicked() {
                                 self.path_to_selection();
@@ -2239,7 +2253,7 @@ impl PhotoRustApp {
         const ROWS: [[RailItem; 2]; 10] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Group(&[ToolKind::MagicWand, ToolKind::QuickSelect, ToolKind::ObjectSelect])],
-            [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
+            [Group(&[ToolKind::Crop, ToolKind::PerspectiveCrop]), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Group(&[ToolKind::Remove, ToolKind::Healing]), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Group(&[ToolKind::Gradient, ToolKind::Fill]), Group(&[ToolKind::Smudge, ToolKind::Blur, ToolKind::Sharpen])],
@@ -2700,6 +2714,8 @@ impl PhotoRustApp {
             // The drag belongs to the view or to the brush settings.
         } else if self.transform.is_some() {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
+        } else if self.tool == ToolKind::PerspectiveCrop {
+            self.handle_perspective(&response, &clipped_painter, &to_canvas, &to_screen);
         } else if self.tool == ToolKind::Crop {
             self.handle_crop(&response, &clipped_painter, canvas_rect, (cw, ch));
         } else {
@@ -3315,7 +3331,7 @@ impl PhotoRustApp {
                     }
                 }
             }
-            ToolKind::Hand | ToolKind::RotateView | ToolKind::Crop => {}
+            ToolKind::Hand | ToolKind::RotateView | ToolKind::Crop | ToolKind::PerspectiveCrop => {}
             ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
@@ -4042,7 +4058,10 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
                 painter.circle_filled(c + Vec2::new(x, y), 1.2, col);
             }
         }
-        ToolKind::Crop => {
+        ToolKind::Crop | ToolKind::PerspectiveCrop => {
+            if tool == ToolKind::PerspectiveCrop {
+                painter.line_segment([c + Vec2::new(-9.0, 9.0), c + Vec2::new(9.0, -9.0)], s);
+            }
             for pts in [[(-5.0, -9.0), (-5.0, 5.0), (9.0, 5.0)], [(-9.0, -5.0), (5.0, -5.0), (5.0, 9.0)]] {
                 painter.add(egui::Shape::line(pts.map(|(x, y)| c + Vec2::new(x, y)).to_vec(), s));
             }
@@ -4197,6 +4216,20 @@ fn extract_partial_image(full_rgba: &[u8], full_w: usize, rect: DirtyRect) -> Co
         }
     }
     ColorImage::from_rgba_unmultiplied([pw, ph], &pixels)
+}
+
+fn run_lut_dialog() -> Option<PathBuf> {
+    let start = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
+    let picked = Command::new("kdialog")
+        .arg("--getopenfilename")
+        .arg(&start)
+        .arg("3D LUT (*.cube)")
+        .output()
+        .or_else(|_| Command::new("zenity").args(["--file-selection", "--file-filter=3D LUT | *.cube"]).output())
+        .ok()
+        .filter(|out| out.status.success())?;
+    let path = String::from_utf8_lossy(&picked.stdout).trim().to_string();
+    (!path.is_empty()).then(|| PathBuf::from(path))
 }
 
 fn run_open_dialog() -> Option<PathBuf> {
