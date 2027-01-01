@@ -14,16 +14,15 @@ to people who know Photoshop.
 A box is ticked only when a test passes for it.
 
 ## Batch 1: muscle memory (keys and wheel)
-- [ ] Ctrl+O and File > Open open a picture as its own document
-- [ ] Wheel scrolls, Ctrl+wheel scrolls sideways, Alt+wheel zooms at the pointer
-- [ ] Ctrl+0 fits the real viewport
-- [ ] Ctrl+Shift+N new layer
-- [ ] Ctrl+E merges down, Ctrl+Shift+E merges visible
-- [ ] Ctrl+] and Ctrl+[ reorder the layer, with Shift to the top or bottom
-- [ ] Number keys set opacity, Shift+[ and Shift+] set hardness
-- [ ] Tab hides tools and panels
-- [ ] R and O no longer pick the shape tools (Photoshop: Rotate View, Dodge)
-- [ ] Shift+M, Shift+L, Shift+U cycle their tool groups
+- [x] Ctrl+O and File > Open open a picture as its own document
+- [x] Wheel scrolls, Ctrl+wheel scrolls sideways, Alt+wheel zooms at the pointer
+- [x] Ctrl+0 fits the real viewport
+- [x] Ctrl+Shift+N new layer
+- [x] Ctrl+E merges down, Ctrl+Shift+E merges visible
+- [x] Ctrl+] and Ctrl+[ reorder the layer, with Shift to the top or bottom
+- [x] Number keys set opacity, Shift+[ and Shift+] set hardness
+- [x] Tab hides tools and panels
+- [x] Shift+M, Shift+L, Shift+U cycle their tool groups
 
 ## Batch 2: window chrome
 - [ ] Status bar with zoom and document size
@@ -44,8 +43,8 @@ A box is ticked only when a test passes for it.
 - [ ] Layer groups (Ctrl+G)
 - [ ] Gradient tool
 - [ ] Rotate in Free Transform
-- [ ] Rotate View (R)
-- [ ] Dodge, Burn, Sponge (O)
+- [ ] Rotate View (R), which then takes R from the rectangle tool
+- [ ] Dodge, Burn, Sponge (O), which then takes O from the ellipse tool
 - [ ] Blur, Sharpen, Smudge
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing

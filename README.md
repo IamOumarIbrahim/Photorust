@@ -50,6 +50,16 @@ cargo install --path . --force
 | `Alt` + drag (left or right button) | Brush/eraser size (sideways, doubles or halves every 100 px) and hardness (up softer, down harder) |
 | `Shift` + drag corner | Free Transform without keeping the ratio |
 | `Ctrl+S` | Save project |
+| `Ctrl+O` | Open a picture |
+| Wheel / `Ctrl`+wheel / `Alt`+wheel | Scroll / scroll sideways / zoom at the pointer |
+| `Ctrl+0` / `Ctrl+1` | Fit on screen / 100% |
+| `Ctrl+Shift+N` | New layer |
+| `Ctrl+E` / `Ctrl+Shift+E` | Merge down / merge visible |
+| `Ctrl+[` / `Ctrl+]` | Move layer down / up (`Shift`: to the end) |
+| `0`-`9` | Opacity of the brush or layer |
+| `Shift+[` / `Shift+]` | Brush hardness |
+| `Tab` | Hide or show tools and panels |
+| `Shift+M` / `Shift+L` / `Shift+U` | Cycle marquee / lasso / shape tools |
 | `Ctrl+Z` / `Ctrl+Y` | Undo / Redo |
 | `Ctrl+W` | Close current project |
 | `Ctrl+Q` | Quit application |

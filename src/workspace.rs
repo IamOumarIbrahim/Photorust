@@ -167,7 +167,7 @@ impl PhotoRustApp {
             style.tab.inactive.text_color = gray(170);
             style.tab.inactive.outline_color = gray(66);
         }
-        if !self.layout.show_layers_panel {
+        if !self.layout.show_layers_panel || self.panels_hidden {
             self.render_canvas_viewport(ui);
             return;
         }

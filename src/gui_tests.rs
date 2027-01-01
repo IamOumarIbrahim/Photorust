@@ -831,3 +831,122 @@ fn new_document_window_is_dragged_by_its_title_bar() {
     steps(&mut h);
     assert!(place(&h).min.distance(before.min) > 20.0, "{before:?} {:?}", place(&h));
 }
+
+fn layer_count(h: &App) -> usize {
+    h.state().engine.active.as_ref().unwrap().layers.len()
+}
+
+fn active_index(h: &App) -> usize {
+    h.state().engine.active.as_ref().unwrap().active_layer
+}
+
+const CTRL_SHIFT: Modifiers = Modifiers { shift: true, ..Modifiers::COMMAND };
+
+#[test]
+fn layer_keys_add_arrange_and_merge_as_in_photoshop() {
+    let mut h = app("layer_keys");
+    key(&mut h, Key::N, CTRL_SHIFT);
+    key(&mut h, Key::N, CTRL_SHIFT);
+    assert_eq!((layer_count(&h), active_index(&h)), (3, 2));
+    key(&mut h, Key::OpenBracket, Modifiers::COMMAND);
+    assert_eq!(active_index(&h), 1);
+    key(&mut h, Key::CloseBracket, CTRL_SHIFT);
+    assert_eq!(active_index(&h), 2);
+    key(&mut h, Key::E, Modifiers::COMMAND);
+    assert_eq!((layer_count(&h), active_index(&h)), (2, 1));
+    key(&mut h, Key::E, CTRL_SHIFT);
+    assert_eq!(layer_count(&h), 1);
+}
+
+#[test]
+fn number_keys_set_layer_or_brush_opacity() {
+    let mut h = app("opacity_keys");
+    key(&mut h, Key::V, Modifiers::NONE);
+    key(&mut h, Key::Num5, Modifiers::NONE);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers[0].opacity, 0.5);
+    key(&mut h, Key::B, Modifiers::NONE);
+    key(&mut h, Key::Num3, Modifiers::NONE);
+    assert!((h.state().brush_opacity - 0.3).abs() < 1e-6);
+    key(&mut h, Key::Num0, Modifiers::NONE);
+    assert_eq!(h.state().brush_opacity, 1.0);
+}
+
+#[test]
+fn tab_hides_and_restores_the_panels_without_saving_that() {
+    let mut h = app("tab");
+    key(&mut h, Key::Tab, Modifiers::NONE);
+    assert!(h.state().panels_hidden);
+    assert!(h.state().layout.show_tools_panel);
+    key(&mut h, Key::Tab, Modifiers::NONE);
+    assert!(!h.state().panels_hidden);
+}
+
+fn wheel(h: &mut App, notches: f32, modifiers: Modifiers) {
+    let pos = at(h, 100.0, 100.0);
+    move_to(h, pos);
+    h.input_mut().modifiers = modifiers;
+    h.input_mut().events.push(Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, notches),
+        modifiers,
+    });
+    h.step();
+    h.input_mut().modifiers = Modifiers::NONE;
+    steps(h);
+}
+
+#[test]
+fn wheel_scrolls_and_only_alt_wheel_zooms_at_the_pointer() {
+    let mut h = app("wheel");
+    let zoom = h.state().zoom;
+    wheel(&mut h, 1.0, Modifiers::NONE);
+    assert_eq!(h.state().zoom, zoom);
+    assert!(h.state().pan.y > 0.0 && h.state().pan.x == 0.0);
+    wheel(&mut h, 1.0, Modifiers::COMMAND);
+    assert!(h.state().pan.x > 0.0);
+    let before = at(&h, 50.0, 60.0);
+    move_to(&mut h, before);
+    h.input_mut().events.push(Event::MouseWheel {
+        unit: eframe::egui::MouseWheelUnit::Line,
+        delta: Vec2::new(0.0, 1.0),
+        modifiers: Modifiers::ALT,
+    });
+    steps(&mut h);
+    assert!(h.state().zoom > zoom);
+    assert!(at(&h, 50.0, 60.0).distance(before) < 1.0);
+}
+
+#[test]
+fn ctrl_0_fits_the_canvas_to_the_viewport() {
+    let mut h = app("fit");
+    key(&mut h, Key::Num0, Modifiers::COMMAND);
+    let shown = 200.0 * h.state().zoom;
+    let room = h.state().viewport_size;
+    assert!((shown - (room.min_elem() - 40.0)).abs() < 1.0);
+}
+
+#[test]
+fn ctrl_o_asks_to_save_before_opening_over_a_document() {
+    let mut h = app("open_key");
+    key(&mut h, Key::O, Modifiers::COMMAND);
+    assert!(matches!(h.state().dialog, Dialog::ConfirmCloseProject { then: AfterClose::Open }));
+}
+
+#[test]
+fn shift_letters_cycle_the_tool_groups() {
+    let mut h = app("cycle");
+    let shift = Modifiers::SHIFT;
+    key(&mut h, Key::U, Modifiers::NONE);
+    let first = h.state().tool;
+    key(&mut h, Key::U, shift);
+    assert_ne!(h.state().tool, first);
+    key(&mut h, Key::M, shift);
+    assert_eq!(h.state().tool, ToolKind::MarqueeRect);
+    key(&mut h, Key::M, shift);
+    assert_eq!(h.state().tool, ToolKind::MarqueeEllipse);
+    key(&mut h, Key::L, Modifiers::NONE);
+    key(&mut h, Key::L, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Lasso);
+    key(&mut h, Key::L, shift);
+    assert_eq!(h.state().tool, ToolKind::PolygonLasso);
+}

@@ -38,6 +38,8 @@ mod home;
 mod select_crop;
 #[path = "style_dialog.rs"]
 mod style_dialog;
+#[path = "shortcuts.rs"]
+mod shortcuts;
 
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
@@ -189,6 +191,7 @@ struct FileDialogResult {
 enum AfterClose {
     Projects,
     NewProject,
+    Open,
     Exit,
 }
 
@@ -300,6 +303,12 @@ pub struct PhotoRustApp {
 
     #[cfg(test)]
     canvas_rect: Rect,
+
+    /// Size of the canvas area in the last frame, for Fit on Screen.
+    viewport_size: Vec2,
+    /// Tab hides the tools and panels without changing the saved workspace.
+    panels_hidden: bool,
+    tab_used: bool,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -412,6 +421,10 @@ impl PhotoRustApp {
             file_dialog_rx: None,
             #[cfg(test)]
             canvas_rect: Rect::NOTHING,
+
+            viewport_size: Vec2::ZERO,
+            panels_hidden: false,
+            tab_used: false,
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -798,6 +811,9 @@ impl PhotoRustApp {
                 if then == AfterClose::Exit {
                     self.perform_stop_engine_and_exit(ctx);
                 } else {
+                    if then == AfterClose::Open {
+                        self.open_native_file_dialog(FileDialogKind::Open);
+                    }
                     self.screen = if then == AfterClose::NewProject {
                         Screen::CanvasPicker
                     } else {
@@ -1014,12 +1030,19 @@ impl PhotoRustApp {
             self.dialog = Dialog::ConfirmCloseApp;
             return;
         }
-        if ctrl && pressed(egui::Key::N) && self.screen != Screen::CanvasPicker {
+        if ctrl && !shift && pressed(egui::Key::O) && !typing {
+            self.open_picture();
+            return;
+        }
+        if ctrl && !shift && pressed(egui::Key::N) && self.screen != Screen::CanvasPicker {
             self.new_project();
             return;
         }
 
         if self.screen != Screen::Editor || typing {
+            return;
+        }
+        if self.handle_parity_keys(ctx) {
             return;
         }
         let direct = [
@@ -1049,8 +1072,7 @@ impl PhotoRustApp {
             return;
         }
         if ctrl && pressed(egui::Key::Num0) {
-            self.zoom = self.fit_zoom_for_default();
-            self.pan = Vec2::ZERO;
+            self.fit_on_screen();
             self.set_status("Zoom: Fit to screen", false);
             return;
         }
@@ -1187,8 +1209,9 @@ impl PhotoRustApp {
             } else if pressed(egui::Key::M) {
                 self.select_tool(self.last_marquee_tool);
             } else if pressed(egui::Key::L) {
-                let next = if self.tool == ToolKind::Lasso { ToolKind::PolygonLasso } else { ToolKind::Lasso };
-                self.select_tool(next);
+                if !matches!(self.tool, ToolKind::Lasso | ToolKind::PolygonLasso) {
+                    self.select_tool(ToolKind::Lasso);
+                }
             } else if pressed(egui::Key::W) {
                 self.select_tool(ToolKind::MagicWand);
             } else if pressed(egui::Key::C) {
@@ -1258,6 +1281,10 @@ impl PhotoRustApp {
                         if ui.button("Save\tCtrl+S").clicked() {
                             ui.close_menu();
                             self.perform_save();
+                        }
+                        if ui.button("Open...\tCtrl+O").clicked() {
+                            ui.close_menu();
+                            self.open_picture();
                         }
                         if ui.button("Import Image...").clicked() {
                             ui.close_menu();
@@ -1402,8 +1429,7 @@ impl PhotoRustApp {
                             self.zoom = (self.zoom / 1.25).max(0.05);
                         }
                         if ui.button("Fit on Screen\tCtrl+0").clicked() {
-                            self.zoom = self.fit_zoom_for_default();
-                            self.pan = Vec2::ZERO;
+                            self.fit_on_screen();
                         }
                         if ui.button("100%\tCtrl+1").clicked() {
                             self.zoom = 1.0;
@@ -1442,7 +1468,7 @@ impl PhotoRustApp {
             });
 
         // 2. Photoshop-style Horizontal Tool Options Bar
-        if self.layout.show_options_bar {
+        if self.layout.show_options_bar && !self.panels_hidden {
         egui::TopBottomPanel::top("ps_options_bar")
             .frame(
                 egui::Frame::side_top_panel(&ctx.style())
@@ -1569,7 +1595,7 @@ impl PhotoRustApp {
         }
 
         // 4. Left Narrow Vertical Tool Rail (Photoshop style, ~48px wide)
-        if self.layout.show_tools_panel {
+        if self.layout.show_tools_panel && !self.panels_hidden {
             let side = if self.layout.tools_on_right { egui::panel::Side::Right } else { egui::panel::Side::Left };
             egui::SidePanel::new(side, "ps_tool_rail")
                 .resizable(false)
@@ -1839,14 +1865,7 @@ impl PhotoRustApp {
 
         let response = ui.allocate_rect(viewport_rect, Sense::click_and_drag());
 
-        // Scroll wheel zooms canvas
-        if response.hovered() {
-            let scroll = ui.input(|i| i.raw_scroll_delta.y);
-            if scroll.abs() > 0.1 {
-                let factor = if scroll > 0.0 { 1.1 } else { 1.0 / 1.1 };
-                self.zoom = (self.zoom * factor).clamp(0.05, 16.0);
-            }
-        }
+        self.handle_wheel(ui, &response, viewport_rect);
 
         // Space + drag pans with any tool, without touching the image.
         let space = ui.input(|i| i.key_down(egui::Key::Space)) && !ui.ctx().wants_keyboard_input() && self.text_session.is_none();
@@ -2878,6 +2897,14 @@ impl eframe::App for PhotoRustApp {
         self.render_color_picker(ctx);
         self.render_preferences(ctx);
         self.render_dialogs(ctx);
+        // Tab toggled the panels, so it must not also move keyboard focus.
+        if std::mem::take(&mut self.tab_used) {
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        }
     }
 }
 

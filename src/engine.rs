@@ -540,6 +540,33 @@ impl RustEngine {
         self.merge(false)
     }
 
+    /// Merges the active layer into the one below it.
+    pub fn merge_down(&mut self) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let top = active.active_layer;
+        let (Some(below), Some(upper)) = (top.checked_sub(1).and_then(|i| active.layers.get(i)), active.layers.get(top))
+        else {
+            return Ok(());
+        };
+        if below.pixels_locked() || upper.pixels_locked() {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        if !below.visible || !upper.visible {
+            return Ok(());
+        }
+        let (name, locked, background) = (below.name.clone(), below.locked, below.background);
+        self.push_undo_snapshot();
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        let (w, h) = (active.meta.width, active.meta.height);
+        let mut merged = Layer::new_transparent(active.next_layer_id(), name, w, h);
+        merged.pixels = composite_layers(w, h, &active.layers[top - 1..=top]);
+        (merged.locked, merged.background) = (locked, background);
+        active.layers.splice(top - 1..=top, [merged]);
+        active.active_layer = top - 1;
+        active.mark_dirty();
+        Ok(())
+    }
+
     /// Merges everything into one background layer; hidden layers are discarded.
     pub fn flatten(&mut self) -> Result<()> {
         self.merge(true)
