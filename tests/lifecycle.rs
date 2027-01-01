@@ -202,3 +202,31 @@ fn layout_config_persistence_and_validation() {
         .unwrap_err();
     assert!(matches!(err, PhotoRustError::InvalidCanvasSize { .. }));
 }
+
+#[test]
+fn deleted_projects_can_be_restored_or_purged() {
+    use photorust::canvas::Layer;
+    use photorust::projects::{ProjectMeta, ProjectsStore};
+
+    let root = std::env::temp_dir().join(format!("photorust_trash_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = ProjectsStore::new(root.clone());
+    let now = chrono::Utc::now();
+    let meta = ProjectMeta { id: "a".into(), name: "A".into(), width: 2, height: 2, background: [255; 4], layer_count: 1, created_at: now, updated_at: now };
+    let layer = Layer::new_filled("l".into(), "Background".into(), 2, 2, [255; 4]);
+    store.add_project(&meta, &[layer]).unwrap();
+
+    assert!(store.purge_project("a").is_err(), "a live project cannot be purged");
+    store.trash_project("a").unwrap();
+    assert!(store.read_projects_list().unwrap().is_empty());
+    assert_eq!(store.read_deleted_list().unwrap().len(), 1);
+    store.restore_project("a").unwrap();
+    assert_eq!(store.load_project("a").unwrap().1.len(), 1);
+    assert!(store.read_deleted_list().unwrap().is_empty());
+    store.trash_project("a").unwrap();
+    store.purge_project("a").unwrap();
+    assert!(store.read_deleted_list().unwrap().is_empty());
+    assert!(!root.join("data").join("a").exists());
+    assert!(store.restore_project("a").is_err());
+    let _ = std::fs::remove_dir_all(root);
+}

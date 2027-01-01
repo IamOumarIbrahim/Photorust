@@ -9,13 +9,15 @@ use eframe::egui::{
     TextureOptions, Vec2, ViewportCommand,
 };
 
-use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, default_presets, snap_delta};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, snap_delta};
 use crate::config::LayoutConfig;
 use crate::engine::RustEngine;
 use crate::projects::ProjectMeta;
 
 #[path = "layers_panel.rs"]
 mod layers_panel;
+#[path = "new_doc.rs"]
+mod new_doc;
 #[path = "workspace.rs"]
 mod workspace;
 #[path = "home.rs"]
@@ -228,6 +230,7 @@ pub struct PhotoRustApp {
     new_bg_rgb: [u8; 3],
     new_bg_transparent: bool,
     canvas_error: Option<String>,
+    new_doc: new_doc::NewDoc,
 
     // Editor state (Photoshop FG/BG defaults: Black / White)
     tool: ToolKind,
@@ -336,6 +339,7 @@ impl PhotoRustApp {
             new_bg_rgb: [default_bg[0], default_bg[1], default_bg[2]],
             new_bg_transparent: default_bg[3] == 0,
             canvas_error: None,
+            new_doc: Default::default(),
             tool: ToolKind::Brush,
             last_shape_tool: ToolKind::Rect,
             fg_color: [0, 0, 0, 255],
@@ -1161,233 +1165,6 @@ impl PhotoRustApp {
         }
     }
 
-    fn render_canvas_picker(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::top("canvas_picker_header").show(ctx, |ui| {
-            ui.add_space(6.0);
-            ui.horizontal(|ui| {
-                if ui.button("← Back to Projects").clicked() {
-                    self.screen = Screen::Projects;
-                }
-                ui.separator();
-                ui.heading("Select Canvas");
-            });
-            ui.add_space(6.0);
-        });
-
-        egui::CentralPanel::default().show(ctx, |ui| {
-            egui::ScrollArea::vertical().show(ui, |ui| {
-                ui.add_space(12.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("Project Name:").strong());
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.new_name)
-                            .desired_width(340.0)
-                            .hint_text("Enter project name"),
-                    );
-                });
-
-                ui.add_space(16.0);
-                ui.label(
-                    RichText::new("Canvas Presets (click anywhere on a card)")
-                        .strong()
-                        .size(15.0),
-                );
-                ui.add_space(8.0);
-
-                let presets = default_presets();
-                ui.horizontal_wrapped(|ui| {
-                    ui.spacing_mut().item_spacing = Vec2::new(12.0, 12.0);
-                    for preset in presets {
-                        let selected =
-                            self.new_width == preset.width && self.new_height == preset.height;
-                        let card_size = Vec2::new(205.0, 108.0);
-                        let (rect, resp) = ui.allocate_exact_size(card_size, Sense::click());
-                        let resp = resp.on_hover_cursor(CursorIcon::PointingHand);
-
-                        let fill = if selected {
-                            ui.visuals().selection.bg_fill
-                        } else if resp.hovered() {
-                            ui.visuals().widgets.hovered.bg_fill
-                        } else {
-                            ui.visuals().faint_bg_color
-                        };
-                        let border_color = if selected {
-                            Color32::from_rgb(56, 189, 248)
-                        } else if resp.hovered() {
-                            ui.visuals().widgets.hovered.fg_stroke.color
-                        } else {
-                            ui.visuals().widgets.noninteractive.bg_stroke.color
-                        };
-
-                        ui.painter().rect_filled(rect, 8.0, fill);
-                        ui.painter().rect_stroke(
-                            rect,
-                            8.0,
-                            Stroke::new(if selected { 2.0_f32 } else { 1.0_f32 }, border_color),
-                            egui::StrokeKind::Inside,
-                        );
-
-                        let aspect = preset.width as f32 / preset.height as f32;
-                        let (pw, ph) = if aspect >= 1.0 {
-                            (34.0, (34.0 / aspect).max(14.0))
-                        } else {
-                            ((30.0 * aspect).max(14.0), 30.0)
-                        };
-                        let preview_rect = Rect::from_center_size(
-                            Pos2::new(rect.right() - 28.0, rect.top() + 30.0),
-                            Vec2::new(pw, ph),
-                        );
-                        ui.painter().rect_stroke(
-                            preview_rect,
-                            2.0,
-                            Stroke::new(
-                                1.5_f32,
-                                if selected {
-                                    Color32::WHITE
-                                } else {
-                                    Color32::from_gray(150)
-                                },
-                            ),
-                            egui::StrokeKind::Inside,
-                        );
-
-                        let text_color = if selected {
-                            ui.visuals().strong_text_color()
-                        } else {
-                            ui.visuals().text_color()
-                        };
-                        let inner = rect.shrink2(Vec2::new(14.0, 12.0));
-                        ui.painter().text(
-                            Pos2::new(inner.left(), inner.top() + 2.0),
-                            egui::Align2::LEFT_TOP,
-                            &preset.name,
-                            egui::FontId::proportional(15.0),
-                            text_color,
-                        );
-                        ui.painter().text(
-                            Pos2::new(inner.left(), inner.top() + 28.0),
-                            egui::Align2::LEFT_TOP,
-                            format!("{} × {} px", preset.width, preset.height),
-                            egui::FontId::monospace(12.0),
-                            text_color,
-                        );
-                        ui.painter().text(
-                            Pos2::new(inner.left(), inner.top() + 52.0),
-                            egui::Align2::LEFT_TOP,
-                            &preset.description,
-                            egui::FontId::proportional(11.5),
-                            ui.visuals().weak_text_color(),
-                        );
-                        if selected {
-                            ui.painter().text(
-                                Pos2::new(inner.left(), inner.bottom()),
-                                egui::Align2::LEFT_BOTTOM,
-                                "Selected",
-                                egui::FontId::proportional(11.0),
-                                Color32::from_rgb(56, 189, 248),
-                            );
-                        }
-
-                        if resp.clicked() {
-                            self.new_width = preset.width;
-                            self.new_height = preset.height;
-                        }
-                    }
-                });
-
-                ui.add_space(20.0);
-                ui.separator();
-                ui.add_space(14.0);
-                ui.label(
-                    RichText::new("Custom Dimensions & Background")
-                        .strong()
-                        .size(15.0),
-                );
-                ui.add_space(10.0);
-
-                egui::Grid::new("custom_canvas_grid")
-                    .num_columns(2)
-                    .spacing([18.0, 12.0])
-                    .show(ui, |ui| {
-                        ui.label("Width (px):");
-                        ui.add(egui::DragValue::new(&mut self.new_width).range(16..=8192));
-                        ui.end_row();
-
-                        ui.label("Height (px):");
-                        ui.add(egui::DragValue::new(&mut self.new_height).range(16..=8192));
-                        ui.end_row();
-
-                        ui.label("Background:");
-                        ui.horizontal(|ui| {
-                            if ui
-                                .selectable_label(!self.new_bg_transparent, "  Solid Color  ")
-                                .on_hover_cursor(CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                self.new_bg_transparent = false;
-                            }
-                            if ui
-                                .selectable_label(self.new_bg_transparent, "  Transparent  ")
-                                .on_hover_cursor(CursorIcon::PointingHand)
-                                .clicked()
-                            {
-                                self.new_bg_transparent = true;
-                            }
-
-                            ui.add_space(8.0);
-                            if self.new_bg_transparent {
-                                let (chk_rect, _) = ui.allocate_exact_size(
-                                    Vec2::new(34.0, 22.0),
-                                    Sense::hover(),
-                                );
-                                draw_checkerboard(ui.painter(), chk_rect, 6.0);
-                                ui.painter().rect_stroke(
-                                    chk_rect,
-                                    3.0,
-                                    Stroke::new(1.0_f32, Color32::from_gray(120)),
-                                    egui::StrokeKind::Inside,
-                                );
-                                ui.label(RichText::new("No background (alpha)").weak().size(12.0));
-                            } else {
-                                ui.color_edit_button_srgb(&mut self.new_bg_rgb);
-                                ui.label(
-                                    RichText::new(format!(
-                                        "#{:02X}{:02X}{:02X}",
-                                        self.new_bg_rgb[0], self.new_bg_rgb[1], self.new_bg_rgb[2]
-                                    ))
-                                    .weak()
-                                    .size(12.0),
-                                );
-                            }
-                        });
-                        ui.end_row();
-                    });
-
-                if let Some(err) = &self.canvas_error {
-                    ui.add_space(10.0);
-                    ui.colored_label(Color32::from_rgb(239, 68, 68), err);
-                }
-
-                ui.add_space(24.0);
-                ui.horizontal(|ui| {
-                    if ui
-                        .button(RichText::new("  Create & Open Canvas  ").strong().size(15.0))
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.create_project_from_picker(ctx);
-                    }
-                    if ui
-                        .button("Cancel")
-                        .on_hover_cursor(CursorIcon::PointingHand)
-                        .clicked()
-                    {
-                        self.screen = Screen::Projects;
-                    }
-                });
-            });
-        });
-    }
 
     fn render_editor_screen(&mut self, ctx: &egui::Context) {
         self.ensure_canvas_texture(ctx);
@@ -2880,7 +2657,7 @@ impl PhotoRustApp {
                     .default_pos(ctx.screen_rect().center())
                     .show(ctx, |ui| {
                         ui.label(format!(
-                            "Permanently delete \"{name}\"? This cannot be undone."
+                            "Move \"{name}\" to Deleted? You can restore it from there."
                         ));
                         ui.add_space(12.0);
                         ui.horizontal(|ui| {
@@ -2892,10 +2669,10 @@ impl PhotoRustApp {
                                 )
                                 .clicked()
                             {
-                                match self.engine.projects.delete_project(&id) {
+                                match self.engine.projects.trash_project(&id) {
                                     Ok(()) => {
                                         self.refresh_projects();
-                                        self.set_status(format!("Deleted \"{name}\""), false);
+                                        self.set_status(format!("Moved \"{name}\" to Deleted"), false);
                                     }
                                     Err(e) => self.set_status(e.to_string(), true),
                                 }

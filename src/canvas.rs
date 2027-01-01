@@ -104,69 +104,6 @@ impl Selection {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CanvasPreset {
-    pub name: String,
-    pub category: String,
-    pub width: u32,
-    pub height: u32,
-    pub description: String,
-}
-
-pub fn default_presets() -> Vec<CanvasPreset> {
-    vec![
-        CanvasPreset {
-            name: "HD Canvas".into(),
-            category: "Screen".into(),
-            width: 1280,
-            height: 720,
-            description: "16:9 standard workspace".into(),
-        },
-        CanvasPreset {
-            name: "Full HD".into(),
-            category: "Screen".into(),
-            width: 1920,
-            height: 1080,
-            description: "1080p wallpaper & photo".into(),
-        },
-        CanvasPreset {
-            name: "Square".into(),
-            category: "Social".into(),
-            width: 1080,
-            height: 1080,
-            description: "1:1 post or avatar".into(),
-        },
-        CanvasPreset {
-            name: "Portrait".into(),
-            category: "Social".into(),
-            width: 1080,
-            height: 1350,
-            description: "4:5 vertical post".into(),
-        },
-        CanvasPreset {
-            name: "Social Banner".into(),
-            category: "Social".into(),
-            width: 1200,
-            height: 630,
-            description: "Open Graph & header".into(),
-        },
-        CanvasPreset {
-            name: "A4 Compact".into(),
-            category: "Print".into(),
-            width: 1240,
-            height: 1754,
-            description: "150 DPI A4 document".into(),
-        },
-        CanvasPreset {
-            name: "Pixel Art".into(),
-            category: "Design".into(),
-            width: 256,
-            height: 256,
-            description: "Small crisp sprite sheet".into(),
-        },
-    ]
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CanvasSpec {
     pub name: String,
     pub width: u32,

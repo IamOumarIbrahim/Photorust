@@ -186,6 +186,60 @@ impl ProjectsStore {
         Ok(())
     }
 
+    /// Projects in Deleted, most recently deleted last. Their files stay on disk.
+    pub fn read_deleted_list(&self) -> Result<Vec<ProjectMeta>> {
+        let path = self.root.join("deleted.json");
+        if !path.exists() {
+            return Ok(Vec::new());
+        }
+        Ok(serde_json::from_str(&fs::read_to_string(path)?)?)
+    }
+
+    fn write_deleted(&self, list: &[ProjectMeta]) -> Result<()> {
+        fs::create_dir_all(&self.root)?;
+        let path = self.root.join("deleted.json");
+        let tmp = path.with_extension("json.tmp");
+        fs::write(&tmp, serde_json::to_string_pretty(list)?)?;
+        fs::rename(&tmp, path)?;
+        Ok(())
+    }
+
+    /// Moves a project to Deleted. It is listed there before it leaves the index, so a crash cannot lose it.
+    pub fn trash_project(&self, id: &str) -> Result<()> {
+        let mut list = self.read_projects_list()?;
+        let pos = list.iter().position(|p| p.id == id).ok_or_else(|| PhotoRustError::ProjectNotFound(id.to_string()))?;
+        let mut deleted = self.read_deleted_list()?;
+        deleted.retain(|p| p.id != id);
+        deleted.push(list.remove(pos));
+        self.write_deleted(&deleted)?;
+        self.write_index(&list)
+    }
+
+    pub fn restore_project(&self, id: &str) -> Result<()> {
+        let mut deleted = self.read_deleted_list()?;
+        let pos = deleted.iter().position(|p| p.id == id).ok_or_else(|| PhotoRustError::ProjectNotFound(id.to_string()))?;
+        let mut list = self.read_projects_list()?;
+        list.retain(|p| p.id != id);
+        list.push(deleted.remove(pos));
+        self.write_index(&list)?;
+        self.write_deleted(&deleted)
+    }
+
+    /// Removes a project in Deleted for good.
+    pub fn purge_project(&self, id: &str) -> Result<()> {
+        let mut deleted = self.read_deleted_list()?;
+        let before = deleted.len();
+        deleted.retain(|p| p.id != id);
+        if deleted.len() == before {
+            return Err(PhotoRustError::ProjectNotFound(id.to_string()));
+        }
+        let dir = self.project_dir(id);
+        if dir.exists() {
+            fs::remove_dir_all(dir)?;
+        }
+        self.write_deleted(&deleted)
+    }
+
     pub fn rename_project(&self, id: &str, new_name: &str) -> Result<ProjectMeta> {
         let mut list = self.read_projects_list()?;
         let item = list

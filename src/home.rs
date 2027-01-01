@@ -43,6 +43,7 @@ enum Page {
     Home,
     Learn,
     Files,
+    Deleted,
 }
 
 #[derive(Default, PartialEq, Clone, Copy)]
@@ -65,6 +66,8 @@ pub(super) struct HomeState {
     list_view: bool,
     hide_suggestions: bool,
     tip: usize,
+    /// Project waiting for a second click on "Delete forever".
+    purge: Option<String>,
     /// Preview per project id, remembered with the save it was made from.
     previews: HashMap<String, (DateTime<Utc>, Option<TextureHandle>)>,
 }
@@ -211,6 +214,10 @@ impl PhotoRustApp {
                         });
                         return;
                     }
+                    if self.home.page == Page::Deleted {
+                        self.deleted(ui);
+                        return;
+                    }
                     if self.home.page == Page::Home {
                         self.suggestions(ui);
                     }
@@ -244,8 +251,54 @@ impl PhotoRustApp {
         if nav(ui, "Your files", self.home.page == Page::Files, true) {
             self.home.page = Page::Files;
         }
-        for label in ["Shared with you", "Cloud photos", "Deleted"] {
+        if nav(ui, "Deleted", self.home.page == Page::Deleted, true) {
+            self.home.page = Page::Deleted;
+            self.home.purge = None;
+        }
+        for label in ["Shared with you", "Cloud photos"] {
             nav(ui, label, false, false);
+        }
+    }
+
+    fn deleted(&mut self, ui: &mut egui::Ui) {
+        ui.heading("Deleted");
+        ui.add_space(10.0);
+        let list = match self.engine.projects.read_deleted_list() {
+            Ok(list) => list,
+            Err(e) => {
+                ui.label(format!("Could not read Deleted: {e}"));
+                return;
+            }
+        };
+        if list.is_empty() {
+            ui.label(RichText::new("Nothing here.").weak());
+        }
+        for p in list.iter().rev() {
+            ui.horizontal(|ui| {
+                ui.label(RichText::new(&p.name).strong());
+                ui.label(RichText::new(format!("{} × {} px", p.width, p.height)).weak());
+                let mut result = None;
+                if ui.button("Restore").clicked() {
+                    result = Some((self.engine.projects.restore_project(&p.id), "Restored"));
+                }
+                let armed = self.home.purge.as_ref() == Some(&p.id);
+                let label = if armed { "Confirm: delete forever" } else { "Delete forever" };
+                if ui.button(RichText::new(label).color(Color32::from_rgb(239, 68, 68))).clicked() {
+                    if armed {
+                        result = Some((self.engine.projects.purge_project(&p.id), "Deleted forever"));
+                    } else {
+                        self.home.purge = Some(p.id.clone());
+                    }
+                }
+                match result {
+                    Some((Ok(()), done)) => {
+                        self.refresh_projects();
+                        self.set_status(format!("{done}: \"{}\"", p.name), false);
+                    }
+                    Some((Err(e), _)) => self.set_status(e.to_string(), true),
+                    None => {}
+                }
+            });
         }
     }
 
