@@ -90,6 +90,16 @@ impl PhotoRustApp {
             self.brush_hardness = (self.brush_hardness - 0.25).max(0.0);
         } else if !ctrl && !alt && (pressed(Key::CloseCurlyBracket) || (shift && pressed(Key::CloseBracket))) {
             self.brush_hardness = (self.brush_hardness + 0.25).min(1.0);
+        } else if !ctrl && shift && pressed(Key::G) {
+            let next = if self.tool == ToolKind::Gradient { ToolKind::Fill } else { ToolKind::Gradient };
+            self.select_tool(next);
+        } else if !ctrl && shift && pressed(Key::O) {
+            let next = match self.tool {
+                ToolKind::Dodge => ToolKind::Burn,
+                ToolKind::Burn => ToolKind::Sponge,
+                _ => ToolKind::Dodge,
+            };
+            self.select_tool(next);
         } else if !ctrl && shift && pressed(Key::M) {
             let next = if self.tool == ToolKind::MarqueeRect { ToolKind::MarqueeEllipse } else { ToolKind::MarqueeRect };
             self.select_tool(next);

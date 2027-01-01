@@ -44,6 +44,8 @@ mod shortcuts;
 mod image_size;
 #[path = "mask_ui.rs"]
 mod mask_ui;
+#[path = "tone_tools.rs"]
+mod tone_tools;
 
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
@@ -316,6 +318,9 @@ pub struct PhotoRustApp {
     size_dialog: Option<image_size::SizeDialog>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
+    tone: tone_tools::ToneState,
+    last_fill_tool: ToolKind,
+    last_tone_tool: ToolKind,
     #[cfg(test)]
     row_rects: Vec<Rect>,
 
@@ -434,6 +439,9 @@ impl PhotoRustApp {
             tab_used: false,
             size_dialog: None,
             mask_edit: None,
+            tone: Default::default(),
+            last_fill_tool: ToolKind::Gradient,
+            last_tone_tool: ToolKind::Dodge,
             #[cfg(test)]
             row_rects: Vec::new(),
             space_panning: false,
@@ -457,7 +465,16 @@ impl PhotoRustApp {
         self.status_is_error = is_error;
     }
 
+    fn remember_tool(&mut self, tool: ToolKind) {
+        match tool {
+            ToolKind::Fill | ToolKind::Gradient => self.last_fill_tool = tool,
+            ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge => self.last_tone_tool = tool,
+            _ => {}
+        }
+    }
+
     fn select_tool(&mut self, tool: ToolKind) {
+        self.remember_tool(tool);
         self.tool = tool;
         match tool {
             ToolKind::Rect | ToolKind::Ellipse => self.last_shape_tool = tool,
@@ -1249,15 +1266,13 @@ impl PhotoRustApp {
             } else if pressed(egui::Key::E) {
                 self.select_tool(ToolKind::Eraser);
             } else if pressed(egui::Key::G) {
-                self.select_tool(ToolKind::Fill);
+                self.select_tool(self.last_fill_tool);
             } else if pressed(egui::Key::I) {
                 self.select_tool(ToolKind::Eyedropper);
             } else if pressed(egui::Key::U) {
                 self.select_tool(self.last_shape_tool);
-            } else if pressed(egui::Key::R) {
-                self.select_tool(ToolKind::Rect);
             } else if pressed(egui::Key::O) {
-                self.select_tool(ToolKind::Ellipse);
+                self.select_tool(self.last_tone_tool);
             } else if pressed(egui::Key::H) {
                 self.select_tool(ToolKind::Hand);
             } else if pressed(egui::Key::Z) {
@@ -1525,6 +1540,19 @@ impl PhotoRustApp {
                             ui.label("Hardness:");
                             ui.add(percent_slider(&mut self.brush_hardness));
                         }
+                        ToolKind::Gradient => {
+                            ui.label("Opacity:");
+                            ui.add(percent_slider(&mut self.brush_opacity));
+                            ui.label("Foreground to background");
+                        }
+                        ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge => {
+                            ui.label("Size:");
+                            ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=500.0).logarithmic(true).suffix(" px"));
+                            ui.label(if self.tool == ToolKind::Sponge { "Flow:" } else { "Exposure:" });
+                            ui.add(percent_slider(&mut self.brush_opacity));
+                            ui.label("Hardness:");
+                            ui.add(percent_slider(&mut self.brush_hardness));
+                        }
                         ToolKind::Fill => {
                             ui.label("Tolerance:");
                             ui.add(egui::Slider::new(&mut self.fill_tolerance, 0..=120));
@@ -1650,7 +1678,7 @@ impl PhotoRustApp {
 
     fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
         use RailItem::{Later, Marquee, Shapes, Tool};
-        const ROWS: [[RailItem; 2]; 9] = [
+        const ROWS: [[RailItem; 2]; 11] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
@@ -1660,6 +1688,8 @@ impl PhotoRustApp {
             [Later(Glyph::Mixer, "Mixer Brush"), Later(Glyph::Pen, "Pen")],
             [Tool(ToolKind::Type, "Type (T)"), Later(Glyph::PathSelect, "Path Selection")],
             [Shapes, Tool(ToolKind::Hand, "Hand / Pan (H)")],
+            [Tool(ToolKind::Gradient, "Gradient (G)"), Tool(ToolKind::Dodge, "Dodge (O)")],
+            [Tool(ToolKind::Burn, "Burn (Shift+O)"), Tool(ToolKind::Sponge, "Sponge (Shift+O)")],
         ];
         let size = Vec2::splat(32.0);
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 1.0);
@@ -2259,7 +2289,7 @@ impl PhotoRustApp {
         let copying = self.tool == ToolKind::Move && alt_down;
         let stays = matches!(self.tool, ToolKind::Move);
         let blocked = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| if stays { l.locked } else { l.pixels_locked() || (l.text.is_some() && self.tool != ToolKind::Type) });
-        let masking = self.mask_target() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
+        let masking = self.mask_target() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser | ToolKind::Gradient);
         let blocked = blocked && !masking;
         if edits && !copying && blocked {
             if begins {
@@ -2577,6 +2607,8 @@ impl PhotoRustApp {
             ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
             ToolKind::CloneStamp | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
             ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
+            ToolKind::Gradient => self.handle_gradient(response, painter, canvas_rect, pointer_pos.map(&to_canvas)),
+            ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge => self.handle_toning(response, pointer_pos.map(&to_canvas)),
         }
     }
 
@@ -3121,6 +3153,25 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
             ];
             painter.add(egui::Shape::closed_line(bucket, s));
             painter.circle_filled(c + Vec2::new(7.5, 6.5), 2.3, col);
+        }
+        ToolKind::Gradient => {
+            let r = Rect::from_center_size(c, Vec2::new(15.0, 12.0));
+            for i in 0..5 {
+                let strip = Rect::from_min_size(r.min + Vec2::new(i as f32 * 3.0, 0.0), Vec2::new(3.0, 12.0));
+                painter.rect_filled(strip, 0.0, col.gamma_multiply(0.2 + 0.2 * i as f32));
+            }
+        }
+        ToolKind::Dodge => {
+            painter.circle_filled(c + Vec2::new(-2.0, -2.0), 5.0, col);
+            painter.line_segment([c + Vec2::new(1.0, 1.0), c + Vec2::new(8.0, 8.0)], s);
+        }
+        ToolKind::Burn => {
+            painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.0, s);
+            painter.line_segment([c + Vec2::new(1.0, 1.0), c + Vec2::new(8.0, 8.0)], s);
+        }
+        ToolKind::Sponge => {
+            painter.rect_stroke(Rect::from_center_size(c, Vec2::new(15.0, 10.0)), 4.0, s, egui::StrokeKind::Middle);
+            painter.circle_filled(c, 2.0, col);
         }
         ToolKind::Eyedropper => {
             painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(5.0, -5.0)], s);

@@ -103,6 +103,7 @@ fn brush_eraser_fill_picker_and_undo_redo() {
     let a = h.state_mut().engine.active.as_mut().unwrap().composite()[(100 * 200 + 100) * 4 + 3];
     assert_eq!(a, 0);
     key(&mut h, Key::G, Modifiers::NONE);
+    key(&mut h, Key::G, Modifiers::SHIFT);
     let p = at(&h, 10.0, 10.0);
     move_to(&mut h, p);
     button(&mut h, p, true);
@@ -118,10 +119,10 @@ fn brush_eraser_fill_picker_and_undo_redo() {
 #[test]
 fn shapes_draw_where_dragged() {
     let mut h = app("shapes");
-    key(&mut h, Key::R, Modifiers::NONE);
+    key(&mut h, Key::U, Modifiers::NONE);
     drag(&mut h, (20.0, 20.0), (80.0, 80.0));
     assert_eq!((px(&mut h, 21, 50), px(&mut h, 50, 50)), (BLACK, WHITE));
-    key(&mut h, Key::O, Modifiers::NONE);
+    key(&mut h, Key::U, Modifiers::SHIFT);
     h.state_mut().shape_filled = true;
     drag(&mut h, (100.0, 100.0), (180.0, 140.0));
     assert_eq!((px(&mut h, 140, 120), px(&mut h, 102, 102)), (BLACK, WHITE));
@@ -130,7 +131,7 @@ fn shapes_draw_where_dragged() {
 #[test]
 fn move_keeps_hidden_pixels_and_can_be_undone() {
     let mut h = app("move");
-    key(&mut h, Key::R, Modifiers::NONE);
+    key(&mut h, Key::U, Modifiers::NONE);
     h.state_mut().shape_filled = true;
     h.state_mut().engine.add_layer(None).unwrap();
     drag(&mut h, (10.0, 10.0), (40.0, 40.0));
@@ -146,7 +147,7 @@ fn move_keeps_hidden_pixels_and_can_be_undone() {
 #[test]
 fn free_transform_applies_and_undoes() {
     let mut h = app("transform");
-    key(&mut h, Key::R, Modifiers::NONE);
+    key(&mut h, Key::U, Modifiers::NONE);
     h.state_mut().shape_filled = true;
     h.state_mut().engine.add_layer(None).unwrap();
     drag(&mut h, (50.0, 50.0), (90.0, 90.0));
@@ -187,7 +188,7 @@ fn new_project_asks_before_closing_the_open_one() {
 }
 
 fn filled_square(h: &mut App) {
-    key(h, Key::R, Modifiers::NONE);
+    key(h, Key::U, Modifiers::NONE);
     h.state_mut().shape_filled = true;
     h.state_mut().engine.add_layer(None).unwrap();
     drag(h, (50.0, 50.0), (89.0, 89.0));
@@ -1121,4 +1122,39 @@ fn masks_adjustments_and_groups_survive_save_and_reopen() {
     assert_eq!(h.state_mut().engine.active.as_mut().unwrap().composite(), before);
     let a = h.state().engine.active.as_ref().unwrap();
     assert!(a.layers.iter().any(|l| l.group) && a.layers.iter().any(|l| l.adjustment.is_some()));
+}
+
+#[test]
+fn g_draws_a_gradient_from_foreground_to_background() {
+    let mut h = app("gradient");
+    key(&mut h, Key::G, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Gradient);
+    drag(&mut h, (0.0, 100.0), (199.0, 100.0));
+    let (left, mid, right) = (px(&mut h, 0, 10)[0], px(&mut h, 100, 10)[0], px(&mut h, 199, 10)[0]);
+    assert!(left < 5 && right > 250 && (100..155).contains(&mid), "{left} {mid} {right}");
+    key(&mut h, Key::G, Modifiers::SHIFT);
+    assert_eq!(h.state().tool, ToolKind::Fill);
+}
+
+#[test]
+fn o_tools_dodge_burn_and_sponge_once_per_stroke() {
+    let mut h = app("tones");
+    key(&mut h, Key::O, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Dodge);
+    (h.state_mut().brush_size, h.state_mut().brush_hardness) = (40.0, 1.0);
+    for (next, check) in [(ToolKind::Dodge, 0), (ToolKind::Burn, 1), (ToolKind::Sponge, 2)] {
+        while h.state().tool != next {
+            key(&mut h, Key::O, Modifiers::SHIFT);
+        }
+        h.state_mut().engine.fill_active_layer([160, 100, 60, 255]).unwrap();
+        h.state_mut().force_full_upload = true;
+        drag(&mut h, (100.0, 100.0), (110.0, 100.0));
+        let [r, g, b] = px(&mut h, 105, 100);
+        match check {
+            0 => assert!(r > 160 && g > 100 && b > 60),
+            1 => assert!(r < 160 && g < 100 && b < 60),
+            _ => assert!(r - b < 100 && r < 160 && b > 60),
+        }
+        assert_eq!(px(&mut h, 10, 10), [160, 100, 60]);
+    }
 }

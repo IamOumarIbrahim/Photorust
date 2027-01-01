@@ -113,6 +113,11 @@ impl ActiveProject {
 
     /// Undoes the parts of the last edit that fell outside the selection. Call after
     /// changing pixels of the active layer; `area` narrows the work to a brush dab.
+    /// A layer as it was when the latest undo step was taken.
+    pub fn layer_before_edit(&self, idx: usize) -> Option<&Layer> {
+        self.undo_stack.last().and_then(|s| s.layers.get(idx))
+    }
+
     pub fn clip_to_selection(&mut self, area: Option<DirtyRect>) {
         let idx = self.active_layer;
         let before = self.undo_stack.last().and_then(|s| s.layers.get(idx));

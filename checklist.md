@@ -42,10 +42,10 @@ A box is ticked only when a test passes for it.
 ## Batch 4: editing
 - [x] Layer masks
 - [x] Layer groups (Ctrl+G), one level deep
-- [ ] Gradient tool
+- [x] Gradient tool: linear, foreground to background
 - [ ] Rotate in Free Transform
 - [ ] Rotate View (R), which then takes R from the rectangle tool
-- [ ] Dodge, Burn, Sponge (O), which then takes O from the ellipse tool
+- [x] Dodge, Burn, Sponge (O); shapes are on U
 - [ ] Blur, Sharpen, Smudge
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing

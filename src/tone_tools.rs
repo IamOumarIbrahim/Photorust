@@ -1,0 +1,167 @@
+//! Gradient (G), and Dodge, Burn and Sponge (O).
+use eframe::egui::{self, Color32, Painter, Pos2, Rect, Stroke};
+
+use super::PhotoRustApp;
+use crate::canvas::{DirtyRect, Layer, ToolKind};
+use crate::mask::Mask;
+
+#[derive(Default)]
+pub(super) struct ToneState {
+    gradient_start: Option<Pos2>,
+    /// How strongly the current stroke has touched each pixel.
+    stroke: Option<Mask>,
+}
+
+/// One color pushed by Dodge, Burn or Sponge with strength `k` from 0 to 1.
+fn toned(tool: ToolKind, [r, g, b]: [u8; 3], k: f32) -> [u8; 3] {
+    let luma = 0.299 * f32::from(r) + 0.587 * f32::from(g) + 0.114 * f32::from(b);
+    [r, g, b].map(|v| {
+        let n = f32::from(v) / 255.0;
+        let out = match tool {
+            ToolKind::Dodge => n.powf(1.0 / (1.0 + k)) * 255.0,
+            ToolKind::Burn => n.powf(1.0 + k) * 255.0,
+            _ => f32::from(v) + (luma - f32::from(v)) * k,
+        };
+        out.round().clamp(0.0, 255.0) as u8
+    })
+}
+
+impl PhotoRustApp {
+    pub(super) fn handle_gradient(
+        &mut self,
+        response: &egui::Response,
+        painter: &Painter,
+        canvas: Rect,
+        pointer: Option<Pos2>,
+    ) {
+        let primary = egui::PointerButton::Primary;
+        if response.drag_started_by(primary) {
+            let origin = response.ctx.input(|i| i.pointer.press_origin());
+            let zoom = self.zoom;
+            self.tone.gradient_start = origin.map(|p| ((p - canvas.min) / zoom).to_pos2());
+        }
+        let (Some(start), Some(end)) = (self.tone.gradient_start, pointer) else { return };
+        if response.dragged_by(primary) {
+            let on_screen = |p: Pos2| canvas.min + p.to_vec2() * self.zoom;
+            painter.line_segment([on_screen(start), on_screen(end)], Stroke::new(1.0_f32, Color32::WHITE));
+        }
+        if response.drag_stopped() {
+            self.tone.gradient_start = None;
+            self.apply_gradient(start, end);
+        }
+    }
+
+    /// Foreground at `from` fading to background at `to`, over the layer or its mask.
+    pub(super) fn apply_gradient(&mut self, from: Pos2, to: Pos2) {
+        let along = to - from;
+        if along.length_sq() < 1.0 {
+            return;
+        }
+        let (fg, bg, opacity) = (self.fg_color, self.bg_color, self.brush_opacity);
+        let masking = self.mask_target();
+        self.engine.push_undo_snapshot();
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let (cw, ch) = (active.meta.width, active.meta.height);
+        let at = |x: i32, y: i32| {
+            let t = ((Pos2::new(x as f32 + 0.5, y as f32 + 0.5) - from).dot(along) / along.length_sq()).clamp(0.0, 1.0);
+            std::array::from_fn::<f32, 3, _>(|c| f32::from(fg[c]) + (f32::from(bg[c]) - f32::from(fg[c])) * t)
+        };
+        let selection = active.selection.clone();
+        let Some(layer) = active.current_layer_mut() else { return };
+        if masking {
+            if let Some(mask) = layer.mask.as_mut() {
+                for (x, y) in (0..ch as i32).flat_map(|y| (0..cw as i32).map(move |x| (x, y))) {
+                    let cover = f32::from(selection.as_ref().map_or(255, |s| s.coverage(x, y))) / 255.0 * opacity;
+                    let [r, g, b] = at(x, y);
+                    let gray = 0.299 * r + 0.587 * g + 0.114 * b;
+                    let old = f32::from(mask.coverage(x, y));
+                    mask.set(x, y, (old + (gray - old) * cover).round() as u8);
+                }
+            }
+        } else {
+            layer.cover(cw, ch, [0; 4]);
+            let (lx, ly) = (layer.x, layer.y);
+            for y in 0..ch as i32 {
+                for x in 0..cw as i32 {
+                    let (px, py) = ((x - lx) as u32, (y - ly) as u32);
+                    let old = layer.get_pixel(px, py);
+                    let (sa, da) = (opacity, f32::from(old[3]) / 255.0);
+                    let oa = sa + da * (1.0 - sa);
+                    let new = at(x, y);
+                    let mix = |c: usize| ((new[c] * sa + f32::from(old[c]) * da * (1.0 - sa)) / oa).round() as u8;
+                    layer.set_pixel(px, py, [mix(0), mix(1), mix(2), (oa * 255.0).round() as u8]);
+                }
+            }
+            active.clip_to_selection(None);
+        }
+        active.mark_dirty();
+        self.force_full_upload = true;
+    }
+
+    pub(super) fn handle_toning(&mut self, response: &egui::Response, pointer: Option<Pos2>) {
+        let primary = egui::PointerButton::Primary;
+        let starts = response.drag_started_by(primary) || response.clicked_by(primary);
+        if let Some(at) = pointer
+            && (starts || (response.dragged_by(primary) && self.is_painting))
+        {
+            if starts {
+                self.engine.push_undo_snapshot();
+                self.is_painting = true;
+                self.last_paint_pos = None;
+                let size = self.engine.check_project().map(|m| (m.width, m.height));
+                self.tone.stroke = size.map(|(w, h)| Mask::filled(w, h, 0));
+            }
+            let from = self.last_paint_pos.unwrap_or(at);
+            self.tone_segment(from, at);
+            self.last_paint_pos = Some(at);
+        }
+        if response.drag_stopped() || response.clicked_by(primary) {
+            self.is_painting = false;
+            self.last_paint_pos = None;
+            self.tone.stroke = None;
+        }
+    }
+
+    /// Adds to the stroke. A pixel passed over twice in one stroke is not toned twice.
+    fn tone_segment(&mut self, from: Pos2, to: Pos2) {
+        let radius = self.brush_size * 0.5;
+        let (tool, strength, hardness) = (self.tool, self.brush_opacity * 0.5, self.brush_hardness);
+        let Some(stroke) = self.tone.stroke.as_mut() else { return };
+        let (cw, ch) = (stroke.width as f32, stroke.height as f32);
+        let x0 = (from.x.min(to.x) - radius - 1.0).clamp(0.0, cw) as i32;
+        let y0 = (from.y.min(to.y) - radius - 1.0).clamp(0.0, ch) as i32;
+        let x1 = (from.x.max(to.x) + radius + 2.0).clamp(0.0, cw) as i32;
+        let y1 = (from.y.max(to.y) + radius + 2.0).clamp(0.0, ch) as i32;
+        if x1 <= x0 || y1 <= y0 {
+            return;
+        }
+        let mut patch = Layer::new_filled(String::new(), String::new(), (x1 - x0) as u32, (y1 - y0) as u32, [0, 0, 0, 255]);
+        patch.draw_stroke(
+            from.x - x0 as f32, from.y - y0 as f32, to.x - x0 as f32, to.y - y0 as f32,
+            radius, [255; 4], 1.0, hardness, false,
+        );
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let idx = active.active_layer;
+        let selection = active.selection.clone();
+        // The untouched pixels are in the undo step taken when the stroke began.
+        let Some(before) = active.layer_before_edit(idx).cloned() else { return };
+        let Some(layer) = active.layers.get_mut(idx) else { return };
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let touched = patch.get_pixel((x - x0) as u32, (y - y0) as u32)[0];
+                if touched <= stroke.coverage(x, y) || selection.as_ref().is_some_and(|s| !s.contains(x, y)) {
+                    continue;
+                }
+                stroke.set(x, y, touched);
+                let (px, py) = (x - layer.x, y - layer.y);
+                if px < 0 || py < 0 || px as u32 >= layer.width || py as u32 >= layer.height {
+                    continue;
+                }
+                let old = before.get_pixel(px as u32, py as u32);
+                let [r, g, b] = toned(tool, [old[0], old[1], old[2]], strength * f32::from(touched) / 255.0);
+                layer.set_pixel(px as u32, py as u32, [r, g, b, old[3]]);
+            }
+        }
+        active.mark_dirty_rect(DirtyRect { x0: x0 as u32, y0: y0 as u32, x1: x1 as u32 - 1, y1: y1 as u32 - 1 });
+    }
+}

@@ -68,4 +68,5 @@ cargo install --path . --force
 | `V` / `H` / `Z` / `U` | Move / Hand / Zoom / Last shape |
 | `X` / `D` / `[` / `]` | Swap colors / Reset colors / Brush size |
 | `Ctrl+T` / `Ctrl+J` / `Ctrl+R` | Transform / Duplicate layer / Rulers |
-| `B` / `E` / `G` / `I` / `R` / `O` | Brush / Eraser / Fill / Picker / Rect / Ellipse |
+| `B` / `E` / `G` / `I` / `O` | Brush / Eraser / Gradient or Fill / Picker / Dodge |
+| `Shift+G` / `Shift+O` | Gradient or Fill / Dodge, Burn, Sponge |

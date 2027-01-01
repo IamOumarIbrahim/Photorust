@@ -30,6 +30,10 @@ pub enum ToolKind {
     Remove,
     Type,
     Crop,
+    Gradient,
+    Dodge,
+    Burn,
+    Sponge,
 }
 
 impl ToolKind {
@@ -50,8 +54,8 @@ impl ToolKind {
             ToolKind::Eraser => "Eraser (E)",
             ToolKind::Fill => "Fill (G)",
             ToolKind::Eyedropper => "Picker (I)",
-            ToolKind::Rect => "Rect (R)",
-            ToolKind::Ellipse => "Ellipse (O)",
+            ToolKind::Rect => "Rect (U)",
+            ToolKind::Ellipse => "Ellipse (U)",
             ToolKind::Hand => "Hand (H)",
             ToolKind::Zoom => "Zoom (Z)",
             ToolKind::MarqueeRect => "Rectangular Marquee (M)",
@@ -65,6 +69,10 @@ impl ToolKind {
             ToolKind::CloneStamp => "Clone Stamp (S)",
             ToolKind::Remove => "Remove (J)",
             ToolKind::Type => "Type (T)",
+            ToolKind::Gradient => "Gradient (G)",
+            ToolKind::Dodge => "Dodge (O)",
+            ToolKind::Burn => "Burn (O)",
+            ToolKind::Sponge => "Sponge (O)",
         }
     }
 }
