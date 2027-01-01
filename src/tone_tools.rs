@@ -26,6 +26,45 @@ fn toned(tool: ToolKind, [r, g, b]: [u8; 3], k: f32) -> [u8; 3] {
     })
 }
 
+/// Mean color of the 5 by 5 pixels around one, as far as the layer reaches.
+fn average(layer: &Layer, x: i32, y: i32) -> [f32; 3] {
+    let (mut sum, mut n) = ([0.0; 3], 0.0);
+    for yy in (y - 2).max(0)..(y + 3).min(layer.height as i32) {
+        for xx in (x - 2).max(0)..(x + 3).min(layer.width as i32) {
+            let p = layer.get_pixel(xx as u32, yy as u32);
+            (0..3).for_each(|c| sum[c] += f32::from(p[c]));
+            n += 1.0;
+        }
+    }
+    sum.map(|v| v / n)
+}
+
+/// Drags color along the pointer's path: each pixel takes some of the one behind it.
+fn smudge(layer: &mut Layer, patch: &Layer, (x0, y0): (i32, i32), (motion, strength): (egui::Vec2, f32), selection: Option<&crate::canvas::Selection>) {
+    let steps = motion.length().ceil() as usize;
+    if steps == 0 {
+        return;
+    }
+    let (dx, dy) = ((motion.x / steps as f32).round() as i32, (motion.y / steps as f32).round() as i32);
+    let inside = |l: &Layer, x: i32, y: i32| x >= 0 && y >= 0 && x < l.width as i32 && y < l.height as i32;
+    for _ in 0..steps {
+        let was = layer.clone();
+        for j in 0..patch.height {
+            for i in 0..patch.width {
+                let (x, y) = (x0 + i as i32, y0 + j as i32);
+                let (px, py) = (x - layer.x, y - layer.y);
+                let k = f32::from(patch.get_pixel(i, j)[0]) / 255.0 * strength.min(0.95);
+                if k == 0.0 || !inside(layer, px, py) || !inside(layer, px - dx, py - dy) || selection.is_some_and(|s| !s.contains(x, y)) {
+                    continue;
+                }
+                let here = was.get_pixel(px as u32, py as u32);
+                let behind = was.get_pixel((px - dx) as u32, (py - dy) as u32);
+                layer.set_pixel(px as u32, py as u32, std::array::from_fn(|c| (f32::from(here[c]) + (f32::from(behind[c]) - f32::from(here[c])) * k).round() as u8));
+            }
+        }
+    }
+}
+
 impl PhotoRustApp {
     pub(super) fn handle_gradient(
         &mut self,
@@ -146,6 +185,11 @@ impl PhotoRustApp {
         // The untouched pixels are in the undo step taken when the stroke began.
         let Some(before) = active.layer_before_edit(idx).cloned() else { return };
         let Some(layer) = active.layers.get_mut(idx) else { return };
+        if tool == ToolKind::Smudge {
+            smudge(layer, &patch, (x0, y0), (to - from, strength * 2.0), selection.as_ref());
+            active.mark_dirty_rect(DirtyRect { x0: x0 as u32, y0: y0 as u32, x1: x1 as u32 - 1, y1: y1 as u32 - 1 });
+            return;
+        }
         for y in y0..y1 {
             for x in x0..x1 {
                 let touched = patch.get_pixel((x - x0) as u32, (y - y0) as u32)[0];
@@ -158,7 +202,20 @@ impl PhotoRustApp {
                     continue;
                 }
                 let old = before.get_pixel(px as u32, py as u32);
-                let [r, g, b] = toned(tool, [old[0], old[1], old[2]], strength * f32::from(touched) / 255.0);
+                let k = strength * f32::from(touched) / 255.0;
+                let rgb = [old[0], old[1], old[2]];
+                let [r, g, b] = match tool {
+                    ToolKind::Blur | ToolKind::Sharpen => {
+                        let soft = average(&before, px, py);
+                        // Blur moves toward the neighbors' average, Sharpen away from it.
+                        let amount = if tool == ToolKind::Blur { k * 2.0 } else { -k * 2.0 };
+                        std::array::from_fn(|c| {
+                            let v = f32::from(rgb[c]);
+                            (v + (soft[c] - v) * amount).round().clamp(0.0, 255.0) as u8
+                        })
+                    }
+                    _ => toned(tool, rgb, k),
+                };
                 layer.set_pixel(px as u32, py as u32, [r, g, b, old[3]]);
             }
         }

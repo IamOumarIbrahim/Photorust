@@ -34,6 +34,9 @@ pub enum ToolKind {
     Dodge,
     Burn,
     Sponge,
+    Blur,
+    Sharpen,
+    Smudge,
 }
 
 impl ToolKind {
@@ -73,6 +76,9 @@ impl ToolKind {
             ToolKind::Dodge => "Dodge (O)",
             ToolKind::Burn => "Burn (O)",
             ToolKind::Sponge => "Sponge (O)",
+            ToolKind::Blur => "Blur",
+            ToolKind::Sharpen => "Sharpen",
+            ToolKind::Smudge => "Smudge",
         }
     }
 }

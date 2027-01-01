@@ -6,7 +6,13 @@ use crate::canvas::{DirtyRect, Layer};
 use crate::filters::{CURVE_INPUTS, Filter};
 
 /// The adjustments offered at the foot of the Layers panel.
-pub(super) const ADJUSTMENTS: [Filter; 5] = [
+pub(super) const ADJUSTMENTS: [Filter; 11] = [
+    Filter::BrightnessContrast(0, 0),
+    Filter::Exposure(0),
+    Filter::ColorBalance(0, 0, 0),
+    Filter::BlackWhite,
+    Filter::PhotoFilter(25),
+    Filter::Vibrance(0, 0, 0, 0),
     Filter::Levels(0, 100, 255),
     Filter::Curves(CURVE_INPUTS),
     Filter::HueSaturation(0, 0, 0),
@@ -107,7 +113,11 @@ impl PhotoRustApp {
                 slider(ui, egui::Slider::new(saturation, -100..=100).text("Saturation"));
                 slider(ui, egui::Slider::new(lightness, -100..=100).text("Lightness"));
             }
-            _ => {}
+            other => {
+                for (name, value, low, high) in other.fields() {
+                    slider(ui, egui::Slider::new(value, low..=high).text(name));
+                }
+            }
         }
         // One undo step per drag, not one per frame.
         if started {

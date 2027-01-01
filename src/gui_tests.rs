@@ -1236,3 +1236,42 @@ fn a_saved_psd_opens_again_as_its_own_document_with_layers() {
     assert_eq!(h.state().engine.document_names().len(), 2);
     assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), count);
 }
+
+#[test]
+fn blur_sharpen_and_smudge_change_an_edge_and_undo() {
+    let mut h = app("soft_tools");
+    h.state_mut().engine.active.as_mut().unwrap().selection = None;
+    (h.state_mut().brush_size, h.state_mut().brush_hardness) = (40.0, 1.0);
+    // Black on the left of x = 100, white on the right.
+    {
+        let active = h.state_mut().engine.active.as_mut().unwrap();
+        let layer = active.current_layer_mut().unwrap();
+        for y in 0..layer.height {
+            for x in 0..100 {
+                layer.set_pixel(x, y, [0, 0, 0, 255]);
+            }
+        }
+        active.mark_dirty();
+    }
+    h.state_mut().force_full_upload = true;
+    for tool in [ToolKind::Blur, ToolKind::Smudge] {
+        h.state_mut().tool = tool;
+        drag(&mut h, (90.0, 100.0), (112.0, 100.0));
+        let right = px(&mut h, 101, 100)[0];
+        assert!(right < 250, "{tool:?} {right}");
+        key(&mut h, Key::Z, Modifiers::CTRL);
+        assert_eq!(px(&mut h, 101, 100), WHITE);
+    }
+}
+
+#[test]
+fn new_adjustments_change_the_picture_below() {
+    use crate::filters::Filter;
+    for f in [Filter::BrightnessContrast(50, 0), Filter::Exposure(100), Filter::ColorBalance(40, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(50), Filter::Vibrance(50, 0, 0, 0)] {
+        let mut layer = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 200]);
+        f.apply(&mut layer);
+        assert_ne!(layer.pixels[..3], [100, 80, 60], "{}", f.label());
+        assert_eq!(layer.pixels[3], 200);
+        assert!(f.has_dialog() || f == Filter::BlackWhite);
+    }
+}

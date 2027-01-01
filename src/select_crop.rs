@@ -21,7 +21,7 @@ pub(super) enum Ratio {
 }
 
 impl Ratio {
-    const ALL: [Ratio; 7] = [
+    const ALL: [Ratio; 10] = [
         Ratio::Free,
         Ratio::Original,
         Ratio::Fixed(1, 1),
@@ -29,6 +29,9 @@ impl Ratio {
         Ratio::Fixed(5, 4),
         Ratio::Fixed(16, 9),
         Ratio::Fixed(9, 16),
+        Ratio::Fixed(5, 7),
+        Ratio::Fixed(2, 3),
+        Ratio::Fixed(3, 2),
     ];
 
     fn label(self) -> String {

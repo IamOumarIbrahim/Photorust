@@ -1624,10 +1624,10 @@ impl PhotoRustApp {
                             ui.add(percent_slider(&mut self.brush_opacity));
                             ui.label("Foreground to background");
                         }
-                        ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge => {
+                        ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => {
                             ui.label("Size:");
                             ui.add(egui::Slider::new(&mut self.brush_size, 1.0..=500.0).logarithmic(true).suffix(" px"));
-                            ui.label(if self.tool == ToolKind::Sponge { "Flow:" } else { "Exposure:" });
+                            ui.label(match self.tool { ToolKind::Sponge => "Flow:", ToolKind::Dodge | ToolKind::Burn => "Exposure:", _ => "Strength:" });
                             ui.add(percent_slider(&mut self.brush_opacity));
                             ui.label("Hardness:");
                             ui.add(percent_slider(&mut self.brush_hardness));
@@ -1757,18 +1757,19 @@ impl PhotoRustApp {
 
     fn render_vertical_tool_rail(&mut self, ui: &mut egui::Ui) {
         use RailItem::{Later, Marquee, Shapes, Tool};
-        const ROWS: [[RailItem; 2]; 11] = [
+        const ROWS: [[RailItem; 2]; 12] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Tool(ToolKind::Remove, "Remove (J)"), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
-            [Tool(ToolKind::Fill, "Fill Bucket (G)"), Later(Glyph::Smudge, "Smudge")],
+            [Tool(ToolKind::Fill, "Fill Bucket (G)"), Tool(ToolKind::Smudge, "Smudge")],
             [Later(Glyph::Mixer, "Mixer Brush"), Later(Glyph::Pen, "Pen")],
             [Tool(ToolKind::Type, "Type (T)"), Later(Glyph::PathSelect, "Path Selection")],
             [Shapes, Tool(ToolKind::Hand, "Hand / Pan (H)")],
             [Tool(ToolKind::Gradient, "Gradient (G)"), Tool(ToolKind::Dodge, "Dodge (O)")],
             [Tool(ToolKind::Burn, "Burn (Shift+O)"), Tool(ToolKind::Sponge, "Sponge (Shift+O)")],
+            [Tool(ToolKind::Blur, "Blur"), Tool(ToolKind::Sharpen, "Sharpen")],
         ];
         let size = Vec2::splat(32.0);
         ui.spacing_mut().item_spacing = Vec2::new(2.0, 1.0);
@@ -2716,7 +2717,7 @@ impl PhotoRustApp {
             ToolKind::CloneStamp | ToolKind::Remove => self.handle_retouch(response, painter, canvas_rect, to_canvas),
             ToolKind::Type => self.handle_type(response, painter, canvas_rect, to_canvas),
             ToolKind::Gradient => self.handle_gradient(response, painter, canvas_rect, pointer_pos.map(&to_canvas)),
-            ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge => self.handle_toning(response, pointer_pos.map(&to_canvas)),
+            ToolKind::Dodge | ToolKind::Burn | ToolKind::Sponge | ToolKind::Blur | ToolKind::Sharpen | ToolKind::Smudge => self.handle_toning(response, pointer_pos.map(&to_canvas)),
         }
     }
 
@@ -3277,6 +3278,19 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
         ToolKind::Burn => {
             painter.circle_stroke(c + Vec2::new(-2.0, -2.0), 5.0, s);
             painter.line_segment([c + Vec2::new(1.0, 1.0), c + Vec2::new(8.0, 8.0)], s);
+        }
+        ToolKind::Blur => {
+            painter.circle_filled(c + Vec2::new(0.0, 2.0), 5.0, col);
+            painter.line_segment([c + Vec2::new(-4.0, 0.0), c + Vec2::new(0.0, -8.0)], s);
+            painter.line_segment([c + Vec2::new(4.0, 0.0), c + Vec2::new(0.0, -8.0)], s);
+        }
+        ToolKind::Sharpen => {
+            let tip = [c + Vec2::new(0.0, -8.0), c + Vec2::new(6.0, 7.0), c + Vec2::new(-6.0, 7.0), c + Vec2::new(0.0, -8.0)];
+            painter.add(egui::Shape::line(tip.to_vec(), s));
+        }
+        ToolKind::Smudge => {
+            painter.line_segment([c + Vec2::new(-6.0, 7.0), c + Vec2::new(3.0, -4.0)], Stroke::new(4.0_f32, col));
+            painter.circle_filled(c + Vec2::new(5.0, -6.0), 2.5, col);
         }
         ToolKind::Sponge => {
             painter.rect_stroke(Rect::from_center_size(c, Vec2::new(15.0, 10.0)), 4.0, s, egui::StrokeKind::Middle);

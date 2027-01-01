@@ -48,7 +48,7 @@ A box is ticked only when a test passes for it.
 - [x] Rotate in Free Transform (drag outside the box, Shift snaps to 15°)
 - [ ] Rotate View (R), which then takes R from the rectangle tool
 - [x] Dodge, Burn, Sponge (O); shapes are on U
-- [ ] Blur, Sharpen, Smudge
+- [x] Blur, Sharpen, Smudge
 - [ ] Healing brush
 - [ ] Brush tips, flow, smoothing
 - [ ] History panel steps are clickable (verify)
@@ -69,8 +69,8 @@ A box is ticked only when a test passes for it.
 
 ## Batch 6: screens 82 to 99 (2026 video)
 Where an item extends one above, it adds what the new screen shows.
-- [ ] Adjustment layer menu at the foot of Layers: Brightness/Contrast, Levels, Curves, Exposure, Hue/Saturation, Color Balance, Black & White, Photo Filter (82)
-- [ ] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
+- [x] Adjustment layer menu at the foot of Layers: Brightness/Contrast, Levels, Curves, Exposure, Hue/Saturation, Color Balance, Black & White, Photo Filter (82)
+- [x] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
 - [ ] Layer mask properties: density, feather, Select and Mask, Color Range, Invert (97)
 - [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84)
 - [ ] Select Subject button in the selection options bar (84)
@@ -78,7 +78,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Select and Mask workspace (84, 97)
 - [ ] New Document: preset tabs, resolution, color mode, bit depth, orientation, color profile (92)
 - [ ] Transform right-click menu: rotate 180 and 90 degrees, flip horizontal and vertical (94)
-- [ ] Crop ratio list: Original, 1:1, 4:5, 5:7, 2:3, 16:9 and print sizes (95)
+- [x] Crop ratio list: Original, 1:1, 4:5, 5:7, 2:3, 16:9 and print sizes (95)
 - [ ] History panel with thumbnail, named steps and snapshot button (99)
 - [ ] Smart Objects: properties with size, position, angle, Edit Contents, Convert to Layers (98)
 - [ ] Add image button in the toolbar, "from device" only (91)

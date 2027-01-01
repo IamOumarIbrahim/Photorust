@@ -22,6 +22,17 @@ pub enum Filter {
     Curves([u8; 5]),
     /// Hue in degrees, saturation and lightness in percent.
     HueSaturation(i16, i16, i16),
+    /// Brightness and contrast, -100 to 100.
+    BrightnessContrast(i16, i16),
+    /// Stops in hundredths.
+    Exposure(i16),
+    /// Red, green and blue shifts, -100 to 100.
+    ColorBalance(i16, i16, i16),
+    BlackWhite,
+    /// Density of a warming filter in percent; negative cools.
+    PhotoFilter(i16),
+    /// Temperature, tint, vibrance and saturation, -100 to 100.
+    Vibrance(i16, i16, i16, i16),
 }
 
 impl Filter {
@@ -43,11 +54,30 @@ impl Filter {
             Filter::Levels(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
+            Filter::BrightnessContrast(..) => "Brightness/Contrast",
+            Filter::Exposure(_) => "Exposure",
+            Filter::ColorBalance(..) => "Color Balance",
+            Filter::BlackWhite => "Black & White",
+            Filter::PhotoFilter(_) => "Photo Filter",
+            Filter::Vibrance(..) => "Color and Vibrance",
         }
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || matches!(self, Filter::Levels(..) | Filter::Curves(_) | Filter::HueSaturation(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::Curves(_) | Filter::HueSaturation(..))
+    }
+
+    /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
+    pub fn fields(&mut self) -> Vec<(&'static str, &mut i16, i16, i16)> {
+        let full = |name, value| (name, value, -100, 100);
+        match self {
+            Filter::BrightnessContrast(b, c) => vec![full("Brightness", b), full("Contrast", c)],
+            Filter::Exposure(e) => vec![("Exposure ×100", e, -500, 500)],
+            Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
+            Filter::PhotoFilter(d) => vec![full("Cool / Warm", d)],
+            Filter::Vibrance(t, i, v, s) => vec![full("Temperature", t), full("Tint", i), full("Vibrance", v), full("Saturation", s)],
+            _ => Vec::new(),
+        }
     }
 
     /// The single setting: its name, value and range. `None` when the filter has none.
@@ -191,6 +221,40 @@ impl Filter {
                         let k = (n + h / 30.0) % 12.0;
                         let part = l - chroma / 2.0 * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0);
                         *value = (part * 255.0).round().clamp(0.0, 255.0) as u8;
+                    }
+                }
+            }
+            Filter::BrightnessContrast(b, c) => {
+                let slope = (100.0 + f32::from(c)) / 100.0;
+                each_rgb(layer, |_, _, v| (v - 127.5) * slope + 127.5 + f32::from(b) * 1.5);
+            }
+            Filter::Exposure(e) => {
+                let gain = 2f32.powf(f32::from(e) / 100.0);
+                each_rgb(layer, |_, _, v| v * gain);
+            }
+            Filter::ColorBalance(r, g, b) => each_rgb(layer, |_, c, v| v + f32::from([r, g, b][c])),
+            Filter::PhotoFilter(d) => {
+                let k = f32::from(d) / 100.0;
+                each_rgb(layer, |_, c, v| v + k * [40.0, 8.0, -40.0][c]);
+            }
+            Filter::BlackWhite => {
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let light = (0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2])).round() as u8;
+                    p[..3].fill(light);
+                }
+            }
+            Filter::Vibrance(temperature, tint, vibrance, saturation) => {
+                let (t, i) = (f32::from(temperature) * 0.4, f32::from(tint) * 0.4);
+                for p in layer.pixels.chunks_exact_mut(4) {
+                    let shift = [t + i * 0.5, -i, -t + i * 0.5];
+                    let rgb: [f32; 3] = std::array::from_fn(|c| (f32::from(p[c]) + shift[c]).clamp(0.0, 255.0));
+                    let (max, min) = (rgb[0].max(rgb[1]).max(rgb[2]), rgb[0].min(rgb[1]).min(rgb[2]));
+                    let luma = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
+                    // Vibrance works most on the dull colors, saturation on all alike.
+                    let dull = 1.0 - (max - min) / 255.0;
+                    let k = (1.0 + f32::from(saturation) / 100.0) * (1.0 + f32::from(vibrance) / 100.0 * dull);
+                    for (out, v) in p.iter_mut().zip(rgb) {
+                        *out = (luma + (v - luma) * k).round().clamp(0.0, 255.0) as u8;
                     }
                 }
             }

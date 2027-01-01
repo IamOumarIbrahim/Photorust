@@ -38,6 +38,9 @@ impl PhotoRustApp {
             self.filter_item(ui, Filter::Levels(0, 100, 255), "Ctrl+L");
             self.filter_item(ui, Filter::Curves(CURVE_INPUTS), "Ctrl+M");
             self.filter_item(ui, Filter::HueSaturation(0, 0, 0), "Ctrl+U");
+            for f in [Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BlackWhite, Filter::PhotoFilter(0), Filter::Vibrance(0, 0, 0, 0)] {
+                self.filter_item(ui, f, "");
+            }
             self.filter_item(ui, Filter::Invert, "Ctrl+I");
             self.filter_item(ui, Filter::Desaturate, "Ctrl+Shift+U");
         });
@@ -149,7 +152,11 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
         }
         Filter::Curves(points) => curve_editor(ui, points),
-        _ => {}
+        other => {
+            for (name, value, low, high) in other.fields() {
+                ui.add(egui::Slider::new(value, low..=high).text(name));
+            }
+        }
     }
 }
 
