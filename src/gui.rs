@@ -9,7 +9,7 @@ use eframe::egui::{
     TextureOptions, Vec2, ViewportCommand,
 };
 
-use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, snap_delta};
+use crate::canvas::{Adjustments, CanvasSpec, DirtyRect, Layer, ToolKind, guide_lines, snap_delta};
 use crate::config::LayoutConfig;
 use crate::engine::RustEngine;
 use crate::projects::ProjectMeta;
@@ -22,6 +22,8 @@ mod filter_menu;
 mod color_picker;
 #[path = "retouch_tools.rs"]
 mod retouch_tools;
+#[path = "preferences.rs"]
+mod preferences;
 #[path = "new_doc.rs"]
 mod new_doc;
 #[path = "workspace.rs"]
@@ -238,6 +240,7 @@ pub struct PhotoRustApp {
     canvas_error: Option<String>,
     new_doc: new_doc::NewDoc,
     retouch: retouch_tools::Retouch,
+    preferences: Option<crate::config::EngineConfig>,
     workspace_name: String,
     color_picker: Option<color_picker::ColorPicker>,
     filter_dialog: Option<filter_menu::FilterDialog>,
@@ -352,6 +355,7 @@ impl PhotoRustApp {
             canvas_error: None,
             new_doc: Default::default(),
             retouch: Default::default(),
+            preferences: None,
             workspace_name: String::new(),
             color_picker: None,
             filter_dialog: None,
@@ -1040,6 +1044,9 @@ impl PhotoRustApp {
         }
 
         // Save, Close, Undo, Redo
+        if ctrl && pressed(egui::Key::K) {
+            self.open_preferences();
+        }
         if ctrl && pressed(egui::Key::S) {
             self.perform_save();
             return;
@@ -1291,6 +1298,10 @@ impl PhotoRustApp {
                             if self.engine.fill_active_layer(self.bg_color).is_ok() {
                                 self.force_full_upload = true;
                             }
+                        }
+                        if ui.button("Preferences...\tCtrl+K").clicked() {
+                            ui.close_menu();
+                            self.open_preferences();
                         }
                         ui.separator();
                         if ui.button("Free Transform\tCtrl+T").clicked() {
@@ -2245,6 +2256,17 @@ impl PhotoRustApp {
                         active.mark_dirty();
                         self.force_full_upload = true;
                     }
+                    // Smart guides: a line wherever the moved box now lines up with the canvas.
+                    if self.layout.snap && self.moving_selection.is_none() {
+                        let pink = Stroke::new(1.0_f32, Color32::from_rgb(255, 0, 200));
+                        let (dx, dy) = (dx as f32, dy as f32);
+                        for x in guide_lines(x0 + dx, x1 + dx, cw) {
+                            painter.vline(canvas_rect.min.x + x * self.zoom, canvas_rect.y_range(), pink);
+                        }
+                        for y in guide_lines(y0 + dy, y1 + dy, ch) {
+                            painter.hline(canvas_rect.x_range(), canvas_rect.min.y + y * self.zoom, pink);
+                        }
+                    }
                 }
                 if response.drag_stopped() {
                     self.move_dragging = None;
@@ -2791,7 +2813,7 @@ impl eframe::App for PhotoRustApp {
             ctx.memory_mut(|m| m.surrender_focus(id));
         }
         // While a filter is previewed, only its dialog takes input.
-        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some() || self.retouch.has_dialog();
+        let filtering = self.filter_dialog.is_some() || self.color_picker.is_some() || self.retouch.has_dialog() || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             self.handle_clipboard_keys(ctx);
@@ -2817,6 +2839,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_color_picker(ctx);
         self.render_text_dialog(ctx);
+        self.render_preferences(ctx);
         self.render_dialogs(ctx);
     }
 }

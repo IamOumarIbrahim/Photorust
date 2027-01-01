@@ -879,6 +879,14 @@ pub fn snap_delta(lo: f32, hi: f32, size: f32, reach: f32) -> f32 {
     best.unwrap_or(0.0)
 }
 
+/// The canvas start, middle and end positions that the span `lo..hi` lines up with.
+pub fn guide_lines(lo: f32, hi: f32, size: f32) -> Vec<f32> {
+    [0.0, size * 0.5, size]
+        .into_iter()
+        .filter(|target| [lo, (lo + hi) * 0.5, hi].iter().any(|edge| (edge - target).abs() <= 0.5))
+        .collect()
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Adjustments {
     pub brightness: f32, // -100..=100

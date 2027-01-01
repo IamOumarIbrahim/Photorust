@@ -712,3 +712,24 @@ fn a_saved_workspace_survives_a_restart_and_restores_the_layout() {
     assert!(h.state().layout.tools_on_right);
     assert!(!h.state().layout.show_options_bar);
 }
+
+#[test]
+fn preferences_are_saved_with_enter_and_dropped_with_escape() {
+    let mut h = app("preferences");
+    key(&mut h, Key::K, Modifiers::COMMAND);
+    h.state_mut().preferences.as_mut().unwrap().max_undo_steps = 5;
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert_eq!(h.state().engine.config.max_undo_steps, 32);
+    key(&mut h, Key::K, Modifiers::COMMAND);
+    h.state_mut().preferences.as_mut().unwrap().max_undo_steps = 7;
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().preferences.is_none());
+    assert_eq!(h.state().engine.config_store.read_config().unwrap().max_undo_steps, 7);
+}
+
+#[test]
+fn guide_lines_appear_only_where_a_box_lines_up() {
+    assert_eq!(crate::canvas::guide_lines(50.0, 150.0, 200.0), vec![100.0]);
+    assert_eq!(crate::canvas::guide_lines(0.0, 200.0, 200.0), vec![0.0, 100.0, 200.0]);
+    assert!(crate::canvas::guide_lines(13.0, 61.0, 200.0).is_empty());
+}
