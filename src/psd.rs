@@ -5,10 +5,10 @@ use crate::error::{PhotoRustError, Result};
 use crate::mask::Mask;
 use crate::style::BlendMode;
 
-const KEYS: [(BlendMode, &[u8; 4]); 26] = {
+const KEYS: [(BlendMode, &[u8; 4]); 27] = {
     use BlendMode::*;
     [
-        (Normal, b"norm"), (DarkerColor, b"dkCl"), (LighterColor, b"lgCl"), (VividLight, b"vLit"),
+        (Normal, b"norm"), (Dissolve, b"diss"), (DarkerColor, b"dkCl"), (LighterColor, b"lgCl"), (VividLight, b"vLit"),
         (LinearLight, b"lLit"), (PinLight, b"pLit"), (HardMix, b"hMix"), (Darken, b"dark"), (Multiply, b"mul "), (ColorBurn, b"idiv"), (LinearBurn, b"lbrn"),
         (Lighten, b"lite"), (Screen, b"scrn"), (ColorDodge, b"div "), (LinearDodge, b"lddg"), (Overlay, b"over"),
         (SoftLight, b"sLit"), (HardLight, b"hLit"), (Difference, b"diff"), (Exclusion, b"smud"), (Subtract, b"fsub"),

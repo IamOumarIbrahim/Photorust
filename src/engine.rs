@@ -751,6 +751,19 @@ impl RustEngine {
         Ok(())
     }
 
+    /// `opacity` from 0 to 1.
+    pub fn set_layer_opacity(&mut self, idx: usize, opacity: f32) -> Result<()> {
+        let layer = self.active.as_ref().and_then(|a| a.layers.get(idx));
+        if layer.ok_or(PhotoRustError::InvalidLayerIndex(idx))?.locked {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        self.push_undo_snapshot("Opacity Change");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        active.layers[idx].opacity = opacity;
+        active.mark_dirty();
+        Ok(())
+    }
+
     /// Replaces the visible layers with one layer that looks the same on the canvas.
     pub fn merge_visible(&mut self) -> Result<()> {
         self.merge(false)

@@ -67,6 +67,10 @@ pub struct LayoutConfig {
     pub workspace: String,
     pub show_options_bar: bool,
     pub tools_on_right: bool,
+    /// The floating bar of common actions, and where it was dragged from its usual place.
+    pub show_action_bar: bool,
+    pub action_bar_pinned: bool,
+    pub action_bar_offset: [f32; 2],
     /// Version of the default panel set the saved workspace started from.
     pub dock_version: u32,
     /// Workspaces saved by name. Keep last: TOML writes tables after plain values.
@@ -97,6 +101,9 @@ impl Default for LayoutConfig {
             workspace: String::new(),
             show_options_bar: true,
             tools_on_right: false,
+            show_action_bar: true,
+            action_bar_pinned: false,
+            action_bar_offset: [0.0, 0.0],
             dock_version: 0,
             saved_workspaces: Default::default(),
         }

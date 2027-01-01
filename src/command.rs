@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::canvas::{CanvasSpec, composite_layers};
 use crate::engine::{ActiveProject, RustEngine};
 use crate::filters::Filter;
+use crate::style::BlendMode;
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
@@ -32,6 +33,9 @@ pub enum Command {
     /// `to` counts from the bottom, which is 0.
     MoveLayer { layer: String, to: usize },
     SetLocked { layer: String, locked: bool },
+    /// `opacity` from 0 to 1.
+    SetOpacity { layer: String, opacity: f32 },
+    SetBlendMode { layer: String, mode: BlendMode },
     /// Corners in canvas pixels.
     DrawShape {
         layer: String,
@@ -146,6 +150,19 @@ impl Session {
                 if self.document()?.layers[idx].locked != locked {
                     self.engine.toggle_lock(idx);
                 }
+            }
+            Command::SetOpacity { layer, opacity } => {
+                if !(0.0..=1.0).contains(&opacity) {
+                    return Err("opacity must be from 0 to 1".to_string());
+                }
+                let idx = self.index(&layer)?;
+                self.engine.set_layer_opacity(idx, opacity).map_err(text)?;
+            }
+            Command::SetBlendMode { layer, mode } => {
+                let idx = self.index(&layer)?;
+                let mut style = self.document()?.layers[idx].style.clone();
+                style.blend = mode;
+                self.engine.set_layer_style(idx, style).map_err(text)?;
             }
             Command::DrawShape { layer, shape, x0, y0, x1, y1, color, filled, stroke } => {
                 let stroke = stroke.unwrap_or(1);

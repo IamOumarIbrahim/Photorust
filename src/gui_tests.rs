@@ -1507,7 +1507,7 @@ fn added_blend_modes_follow_their_formulas() {
         let got = mode.apply(gray(b), gray(s))[0];
         assert!((got - expected).abs() < 1e-5, "{mode:?} {got}");
     }
-    assert_eq!(crate::style::BlendMode::ALL.len(), 26);
+    assert_eq!(crate::style::BlendMode::ALL.len(), 27);
 }
 
 /// Screen position of a canvas pixel once the view is turned a quarter clockwise.
@@ -1571,4 +1571,42 @@ fn cropping_in_a_turned_view_follows_the_pointer_and_reset_view_turns_back() {
     h.get_by_label("Reset View").click();
     steps(&mut h);
     assert_eq!(h.state().view_angle, 0.0);
+}
+
+#[test]
+fn the_floating_bar_moves_unless_pinned_and_can_be_hidden() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("bar");
+    let grip = |h: &App| {
+        let b = h.get_by_label("Move bar").bounding_box().unwrap();
+        Pos2::new(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32)
+    };
+    let drag_bar = |h: &mut App| {
+        let from = grip(h);
+        let to = from + Vec2::new(-60.0, -80.0);
+        move_to(h, from);
+        button(h, from, true);
+        move_to(h, from.lerp(to, 0.5));
+        move_to(h, to);
+        button(h, to, false);
+        steps(h);
+        grip(h) - from
+    };
+    assert!(drag_bar(&mut h).y < -50.0);
+    h.get_by_label("…").click();
+    steps(&mut h);
+    h.get_by_label("Pin bar position").click();
+    steps(&mut h);
+    assert_eq!(drag_bar(&mut h), Vec2::ZERO);
+    h.get_by_label("…").click();
+    steps(&mut h);
+    h.get_by_label("Reset bar position").click();
+    steps(&mut h);
+    assert_eq!(h.state().layout.action_bar_offset, [0.0, 0.0]);
+    h.get_by_label("…").click();
+    steps(&mut h);
+    h.get_by_label("Hide bar").click();
+    steps(&mut h);
+    assert!(!h.state().layout.show_action_bar);
+    assert!(h.query_by_label("Move bar").is_none());
 }

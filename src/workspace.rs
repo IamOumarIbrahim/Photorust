@@ -224,6 +224,7 @@ impl PhotoRustApp {
             let mut changed = ui.checkbox(&mut self.layout.show_tools_panel, "Tools").changed();
             changed |= ui.checkbox(&mut self.layout.show_options_bar, "Options Bar").changed();
             changed |= ui.checkbox(&mut self.layout.tools_on_right, "Tools on the Right").changed();
+            changed |= ui.checkbox(&mut self.layout.show_action_bar, "Contextual Task Bar").changed();
             if changed {
                 self.save_layout();
             }
@@ -236,6 +237,8 @@ impl PhotoRustApp {
                 self.layout.show_tools_panel = true;
                 self.layout.show_options_bar = true;
                 self.layout.tools_on_right = false;
+                self.layout.show_action_bar = true;
+                self.layout.action_bar_offset = [0.0, 0.0];
                 self.save_layout();
                 ui.close_menu();
             }

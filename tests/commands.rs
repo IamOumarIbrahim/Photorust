@@ -253,3 +253,49 @@ fn headless_create_edit_preview_undo_export() {
     assert_eq!(image::open(dir.join("p.png")).unwrap().to_rgba8().get_pixel(1, 1).0, [0, 0, 0, 255]);
     assert_eq!(image::open(dir.join("e.png")).unwrap().to_rgba8().get_pixel(1, 1).0, [255, 255, 255, 255]);
 }
+
+fn black_share(s: &mut Session, dir: &std::path::Path) -> (f32, Vec<u8>) {
+    let path = dir.join("share.png");
+    ok(s, json!({"cmd":"preview","path":path,"overwrite":true}));
+    let raw = image::open(path).unwrap().to_rgba8().into_raw();
+    assert!(raw.chunks(4).all(|p| p == [0, 0, 0, 255] || p == [255, 255, 255, 255]), "Dissolve never mixes colors");
+    (raw.chunks(4).filter(|p| p[0] == 0).count() as f32 / (raw.len() / 4) as f32, raw)
+}
+
+#[test]
+fn dissolve_scatters_by_opacity_and_survives_psd() {
+    let dir = temp("dissolve");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    ok(&mut s, json!({"cmd":"draw_shape","layer":layer,"shape":"rect","x0":0,"y0":0,"x1":63,"y1":31,"color":[0,0,0,255],"filled":true}));
+    ok(&mut s, json!({"cmd":"set_blend_mode","layer":layer,"mode":"Dissolve"}));
+    assert_eq!(black_share(&mut s, &dir).0, 1.0);
+    ok(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":0.5}));
+    let (share, first) = black_share(&mut s, &dir);
+    assert!((0.4..0.6).contains(&share), "{share}");
+    assert_eq!(black_share(&mut s, &dir).1, first, "the same pixels every time");
+    let psd = dir.join("d.psd");
+    ok(&mut s, json!({"cmd":"export","path":psd}));
+    ok(&mut s, json!({"cmd":"open","path":psd}));
+    assert_eq!(black_share(&mut s, &dir).1, first);
+}
+
+#[test]
+fn opacity_and_blend_mode_are_checked_and_undoable() {
+    let dir = temp("opacity");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    ok(&mut s, red_box(&layer));
+    err(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":1.5}));
+    err(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":-0.1}));
+    err(&mut s, json!({"cmd":"set_blend_mode","layer":layer,"mode":"Nope"}));
+    ok(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":0.0}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"set_locked","layer":layer,"locked":true}));
+    err(&mut s, json!({"cmd":"set_opacity","layer":layer,"opacity":0.5}));
+    err(&mut s, json!({"cmd":"set_blend_mode","layer":layer,"mode":"Multiply"}));
+}

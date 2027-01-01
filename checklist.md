@@ -62,7 +62,7 @@ A box is ticked only when a test passes for it.
 - [ ] Icon strip beside the panels
 - [ ] Top-right icons and search
 - [ ] Layers right-click menu matches screen 71
-- [ ] Blend mode list matches screen 74 (all but Dissolve)
+- [x] Blend mode list matches screen 74
 - [ ] Quick compare
 - [ ] Timelapse
 - [ ] Camera Raw
@@ -90,7 +90,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
 - [ ] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
 - [ ] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
-- [ ] Floating bar menu: hide, reset position, pin (115)
+- [x] Floating bar menu: hide, reset position, pin (115)
 - [ ] Adjust colors popup on the floating bar (116)
 - [ ] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117)
 - [ ] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)

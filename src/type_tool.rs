@@ -45,19 +45,36 @@ fn word(data: &TextData, at: usize) -> (usize, usize) {
 impl PhotoRustApp {
     /// The floating bar of common actions along the bottom of the picture.
     pub(super) fn action_bar(&mut self, ctx: &egui::Context, viewport: Rect) {
-        if self.screen != super::Screen::Editor || self.transform.is_some() || self.tool == ToolKind::Crop || viewport.width() < 420.0 {
+        if !self.layout.show_action_bar || self.screen != super::Screen::Editor || self.transform.is_some() || self.tool == ToolKind::Crop || viewport.width() < 420.0 {
             return;
         }
+        let home = viewport.center_bottom() - egui::vec2(0.0, 12.0);
+        let at = home + egui::Vec2::from(self.layout.action_bar_offset);
+        let mut moved = false;
         egui::Area::new(egui::Id::new("action_bar"))
             .order(egui::Order::Middle)
             .pivot(egui::Align2::CENTER_BOTTOM)
-            .fixed_pos(viewport.center_bottom() - egui::vec2(0.0, 12.0))
+            .fixed_pos(at.clamp(viewport.min, viewport.max))
             .show(ctx, |ui| {
                 egui::Frame::popup(ui.style()).show(ui, |ui| {
                     ui.horizontal(|ui| {
+                        let (grip, response) = ui.allocate_exact_size(egui::vec2(10.0, 18.0), egui::Sense::drag());
+                        response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Other, true, "Move bar"));
+                        for dy in [-4.0, 0.0, 4.0] {
+                            ui.painter().hline(grip.x_range(), grip.center().y + dy, ui.visuals().widgets.noninteractive.fg_stroke);
+                        }
+                        if !self.layout.action_bar_pinned {
+                            let response = response.on_hover_cursor(egui::CursorIcon::Grab);
+                            if response.dragged() {
+                                let to = (at + response.drag_delta()).clamp(viewport.min, viewport.max);
+                                self.layout.action_bar_offset = (to - home).into();
+                            }
+                            moved |= response.drag_stopped();
+                        }
                         if self.tool == ToolKind::Type {
                             self.face_toggles(ui);
                             self.size_and_color(ui);
+                            moved |= self.action_bar_menu(ui);
                             return;
                         }
                         if ui.button("Select subject").clicked() {
@@ -69,9 +86,35 @@ impl PhotoRustApp {
                         if ui.button("Adjust colors").clicked() {
                             self.show_panel(super::workspace::Panel::Adjustments);
                         }
+                        moved |= self.action_bar_menu(ui);
                     });
                 });
             });
+        if moved && let Err(e) = self.engine.config_store.save_layout_config(&self.layout) {
+            self.set_status(format!("Failed to save layout: {e}"), true);
+        }
+    }
+
+    /// The "…" menu of the floating bar. Returns whether the layout changed.
+    fn action_bar_menu(&mut self, ui: &mut egui::Ui) -> bool {
+        let mut changed = false;
+        ui.menu_button("…", |ui| {
+            if ui.button("Hide bar").clicked() {
+                self.layout.show_action_bar = false;
+                changed = true;
+                ui.close_menu();
+            }
+            if ui.button("Reset bar position").clicked() {
+                self.layout.action_bar_offset = [0.0, 0.0];
+                changed = true;
+                ui.close_menu();
+            }
+            if ui.checkbox(&mut self.layout.action_bar_pinned, "Pin bar position").changed() {
+                changed = true;
+                ui.close_menu();
+            }
+        });
+        changed
     }
 
     fn session_data(&self) -> Option<&TextData> {

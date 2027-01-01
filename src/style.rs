@@ -33,13 +33,15 @@ pub enum BlendMode {
     LinearLight,
     PinLight,
     HardMix,
+    /// Shows each pixel fully or not at all, by chance.
+    Dissolve,
 }
 
 impl BlendMode {
-    pub const ALL: [BlendMode; 26] = {
+    pub const ALL: [BlendMode; 27] = {
         use BlendMode::*;
         [
-            Normal, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Lighten, Screen, ColorDodge,
+            Normal, Dissolve, Darken, Multiply, ColorBurn, LinearBurn, DarkerColor, Lighten, Screen, ColorDodge,
             LinearDodge, LighterColor, Overlay, SoftLight, HardLight, VividLight, LinearLight, PinLight, HardMix,
             Difference, Exclusion, Subtract, Divide,
             Hue, Saturation, Color, Luminosity,
@@ -50,6 +52,7 @@ impl BlendMode {
         use BlendMode::*;
         match self {
             Normal => "Normal",
+            Dissolve => "Dissolve",
             Darken => "Darken",
             Multiply => "Multiply",
             ColorBurn => "Color Burn",
@@ -83,7 +86,7 @@ impl BlendMode {
         use BlendMode::*;
         let each = |f: fn(f32, f32) -> f32| [f(b[0], s[0]), f(b[1], s[1]), f(b[2], s[2])];
         match self {
-            Normal => s,
+            Normal | Dissolve => s,
             Darken => each(f32::min),
             Multiply => each(|b, s| b * s),
             ColorBurn => each(|b, s| {
@@ -375,6 +378,18 @@ impl LayerStyle {
 }
 
 /// Blends `color` with strength `alpha` onto one RGBA pixel.
+/// Dissolve turns partial coverage into a scatter of whole pixels, fixed to the canvas position.
+fn scatter(alpha: f32, mode: BlendMode, i: usize) -> f32 {
+    if mode != BlendMode::Dissolve {
+        return alpha;
+    }
+    let mut n = (i as u32).wrapping_mul(0x9E37_79B1);
+    n = (n ^ (n >> 15)).wrapping_mul(0x85EB_CA6B);
+    let chance = ((n ^ (n >> 13)) >> 8) as f32 / (1u32 << 24) as f32;
+    // In 256 steps, as a PSD stores opacity, so that a saved file scatters the same way.
+    if chance < (alpha * 255.0).round() / 255.0 { 1.0 } else { 0.0 }
+}
+
 fn put(px: &mut [u8], color: [f32; 3], alpha: f32, mode: BlendMode, channels: [bool; 3]) {
     if alpha <= 0.001 {
         return;
@@ -540,8 +555,8 @@ pub fn composite_styled(out: &mut [u8], w: usize, h: usize, layer: &Layer) {
     let channels = style.channels;
     let paint = |out: &mut [u8], e: &Effect, mask: &[f32]| {
         let c = e.color.map(|v| f32::from(v) / 255.0);
-        for (px, &m) in out.as_chunks_mut::<4>().0.iter_mut().zip(mask) {
-            put(px, c, m * e.opacity * opacity, e.blend, channels);
+        for (i, (px, &m)) in out.as_chunks_mut::<4>().0.iter_mut().zip(mask).enumerate() {
+            put(px, c, scatter(m * e.opacity * opacity, e.blend, i), e.blend, channels);
         }
     };
 
@@ -561,7 +576,7 @@ pub fn composite_styled(out: &mut [u8], w: usize, h: usize, layer: &Layer) {
     // The layer itself.
     let fill = style.fill_opacity.clamp(0.0, 1.0) * opacity;
     for i in 0..w * h {
-        put(&mut out[i * 4..i * 4 + 4], color[i], shape[i] * fill, style.blend, channels);
+        put(&mut out[i * 4..i * 4 + 4], color[i], scatter(shape[i] * fill, style.blend, i), style.blend, channels);
     }
 
     // Inside the layer: color overlay, inner glow, inner shadow.
