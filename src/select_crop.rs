@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, CursorIcon, Pos2, Rect, Sense, Stroke, Vec2};
 
 use super::{PhotoRustApp, draw_group_chevron, draw_tool_button_bg, draw_tool_icon};
 use crate::canvas::{MIN_CANVAS_DIM, Selection, ToolKind};
+use crate::selection::{self, Combine};
 
 const MARQUEES: [ToolKind; 4] =
     [ToolKind::MarqueeRect, ToolKind::MarqueeEllipse, ToolKind::MarqueeRow, ToolKind::MarqueeColumn];
@@ -143,7 +144,7 @@ fn marquee(tool: ToolKind, a: Pos2, b: Pos2, square: bool, from_centre: bool, (c
     if !ellipse {
         (x0, y0, x1, y1) = (x0.max(0), y0.max(0), x1.min(cw), y1.min(ch));
     }
-    inside.then_some(Selection { x0, y0, x1, y1, ellipse, inverted: false })
+    inside.then_some(Selection::shape(x0, y0, x1, y1, ellipse))
 }
 
 pub(super) fn draw_marquee_icon(p: &egui::Painter, c: Pos2, tool: ToolKind, color: Color32) {
@@ -164,7 +165,131 @@ pub(super) fn draw_marquee_icon(p: &egui::Painter, c: Pos2, tool: ToolKind, colo
     p.extend(egui::Shape::dashed_line(&points, pen, 3.5, 2.5));
 }
 
+#[derive(Default)]
+pub(super) struct Selecting {
+    /// Chosen in the options bar.
+    mode: Combine,
+    /// In use for the current drag, after Shift and Alt.
+    how: Combine,
+    /// The selection as it was when the current drag began.
+    base: Option<Selection>,
+    feather: u32,
+    tolerance: u8,
+    /// Lasso points in canvas pixels.
+    points: Vec<(f32, f32)>,
+    /// Outline of the masked selection last drawn.
+    border: std::cell::RefCell<((usize, i32, i32), Vec<[(i32, i32); 2]>)>,
+}
+
+impl Selecting {
+    pub(super) fn new() -> Self {
+        Self { tolerance: 32, ..Self::default() }
+    }
+}
+
 impl PhotoRustApp {
+    fn begin_selection(&mut self, shift: bool, alt: bool) {
+        self.selecting.how = match (shift, alt) {
+            (true, true) => Combine::Intersect,
+            (true, false) => Combine::Add,
+            (false, true) => Combine::Subtract,
+            _ => self.selecting.mode,
+        };
+        self.selecting.base = self.engine.active.as_ref().and_then(|a| a.selection.clone());
+        // With nothing selected, Shift and Alt keep their drawing meaning.
+        if self.selecting.base.is_none() && (shift || alt) {
+            self.selecting.how = Combine::New;
+        }
+    }
+
+    /// Shows `shape` combined with what was selected before; feathers it once `done`.
+    fn set_selection(&mut self, shape: Option<Selection>, done: bool) {
+        let Some((w, h)) = self.canvas_size() else {
+            return;
+        };
+        let size = (w as usize, h as usize);
+        let shape = if done { shape.and_then(|s| selection::feather(s, self.selecting.feather, size)) } else { shape };
+        let joined = selection::combine(self.selecting.base.as_ref(), shape, self.selecting.how, size);
+        if let Some(a) = self.engine.active.as_mut() {
+            a.selection = joined;
+        }
+    }
+
+    pub(super) fn handle_lasso(&mut self, response: &egui::Response, to_canvas: &dyn Fn(Pos2) -> Pos2) {
+        let (shift, alt) = response.ctx.input(|i| (i.modifiers.shift, i.modifiers.alt));
+        let Some((w, h)) = self.canvas_size() else {
+            return;
+        };
+        let size = (w as usize, h as usize);
+        let at = response.interact_pointer_pos().map(|p| to_canvas(p));
+        let clicked = response.clicked_by(egui::PointerButton::Primary);
+        match self.tool {
+            ToolKind::MagicWand => {
+                if let (true, Some(p)) = (clicked, at) {
+                    self.begin_selection(shift, alt);
+                    let found = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|layer| {
+                        selection::wand(layer, (p.x.floor() as i32, p.y.floor() as i32), self.selecting.tolerance, size)
+                    });
+                    self.set_selection(found, true);
+                }
+            }
+            ToolKind::Lasso => {
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    self.begin_selection(shift, alt);
+                    self.selecting.points.clear();
+                    if let Some(p) = response.ctx.input(|i| i.pointer.press_origin()) {
+                        let p = to_canvas(p);
+                        self.selecting.points.push((p.x, p.y));
+                    }
+                }
+                if let Some(p) = at.filter(|_| response.dragged_by(egui::PointerButton::Primary) || response.drag_stopped()) {
+                    self.selecting.points.push((p.x, p.y));
+                }
+                if response.drag_stopped() {
+                    let shape = selection::polygon(&std::mem::take(&mut self.selecting.points), size);
+                    self.set_selection(shape, true);
+                } else if clicked {
+                    self.deselect();
+                }
+            }
+            _ => {
+                if let (true, Some(p)) = (clicked, at) {
+                    if self.selecting.points.is_empty() {
+                        self.begin_selection(shift, alt);
+                    }
+                    let closes = self.selecting.points.first().is_some_and(|f| Vec2::new(p.x - f.0, p.y - f.1).length() * self.zoom < 8.0);
+                    if response.double_clicked() || closes {
+                        self.close_polygon();
+                    } else {
+                        self.selecting.points.push((p.x, p.y));
+                    }
+                }
+            }
+        }
+    }
+
+    fn close_polygon(&mut self) {
+        let Some((w, h)) = self.canvas_size() else {
+            return;
+        };
+        let shape = selection::polygon(&std::mem::take(&mut self.selecting.points), (w as usize, h as usize));
+        if shape.is_some() {
+            self.set_selection(shape, true);
+        }
+    }
+
+    fn draw_lasso(&self, painter: &egui::Painter, canvas: Rect) {
+        let mut line: Vec<Pos2> = self.selecting.points.iter().map(|p| canvas.min + Vec2::new(p.0, p.1) * self.zoom).collect();
+        if self.tool == ToolKind::PolygonLasso
+            && !line.is_empty()
+            && let Some(p) = painter.ctx().pointer_hover_pos()
+        {
+            line.push(p);
+        }
+        painter.add(egui::Shape::line(line.clone(), Stroke::new(2.0_f32, Color32::BLACK)));
+        painter.add(egui::Shape::line(line, Stroke::new(1.0_f32, Color32::WHITE)));
+    }
+
     /// The rail button for the marquee tools, with its flyout.
     pub(super) fn marquee_button(&mut self, ui: &mut egui::Ui, size: Vec2) {
         let active = self.tool.is_marquee();
@@ -209,6 +334,11 @@ impl PhotoRustApp {
             return;
         };
         let (shift, alt, origin) = response.ctx.input(|i| (i.modifiers.shift, i.modifiers.alt, i.pointer.press_origin()));
+        if response.drag_started_by(egui::PointerButton::Primary) || response.clicked_by(egui::PointerButton::Primary) {
+            self.begin_selection(shift, alt);
+        }
+        // While combining, Shift and Alt choose the mode and no longer shape the drag.
+        let (shift, alt) = if self.selecting.how == Combine::New { (shift, alt) } else { (false, false) };
         let line = matches!(self.tool, ToolKind::MarqueeRow | ToolKind::MarqueeColumn);
         if response.drag_started_by(egui::PointerButton::Primary) {
             self.marquee_start = Some(to_canvas(origin.unwrap_or(pos)));
@@ -222,9 +352,8 @@ impl PhotoRustApp {
         } else {
             return;
         };
-        if let Some(a) = self.engine.active.as_mut() {
-            a.selection = selection;
-        }
+        let done = response.drag_stopped() || response.clicked_by(egui::PointerButton::Primary);
+        self.set_selection(selection, done);
         if response.drag_stopped() {
             self.marquee_start = None;
         }
@@ -233,7 +362,7 @@ impl PhotoRustApp {
     pub(super) fn select_all(&mut self) {
         if let Some(a) = self.engine.active.as_mut() {
             let (x1, y1) = (a.meta.width as i32, a.meta.height as i32);
-            a.selection = Some(Selection { x0: 0, y0: 0, x1, y1, ellipse: false, inverted: false });
+            a.selection = Some(Selection::shape(0, 0, x1, y1, false));
         }
     }
 
@@ -259,6 +388,10 @@ impl PhotoRustApp {
             self.deselect();
         } else if ctrl && shift && pressed(egui::Key::I) {
             self.invert_selection();
+        } else if self.tool == ToolKind::PolygonLasso && pressed(egui::Key::Enter) {
+            self.close_polygon();
+        } else if self.tool == ToolKind::PolygonLasso && pressed(egui::Key::Escape) {
+            self.selecting.points.clear();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Enter) {
             self.apply_crop();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Escape) {
@@ -288,35 +421,50 @@ impl PhotoRustApp {
     }
 
     pub(super) fn marquee_options(&mut self, ui: &mut egui::Ui) {
-        // New, add, subtract, intersect: only "new" works so far.
-        for (i, tip) in ["New selection", "Add to selection", "Subtract from selection", "Intersect"].iter().enumerate() {
-            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
+        const MODES: [(Combine, &str); 4] = [
+            (Combine::New, "New selection"),
+            (Combine::Add, "Add to selection (Shift)"),
+            (Combine::Subtract, "Subtract from selection (Alt)"),
+            (Combine::Intersect, "Intersect (Shift+Alt)"),
+        ];
+        for (mode, tip) in MODES {
+            let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
+            let on = self.selecting.mode == mode;
             let p = ui.painter();
-            if i == 0 {
+            if on {
                 p.rect_filled(rect, 4.0, Color32::from_gray(150));
-                resp.on_hover_text(*tip);
-            } else {
-                resp.on_hover_text(format!("{tip}: not available yet"));
             }
-            let color = Color32::from_gray(if i == 0 { 30 } else { 140 });
+            let color = Color32::from_gray(if on { 30 } else { 220 });
             let c = rect.center();
-            if i == 0 {
-                p.rect_filled(Rect::from_center_size(c, Vec2::splat(12.0)), 1.0, color);
-            } else {
-                for d in [-2.5, 2.5] {
-                    let r = Rect::from_center_size(c + Vec2::splat(d), Vec2::splat(11.0));
-                    p.rect_stroke(r, 1.0, Stroke::new(1.3_f32, color), egui::StrokeKind::Middle);
+            let square = |at: f32, side: f32| Rect::from_center_size(c + Vec2::splat(at), Vec2::splat(side));
+            let line = Stroke::new(1.3_f32, color);
+            match mode {
+                Combine::New => {
+                    p.rect_filled(square(0.0, 12.0), 1.0, color);
                 }
+                Combine::Add => {
+                    p.rect_filled(square(-2.5, 11.0), 0.0, color);
+                    p.rect_filled(square(2.5, 11.0), 0.0, color);
+                }
+                Combine::Subtract | Combine::Intersect => {
+                    p.rect_stroke(square(-2.5, 11.0), 0.0, line, egui::StrokeKind::Middle);
+                    p.rect_stroke(square(2.5, 11.0), 0.0, line, egui::StrokeKind::Middle);
+                    let part = if mode == Combine::Intersect { square(0.0, 6.0) } else { square(-2.5, 11.0) };
+                    p.rect_filled(part, 0.0, color);
+                }
+            }
+            if resp.on_hover_text(tip).clicked() {
+                self.selecting.mode = mode;
             }
         }
         ui.separator();
-        ui.add_enabled_ui(false, |ui| {
+        if self.tool == ToolKind::MagicWand {
+            ui.label("Tolerance");
+            ui.add(egui::DragValue::new(&mut self.selecting.tolerance).range(0..=255));
+        } else {
             ui.label("Feather");
-            let _ = ui.button("0 px");
-            let _ = ui.checkbox(&mut false, "Anti-alias");
-            ui.label("Style");
-            let _ = ui.button("Normal");
-        });
+            ui.add(egui::DragValue::new(&mut self.selecting.feather).range(0..=250).suffix(" px"));
+        }
         ui.separator();
         self.selection_buttons(ui);
     }
@@ -332,13 +480,30 @@ impl PhotoRustApp {
 
     /// Marching ants around the selection.
     pub(super) fn draw_selection(&self, painter: &egui::Painter, canvas: Rect) {
-        let shown = self.engine.active.as_ref().and_then(|a| a.selection).filter(|_| self.tool != ToolKind::Crop);
+        let shown = self.engine.active.as_ref().and_then(|a| a.selection.clone()).filter(|_| self.tool != ToolKind::Crop);
+        self.draw_lasso(painter, canvas);
         let Some(s) = shown else {
             return;
         };
         let to_screen = |x: f32, y: f32| canvas.min + Vec2::new(x, y) * self.zoom;
         let r = Rect::from_min_max(to_screen(s.x0 as f32, s.y0 as f32), to_screen(s.x1 as f32, s.y1 as f32));
-        let mut outlines = vec![if s.ellipse {
+        if let Some(mask) = &s.mask {
+            let mut cache = self.selecting.border.borrow_mut();
+            let key = (std::sync::Arc::as_ptr(mask) as usize, s.x0, s.y0);
+            if cache.0 != key {
+                *cache = (key, selection::border(&s));
+            }
+            let phase = painter.ctx().input(|i| i.time) * 12.0;
+            for &[a, b] in &cache.1 {
+                let ends = [to_screen(a.0 as f32, a.1 as f32), to_screen(b.0 as f32, b.1 as f32)];
+                painter.line_segment(ends, Stroke::new(1.0_f32, Color32::BLACK));
+                painter.extend(egui::Shape::dashed_line_with_offset(&ends, Stroke::new(1.0_f32, Color32::WHITE), &[4.0], &[4.0], phase as f32 % 8.0));
+            }
+            painter.ctx().request_repaint_after(std::time::Duration::from_millis(100));
+        }
+        let mut outlines = vec![if s.mask.is_some() {
+            Vec::new()
+        } else if s.ellipse {
             let radius = r.size() / 2.0;
             (0..=96)
                 .map(|i| r.center() + Vec2::angled(i as f32 / 96.0 * std::f32::consts::TAU) * radius)

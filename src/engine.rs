@@ -108,7 +108,7 @@ impl ActiveProject {
     pub fn clip_to_selection(&mut self, area: Option<DirtyRect>) {
         let idx = self.active_layer;
         let before = self.undo_stack.last().and_then(|s| s.layers.get(idx));
-        if let (Some(sel), Some(before), Some(layer)) = (self.selection, before, self.layers.get_mut(idx)) {
+        if let (Some(sel), Some(before), Some(layer)) = (&self.selection, before, self.layers.get_mut(idx)) {
             let area = area.map_or((i32::MIN, i32::MIN, i32::MAX, i32::MAX), |r| {
                 (r.x0 as i32, r.y0 as i32, r.x1 as i32, r.y1 as i32)
             });
@@ -397,7 +397,7 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut()
             && let Some(step) = active.undo_stack.last_mut()
         {
-            step.selection = Some(active.selection);
+            step.selection = Some(active.selection.clone());
         }
     }
 
@@ -407,7 +407,7 @@ impl RustEngine {
             && let Some(step) = active.undo_stack.pop()
         {
             let mut now = active.snapshot();
-            now.selection = step.selection.map(|_| active.selection);
+            now.selection = step.selection.as_ref().map(|_| active.selection.clone());
             active.redo_stack.push(now);
             active.restore(step);
             return true;
@@ -421,7 +421,7 @@ impl RustEngine {
             && let Some(step) = active.redo_stack.pop()
         {
             let mut now = active.snapshot();
-            now.selection = step.selection.map(|_| active.selection);
+            now.selection = step.selection.as_ref().map(|_| active.selection.clone());
             active.undo_stack.push(now);
             active.restore(step);
             return true;
@@ -657,7 +657,7 @@ impl RustEngine {
         let Some(active) = self.active.as_mut() else {
             return;
         };
-        let selection = active.selection;
+        let selection = active.selection.clone();
         let Some(layer) = active.layers.get_mut(idx).filter(|l| l.pixels.len() == original.len()) else {
             return;
         };
@@ -738,7 +738,7 @@ impl RustEngine {
             if blur_radius > 0 {
                 layer.box_blur(blur_radius);
             }
-            if let Some(sel) = active.selection {
+            if let Some(sel) = active.selection.clone() {
                 let mut before = layer.clone();
                 before.pixels.clone_from(original_pixels);
                 sel.keep_outside(layer, &before, (i32::MIN, i32::MIN, i32::MAX, i32::MAX));

@@ -487,7 +487,7 @@ fn alt_right_drag_left_and_up_shrinks_and_softens_within_limits() {
 }
 
 fn selection(h: &App) -> Option<(i32, i32, i32, i32)> {
-    h.state().engine.active.as_ref().unwrap().selection.map(|s| (s.x0, s.y0, s.x1, s.y1))
+    h.state().engine.active.as_ref().unwrap().selection.as_ref().map(|s| (s.x0, s.y0, s.x1, s.y1))
 }
 
 fn size(h: &App) -> (u32, u32) {
@@ -677,4 +677,22 @@ fn ctrl_i_inverts_inside_the_selection_and_undo_restores() {
     assert_eq!(px(&mut h, 10, 10), WHITE);
     key(&mut h, Key::Z, Modifiers::CTRL);
     assert_eq!(px(&mut h, 100, 100), WHITE);
+}
+
+#[test]
+fn magic_wand_selects_and_ctrl_i_changes_only_that_area() {
+    let mut h = app("wand");
+    key(&mut h, Key::M, Modifiers::NONE);
+    drag(&mut h, (50.0, 50.0), (100.0, 100.0));
+    key(&mut h, Key::I, Modifiers::CTRL);
+    key(&mut h, Key::D, Modifiers::CTRL);
+    key(&mut h, Key::W, Modifiers::NONE);
+    let p = at(&h, 75.0, 75.0);
+    move_to(&mut h, p);
+    button(&mut h, p, true);
+    button(&mut h, p, false);
+    steps(&mut h);
+    key(&mut h, Key::I, Modifiers::CTRL);
+    assert_eq!(px(&mut h, 75, 75), [255, 255, 255]);
+    assert_eq!(px(&mut h, 20, 20), [255, 255, 255]);
 }

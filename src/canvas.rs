@@ -23,6 +23,9 @@ pub enum ToolKind {
     MarqueeEllipse,
     MarqueeRow,
     MarqueeColumn,
+    Lasso,
+    PolygonLasso,
+    MagicWand,
     Crop,
 }
 
@@ -30,6 +33,11 @@ impl ToolKind {
     pub fn is_marquee(self) -> bool {
         use ToolKind::*;
         matches!(self, MarqueeRect | MarqueeEllipse | MarqueeRow | MarqueeColumn)
+    }
+
+    pub fn is_selector(self) -> bool {
+        use ToolKind::*;
+        self.is_marquee() || matches!(self, Lasso | PolygonLasso | MagicWand)
     }
 
     pub fn label(self) -> &'static str {
@@ -48,13 +56,16 @@ impl ToolKind {
             ToolKind::MarqueeRow => "Single Row Marquee",
             ToolKind::MarqueeColumn => "Single Column Marquee",
             ToolKind::Crop => "Crop (C)",
+            ToolKind::Lasso => "Lasso (L)",
+            ToolKind::PolygonLasso => "Polygonal Lasso",
+            ToolKind::MagicWand => "Magic Wand (W)",
         }
     }
 }
 
 /// The selected part of the canvas: a box or the ellipse inside it, possibly inverted.
 /// `x1` and `y1` are exclusive.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Selection {
     pub x0: i32,
     pub y0: i32,
@@ -62,23 +73,44 @@ pub struct Selection {
     pub y1: i32,
     pub ellipse: bool,
     pub inverted: bool,
+    /// Coverage of each pixel of the box, row by row, for shapes that a box or an
+    /// ellipse cannot describe and for feathered edges.
+    pub mask: Option<std::sync::Arc<Vec<u8>>>,
 }
 
 impl Selection {
-    /// Whether the canvas pixel is selected, judged at its centre.
-    pub fn contains(&self, x: i32, y: i32) -> bool {
-        let mut inside = x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1;
-        if inside && self.ellipse {
-            let (rx, ry) = ((self.x1 - self.x0) as f32 / 2.0, (self.y1 - self.y0) as f32 / 2.0);
-            let dx = (x as f32 + 0.5 - self.x0 as f32 - rx) / rx;
-            let dy = (y as f32 + 0.5 - self.y0 as f32 - ry) / ry;
-            inside = dx * dx + dy * dy <= 1.0;
-        }
-        inside != self.inverted
+    /// A plain box or ellipse.
+    pub fn shape(x0: i32, y0: i32, x1: i32, y1: i32, ellipse: bool) -> Self {
+        Self { x0, y0, x1, y1, ellipse, inverted: false, mask: None }
     }
 
-    pub fn translated(self, dx: i32, dy: i32) -> Self {
-        Self { x0: self.x0 + dx, y0: self.y0 + dy, x1: self.x1 + dx, y1: self.y1 + dy, ..self }
+    /// How much of the canvas pixel is selected, from 0 to 255.
+    pub fn coverage(&self, x: i32, y: i32) -> u8 {
+        let mut inside = x >= self.x0 && x < self.x1 && y >= self.y0 && y < self.y1;
+        let mut value = 0;
+        if let (true, Some(mask)) = (inside, &self.mask) {
+            value = mask[((y - self.y0) * (self.x1 - self.x0) + x - self.x0) as usize];
+        } else {
+            if inside && self.ellipse {
+                let (rx, ry) = ((self.x1 - self.x0) as f32 / 2.0, (self.y1 - self.y0) as f32 / 2.0);
+                let dx = (x as f32 + 0.5 - self.x0 as f32 - rx) / rx;
+                let dy = (y as f32 + 0.5 - self.y0 as f32 - ry) / ry;
+                inside = dx * dx + dy * dy <= 1.0;
+            }
+            if inside {
+                value = 255;
+            }
+        }
+        if self.inverted { 255 - value } else { value }
+    }
+
+    /// Whether the canvas pixel is at least half selected.
+    pub fn contains(&self, x: i32, y: i32) -> bool {
+        self.coverage(x, y) >= 128
+    }
+
+    pub fn translated(&self, dx: i32, dy: i32) -> Self {
+        Self { x0: self.x0 + dx, y0: self.y0 + dy, x1: self.x1 + dx, y1: self.y1 + dy, ..self.clone() }
     }
 
     /// Puts back every unselected pixel of `layer` inside `area` (canvas coordinates)
@@ -88,7 +120,8 @@ impl Selection {
         let (top, bottom) = (area.1.max(layer.y), area.3.min(layer.y + layer.height as i32));
         for cy in top..bottom {
             for cx in left..right {
-                if self.contains(cx, cy) {
+                let cover = self.coverage(cx, cy);
+                if cover == 255 {
                     continue;
                 }
                 let (bx, by) = (cx - before.x, cy - before.y);
@@ -97,7 +130,11 @@ impl Selection {
                 } else {
                     [0; 4]
                 };
-                layer.set_pixel((cx - layer.x) as u32, (cy - layer.y) as u32, old);
+                let (px, py) = ((cx - layer.x) as u32, (cy - layer.y) as u32);
+                let now = layer.get_pixel(px, py);
+                let mix = |c: usize| ((u32::from(now[c]) * u32::from(cover) + u32::from(old[c]) * u32::from(255 - cover) + 127) / 255) as u8;
+                let value = if cover == 0 { old } else { [mix(0), mix(1), mix(2), mix(3)] };
+                layer.set_pixel(px, py, value);
             }
         }
     }

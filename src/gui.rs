@@ -250,6 +250,7 @@ pub struct PhotoRustApp {
     marquee_menu_open: bool,
     /// Where a marquee drag started, in canvas pixels.
     marquee_start: Option<Pos2>,
+    selecting: select_crop::Selecting,
     /// The selection being moved and whether its pixels are copied (Alt).
     moving_selection: Option<(crate::canvas::Selection, bool)>,
     crop: select_crop::CropState,
@@ -356,6 +357,7 @@ impl PhotoRustApp {
             last_marquee_tool: ToolKind::MarqueeRect,
             marquee_menu_open: false,
             marquee_start: None,
+            selecting: select_crop::Selecting::new(),
             moving_selection: None,
             crop: Default::default(),
             fill_tolerance: 18,
@@ -515,7 +517,7 @@ impl PhotoRustApp {
             return;
         }
         let mut source = layer.clone();
-        if let Some(sel) = self.engine.active.as_ref().and_then(|a| a.selection) {
+        if let Some(sel) = self.engine.active.as_ref().and_then(|a| a.selection.clone()) {
             let blank = crate::canvas::Layer::new_transparent(String::new(), String::new(), 1, 1);
             sel.keep_outside(&mut source, &blank, (i32::MIN, i32::MIN, i32::MAX, i32::MAX));
             if source.pixels.chunks_exact(4).all(|p| p[3] == 0) {
@@ -1146,6 +1148,11 @@ impl PhotoRustApp {
                 self.reset_fg_bg();
             } else if pressed(egui::Key::M) {
                 self.select_tool(self.last_marquee_tool);
+            } else if pressed(egui::Key::L) {
+                let next = if self.tool == ToolKind::Lasso { ToolKind::PolygonLasso } else { ToolKind::Lasso };
+                self.select_tool(next);
+            } else if pressed(egui::Key::W) {
+                self.select_tool(ToolKind::MagicWand);
             } else if pressed(egui::Key::C) {
                 self.select_tool(ToolKind::Crop);
             } else if pressed(egui::Key::V) {
@@ -1471,6 +1478,7 @@ impl PhotoRustApp {
                         ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                             self.marquee_options(ui);
                         }
+                        ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.marquee_options(ui),
                         ToolKind::Hand => {
                             ui.label(RichText::new("Drag canvas to pan").weak().size(11.5));
                         }
@@ -1539,7 +1547,7 @@ impl PhotoRustApp {
         use RailItem::{Later, Marquee, Shapes, Tool};
         const ROWS: [[RailItem; 2]; 9] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
-            [Later(Glyph::Lasso, "Lasso"), Later(Glyph::QuickSelect, "Quick Selection")],
+            [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Tool(ToolKind::MagicWand, "Magic Wand (W)")],
             [Tool(ToolKind::Crop, "Crop (C)"), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Later(Glyph::Healing, "Healing"), Tool(ToolKind::Brush, "Brush (B)")],
             [Later(Glyph::Stamp, "Clone Stamp"), Tool(ToolKind::Eraser, "Eraser (E)")],
@@ -2152,7 +2160,7 @@ impl PhotoRustApp {
                 self.engine.set_active_layer(idx);
             }
         }
-        let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_marquee());
+        let edits = !(matches!(self.tool, ToolKind::Hand | ToolKind::Zoom | ToolKind::Eyedropper) || self.tool.is_selector());
         if edits && self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.locked) {
             if begins {
                 self.set_status("The layer is locked", true);
@@ -2165,8 +2173,8 @@ impl PhotoRustApp {
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let Some(pos) = pointer_pos
                 {
-                    let selection = self.engine.active.as_ref().and_then(|a| a.selection);
-                    self.moving_selection = selection.map(|s| (s, alt_down));
+                    let selection = self.engine.active.as_ref().and_then(|a| a.selection.clone());
+                    self.moving_selection = selection.clone().map(|s| (s, alt_down));
                     if selection.is_some() {
                         // Only the selected pixels move, within the same layer.
                         self.engine.push_move_snapshot();
@@ -2209,7 +2217,7 @@ impl PhotoRustApp {
                     {
                         let (cw, ch) = (active.meta.width, active.meta.height);
                         *layer = src.clone();
-                        if let Some((sel, copy)) = self.moving_selection {
+                        if let Some((sel, copy)) = self.moving_selection.clone() {
                             layer.move_selected(&sel, (dx, dy), copy);
                             active.selection = Some(sel.translated(dx, dy));
                         } else {
@@ -2449,6 +2457,7 @@ impl PhotoRustApp {
             ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
+            ToolKind::Lasso | ToolKind::PolygonLasso | ToolKind::MagicWand => self.handle_lasso(response, to_canvas),
         }
     }
 
@@ -2855,8 +2864,6 @@ enum RailItem {
 
 #[derive(Clone, Copy)]
 enum Glyph {
-    Lasso,
-    QuickSelect,
     Healing,
     Stamp,
     Smudge,
@@ -2882,11 +2889,6 @@ fn later_button(ui: &mut egui::Ui, size: Vec2, glyph: Glyph, name: &str) {
         p.circle_filled(c + Vec2::new(x, y), r, col);
     };
     match glyph {
-        Glyph::Lasso => line(&[(-5.0, 8.0), (-3.0, 3.0), (-8.0, -3.0), (-1.0, -7.0), (8.0, -5.0), (5.0, 2.0), (-3.0, 3.0)]),
-        Glyph::QuickSelect => {
-            p.circle_stroke(c + Vec2::new(-3.0, 3.0), 5.0, pen);
-            line(&[(1.0, -1.0), (8.0, -8.0)]);
-        }
         Glyph::Healing => {
             line(&[(-8.0, 3.0), (3.0, -8.0), (8.0, -3.0), (-3.0, 8.0), (-8.0, 3.0)]);
             dot(0.0, 0.0, 1.5);
@@ -3002,6 +3004,20 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
         }
         ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
             select_crop::draw_marquee_icon(painter, c, tool, col);
+        }
+        ToolKind::Lasso | ToolKind::PolygonLasso => {
+            let points: &[(f32, f32)] = if tool == ToolKind::Lasso {
+                &[(-5.0, 8.0), (-3.0, 3.0), (-8.0, -3.0), (-1.0, -7.0), (8.0, -5.0), (5.0, 2.0), (-3.0, 3.0)]
+            } else {
+                &[(-6.0, 8.0), (-3.0, 3.0), (-8.0, -5.0), (2.0, -8.0), (8.0, 0.0), (-3.0, 3.0)]
+            };
+            painter.add(egui::Shape::line(points.iter().map(|&(x, y)| c + Vec2::new(x, y)).collect(), s));
+        }
+        ToolKind::MagicWand => {
+            painter.line_segment([c + Vec2::new(-7.0, 7.0), c + Vec2::new(2.0, -2.0)], s);
+            for (x, y) in [(5.0, -8.0), (8.0, -2.0), (-1.0, -8.0), (8.0, -8.0), (5.0, -5.0)] {
+                painter.circle_filled(c + Vec2::new(x, y), 1.2, col);
+            }
         }
         ToolKind::Crop => {
             for pts in [[(-5.0, -9.0), (-5.0, 5.0), (9.0, 5.0)], [(-9.0, -5.0), (5.0, -5.0), (5.0, 9.0)]] {
