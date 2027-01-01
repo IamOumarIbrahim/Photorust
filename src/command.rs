@@ -1,0 +1,277 @@
+//! Edits as data: what agents send, run on the same engine the GUI uses. No GUI code.
+use std::path::{Path, PathBuf};
+
+use image::RgbaImage;
+use serde::Deserialize;
+use serde_json::{Value, json};
+
+use crate::canvas::{CanvasSpec, composite_layers};
+use crate::engine::{ActiveProject, RustEngine};
+use crate::filters::Filter;
+
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Shape {
+    Rect,
+    Ellipse,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Command {
+    Create { name: String, width: u32, height: u32, #[serde(default)] background: [u8; 4] },
+    /// Exactly one of `path` (an image or PSD) and `project_id`.
+    Open { path: Option<PathBuf>, project_id: Option<String> },
+    Save { #[serde(default)] overwrite: bool },
+    Export { path: PathBuf, quality: Option<u8>, #[serde(default)] overwrite: bool },
+    State {},
+    /// Writes a PNG of the canvas, or of one layer.
+    Preview { path: PathBuf, layer: Option<String>, max_dim: Option<u32>, #[serde(default)] overwrite: bool },
+    AddLayer { name: Option<String>, above: Option<String> },
+    DeleteLayer { layer: String },
+    /// `to` counts from the bottom, which is 0.
+    MoveLayer { layer: String, to: usize },
+    SetLocked { layer: String, locked: bool },
+    /// Corners in canvas pixels.
+    DrawShape {
+        layer: String,
+        shape: Shape,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+        color: [u8; 4],
+        #[serde(default)]
+        filled: bool,
+        stroke: Option<u32>,
+    },
+    ApplyFilter { layer: String, filter: Filter },
+    AddAdjustment { filter: Filter },
+    Undo {},
+    Redo {},
+    /// Every edit up to `end_group` becomes one undo step.
+    BeginGroup {},
+    EndGroup {},
+}
+
+const MAX_COORDINATE: i32 = 100_000;
+
+pub struct Session {
+    pub engine: RustEngine,
+}
+
+impl Session {
+    pub fn new(engine: RustEngine) -> Self {
+        Self { engine }
+    }
+
+    pub fn execute_json(&mut self, line: &str) -> Result<Value, String> {
+        self.execute(serde_json::from_str(line).map_err(|e| e.to_string())?)
+    }
+
+    fn document(&self) -> Result<&ActiveProject, String> {
+        self.engine.active.as_ref().ok_or_else(|| "No document is open".to_string())
+    }
+
+    fn index(&self, id: &str) -> Result<usize, String> {
+        self.document()?.layers.iter().position(|l| l.id == id).ok_or_else(|| format!("No layer with id {id}"))
+    }
+
+    fn select(&mut self, id: &str) -> Result<(), String> {
+        let idx = self.index(id)?;
+        self.engine.set_active_layer(idx);
+        Ok(())
+    }
+
+    fn outside_group(&self) -> Result<(), String> {
+        if self.engine.active.as_ref().is_some_and(|a| a.in_task()) {
+            return Err("Send end_group first".to_string());
+        }
+        Ok(())
+    }
+
+    pub fn execute(&mut self, command: Command) -> Result<Value, String> {
+        let text = |e: crate::error::PhotoRustError| e.to_string();
+        match command {
+            Command::Create { name, width, height, background } => {
+                self.outside_group()?;
+                self.engine.run_project(CanvasSpec { name, width, height, background }).map_err(text)?;
+                return self.state();
+            }
+            Command::Open { path, project_id } => {
+                self.outside_group()?;
+                match (path, project_id) {
+                    (Some(path), None) => self.engine.open_image(&path).map_err(text)?,
+                    (None, Some(id)) => {
+                        self.engine.open_project(&id).map_err(text)?;
+                    }
+                    _ => return Err("Give either path or project_id".to_string()),
+                }
+                return self.state();
+            }
+            Command::Save { overwrite } => {
+                let id = self.document()?.meta.id.clone();
+                if !overwrite && self.engine.projects.project_exists(&id).map_err(text)? {
+                    return Err("The project is already saved; set overwrite to replace it".to_string());
+                }
+                self.engine.save_project().map_err(text)?;
+                return Ok(json!({ "project_id": id }));
+            }
+            Command::Export { path, quality, overwrite } => {
+                self.document()?;
+                check_target(&path, &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"], overwrite)?;
+                self.engine.export_with_quality(&path, quality.unwrap_or(75)).map_err(text)?;
+                return Ok(json!({ "path": path }));
+            }
+            Command::State {} => return self.state(),
+            Command::Preview { path, layer, max_dim, overwrite } => return self.preview(&path, layer.as_deref(), max_dim, overwrite),
+            Command::AddLayer { name, above } => {
+                self.document()?;
+                if let Some(id) = above {
+                    self.select(&id)?;
+                }
+                let idx = self.engine.add_layer(name).map_err(text)?;
+                return Ok(json!({ "id": self.document()?.layers[idx].id }));
+            }
+            Command::DeleteLayer { layer } => {
+                self.select(&layer)?;
+                self.engine.delete_active_layer().map_err(text)?;
+            }
+            Command::MoveLayer { layer, to } => {
+                let from = self.index(&layer)?;
+                self.engine.move_layer(from, to).map_err(text)?;
+            }
+            Command::SetLocked { layer, locked } => {
+                let idx = self.index(&layer)?;
+                if self.document()?.layers[idx].locked != locked {
+                    self.engine.toggle_lock(idx);
+                }
+            }
+            Command::DrawShape { layer, shape, x0, y0, x1, y1, color, filled, stroke } => {
+                let stroke = stroke.unwrap_or(1);
+                if [x0, y0, x1, y1].iter().any(|v| v.unsigned_abs() > MAX_COORDINATE as u32) || !(1..=1000).contains(&stroke) {
+                    return Err("Coordinates must be within 100000 and stroke from 1 to 1000".to_string());
+                }
+                self.select(&layer)?;
+                self.engine.draw_shape(shape == Shape::Ellipse, (x0, y0), (x1, y1), color, filled, stroke).map_err(text)?;
+            }
+            Command::ApplyFilter { layer, filter } => {
+                check_filter(filter)?;
+                self.select(&layer)?;
+                self.engine.apply_filter(filter).map_err(text)?;
+            }
+            Command::AddAdjustment { filter } => {
+                check_filter(filter)?;
+                self.document()?;
+                self.engine.add_adjustment_layer(filter).map_err(text)?;
+                let active = self.document()?;
+                return Ok(json!({ "id": active.current_layer().map(|l| l.id.clone()) }));
+            }
+            Command::Undo {} => {
+                self.outside_group()?;
+                if !self.engine.undo() {
+                    return Err("Nothing to undo".to_string());
+                }
+            }
+            Command::Redo {} => {
+                self.outside_group()?;
+                if !self.engine.redo() {
+                    return Err("Nothing to redo".to_string());
+                }
+            }
+            Command::BeginGroup {} => {
+                self.document()?;
+                self.outside_group()?;
+                self.engine.begin_task();
+            }
+            Command::EndGroup {} => {
+                if !self.document()?.in_task() {
+                    return Err("No group is open".to_string());
+                }
+                self.engine.end_task("Agent Task");
+            }
+        }
+        Ok(Value::Null)
+    }
+
+    fn state(&self) -> Result<Value, String> {
+        let a = self.document()?;
+        let layers: Vec<Value> = a
+            .layers
+            .iter()
+            .map(|l| {
+                let kind = if l.group {
+                    "group"
+                } else if l.adjustment.is_some() {
+                    "adjustment"
+                } else if l.text.is_some() {
+                    "type"
+                } else {
+                    "pixels"
+                };
+                json!({
+                    "id": l.id, "name": l.name, "kind": kind, "visible": l.visible, "locked": l.locked,
+                    "opacity": l.opacity, "parent": l.parent, "x": l.x, "y": l.y, "width": l.width, "height": l.height,
+                })
+            })
+            .collect();
+        let selection = a.selection.as_ref().map(|s| {
+            json!({ "x0": s.x0, "y0": s.y0, "x1": s.x1, "y1": s.y1, "ellipse": s.ellipse, "inverted": s.inverted })
+        });
+        let (done, _) = a.history_len();
+        Ok(json!({
+            "project_id": a.meta.id, "name": a.meta.name, "width": a.meta.width, "height": a.meta.height,
+            "active_layer": a.current_layer().map(|l| l.id.clone()), "layers": layers, "selection": selection,
+            "history": a.history_names()[..done], "can_redo": a.can_redo(),
+        }))
+    }
+
+    fn preview(&mut self, path: &Path, layer: Option<&str>, max_dim: Option<u32>, overwrite: bool) -> Result<Value, String> {
+        let max_dim = max_dim.unwrap_or(1024);
+        if !(1..=8192).contains(&max_dim) {
+            return Err("max_dim must be from 1 to 8192".to_string());
+        }
+        check_target(path, &["png"], overwrite)?;
+        let only = layer.map(|id| self.index(id)).transpose()?;
+        let a = self.engine.active.as_mut().ok_or_else(|| "No document is open".to_string())?;
+        let (w, h) = (a.meta.width, a.meta.height);
+        let pixels = match only {
+            Some(idx) => {
+                let mut one = a.layers[idx].clone();
+                (one.visible, one.clipped, one.parent) = (true, false, None);
+                composite_layers(w, h, std::slice::from_ref(&one))
+            }
+            None => a.composite().to_vec(),
+        };
+        let mut img = RgbaImage::from_raw(w, h, pixels).ok_or("The canvas has no pixels")?;
+        if w.max(h) > max_dim {
+            let scale = |v: u32| ((u64::from(v) * u64::from(max_dim) / u64::from(w.max(h))) as u32).max(1);
+            img = image::imageops::thumbnail(&img, scale(w), scale(h));
+        }
+        img.save_with_format(path, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+        Ok(json!({ "path": path, "width": img.width(), "height": img.height() }))
+    }
+}
+
+fn check_target(path: &Path, formats: &[&str], overwrite: bool) -> Result<(), String> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+    if !formats.contains(&ext.as_str()) {
+        return Err(format!("The file name must end in one of: {}", formats.join(", ")));
+    }
+    if !overwrite && path.exists() {
+        return Err(format!("{} exists; set overwrite to replace it", path.display()));
+    }
+    Ok(())
+}
+
+/// Refuses values outside the ranges the GUI sliders allow.
+fn check_filter(mut filter: Filter) -> Result<(), String> {
+    let mut good = filter.setting().is_none_or(|(_, v, low, high)| (low..=high).contains(&v));
+    good &= filter.fields().iter().all(|(_, v, low, high)| (*low..=*high).contains(&**v));
+    good &= match filter {
+        Filter::Levels(black, gamma, white) => black < white && (10..=999).contains(&gamma),
+        Filter::HueSaturation(h, s, l) => (-180..=180).contains(&h) && (-100..=100).contains(&s) && (-100..=100).contains(&l),
+        _ => true,
+    };
+    if good { Ok(()) } else { Err(format!("{} has a value out of range", filter.label())) }
+}

@@ -8,6 +8,12 @@ panel groups (Color, Swatches, Properties, Adjustments, Character, Paragraph, La
 History), layer masks, adjustment layers, layer groups, gradient, dodge/burn/sponge, several
 documents in tabs, rotation in Free Transform, Export As, PSD open and save (src/psd.rs), Blur/Sharpen/Smudge, more adjustments, Type and Help menus, floating action bar, Select Subject, Remove Background, smart guides, Preferences.
 
+Command API: src/command.rs (JSON commands over RustEngine), host src/bin/photorust-headless.rs,
+tests in tests/commands.rs. addons/mcp/ holds only a Blood proof test. The GUI still calls engine
+methods directly; only shape drawing was moved out of gui.rs for this.
+Not covered by commands yet: painting and retouch tools, selections, masks, type, layer styles,
+groups, clipping, transforms, crop and sizes, opacity and blend mode, paste. The socket host is not built.
+
 Limits: Type is point text (no text box
 wrapping). Bold and italic are imitated when a font has no such face.
 
@@ -19,6 +25,6 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Next step: user testing, then Rotate View (R), Channels thumbnails, Pen and Paths (checklist).
+Next step: continue the checklist (Rotate View first), adding each feature as a command with a test.
 
 Run: `cargo run --release`. Test: `cargo test`.

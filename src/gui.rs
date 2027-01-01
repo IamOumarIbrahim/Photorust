@@ -2851,35 +2851,17 @@ impl PhotoRustApp {
                 if response.drag_stopped()
                     && let (Some(s), Some(e)) = (self.shape_start.take(), self.shape_current.take())
                 {
-                    self.engine.push_undo_snapshot("Shape");
-                    if let Some(active) = self.engine.active.as_mut()
-                        && let Some(layer) = active.current_layer_mut()
-                    {
-                        let stroke_w = self.brush_size.max(1.0) as u32;
-                        if self.tool == ToolKind::Rect {
-                            layer.draw_rect(
-                                s.x as i32 - layer.x,
-                                s.y as i32 - layer.y,
-                                e.x as i32 - layer.x,
-                                e.y as i32 - layer.y,
-                                self.fg_color,
-                                self.shape_filled,
-                                stroke_w,
-                            );
-                        } else {
-                            layer.draw_ellipse(
-                                s.x as i32 - layer.x,
-                                s.y as i32 - layer.y,
-                                e.x as i32 - layer.x,
-                                e.y as i32 - layer.y,
-                                self.fg_color,
-                                self.shape_filled,
-                                stroke_w,
-                            );
-                        }
-                        active.clip_to_selection(None);
-                        active.mark_dirty();
-                        self.force_full_upload = true;
+                    let drawn = self.engine.draw_shape(
+                        self.tool == ToolKind::Ellipse,
+                        (s.x as i32, s.y as i32),
+                        (e.x as i32, e.y as i32),
+                        self.fg_color,
+                        self.shape_filled,
+                        self.brush_size.max(1.0) as u32,
+                    );
+                    match drawn {
+                        Ok(()) => self.force_full_upload = true,
+                        Err(error) => self.set_status(error.to_string(), true),
                     }
                 }
             }

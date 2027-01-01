@@ -1,0 +1,255 @@
+//! The command API and the headless host. Expected values come from the requirements.
+use std::io::Write;
+use std::path::PathBuf;
+use std::process::{Command as Process, Stdio};
+
+use photorust::command::Session;
+use photorust::config::ConfigStore;
+use photorust::engine::RustEngine;
+use photorust::projects::ProjectsStore;
+use serde_json::{Value, json};
+
+fn temp(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("photorust-cmd-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn session(dir: &std::path::Path) -> Session {
+    Session::new(RustEngine::new(ProjectsStore::new(dir.into()), ConfigStore::new(dir.join("config.toml"))))
+}
+
+fn ok(s: &mut Session, cmd: Value) -> Value {
+    s.execute_json(&cmd.to_string()).unwrap_or_else(|e| panic!("{cmd}: {e}"))
+}
+
+fn err(s: &mut Session, cmd: Value) -> String {
+    s.execute_json(&cmd.to_string()).expect_err(&cmd.to_string())
+}
+
+fn new_doc(s: &mut Session) {
+    ok(s, json!({"cmd":"create","name":"t","width":64,"height":32,"background":[255,255,255,255]}));
+}
+
+fn ids(s: &mut Session) -> Vec<String> {
+    let state = ok(s, json!({"cmd":"state"}));
+    state["layers"].as_array().unwrap().iter().map(|l| l["id"].as_str().unwrap().to_string()).collect()
+}
+
+fn add(s: &mut Session) -> String {
+    ok(s, json!({"cmd":"add_layer"}))["id"].as_str().unwrap().to_string()
+}
+
+fn pixel(s: &mut Session, dir: &std::path::Path, x: u32, y: u32) -> [u8; 4] {
+    let path = dir.join("pixel.png");
+    ok(s, json!({"cmd":"preview","path":path,"overwrite":true}));
+    image::open(path).unwrap().to_rgba8().get_pixel(x, y).0
+}
+
+fn red_box(layer: &str) -> Value {
+    json!({"cmd":"draw_shape","layer":layer,"shape":"rect","x0":4,"y0":4,"x1":20,"y1":20,"color":[255,0,0,255],"filled":true})
+}
+
+#[test]
+fn create_reports_canvas_and_background() {
+    let dir = temp("create");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let state = ok(&mut s, json!({"cmd":"state"}));
+    assert_eq!((state["width"].as_u64(), state["height"].as_u64()), (Some(64), Some(32)));
+    assert_eq!(state["layers"].as_array().unwrap().len(), 1);
+    assert_eq!(state["selection"], Value::Null);
+}
+
+#[test]
+fn bad_input_is_refused_and_changes_nothing() {
+    let dir = temp("bad");
+    let mut s = session(&dir);
+    err(&mut s, json!({"cmd":"state"}));
+    err(&mut s, json!({"cmd":"create","name":"t","width":15,"height":32}));
+    err(&mut s, json!({"cmd":"create","name":"t","width":8193,"height":32}));
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    assert!(s.execute_json("not json").is_err());
+    err(&mut s, json!({"cmd":"nope"}));
+    err(&mut s, json!({"cmd":"state","extra":1}));
+    err(&mut s, json!({"cmd":"add_layer","above":"missing"}));
+    err(&mut s, json!({"cmd":"delete_layer","layer":"missing"}));
+    err(&mut s, json!({"cmd":"delete_layer","layer":bg}));
+    err(&mut s, json!({"cmd":"move_layer","layer":bg,"to":5}));
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"GaussianBlur":0}}));
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"GaussianBlur":101}}));
+    err(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BrightnessContrast":[101,0]}}));
+    err(&mut s, json!({"cmd":"add_adjustment","filter":{"Levels":[200,100,100]}}));
+    err(&mut s, json!({"cmd":"add_adjustment","filter":{"Levels":[100,100,100]}}));
+    err(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"ellipse","x0":500,"y0":4,"x1":600,"y1":20,"color":[0,0,0,255]}));
+    err(&mut s, json!({"cmd":"preview","path":dir.join("p.png"),"max_dim":0}));
+    err(&mut s, json!({"cmd":"undo"}));
+    err(&mut s, json!({"cmd":"redo"}));
+    err(&mut s, json!({"cmd":"end_group"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["history"], json!([]));
+}
+
+#[test]
+fn layers_can_be_added_moved_and_deleted_by_id() {
+    let dir = temp("layers");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    let (a, b) = (add(&mut s), add(&mut s));
+    assert_eq!(ids(&mut s), [bg.clone(), a.clone(), b.clone()]);
+    ok(&mut s, json!({"cmd":"move_layer","layer":b,"to":1}));
+    assert_eq!(ids(&mut s), [bg.clone(), b.clone(), a.clone()]);
+    ok(&mut s, json!({"cmd":"delete_layer","layer":b}));
+    assert_eq!(ids(&mut s), [bg, a]);
+}
+
+#[test]
+fn shape_filter_and_adjustment_change_the_picture() {
+    let dir = temp("draw");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    ok(&mut s, red_box(&layer));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 40, 10), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":"Invert"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"add_adjustment","filter":"Invert"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"redo"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [0, 255, 255, 255]);
+}
+
+#[test]
+fn shapes_are_refused_on_a_locked_layer() {
+    let dir = temp("lock");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    ok(&mut s, json!({"cmd":"set_locked","layer":layer,"locked":true}));
+    err(&mut s, red_box(&layer));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 255, 255, 255]);
+}
+
+#[test]
+fn a_group_is_one_undo_step() {
+    let dir = temp("group");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"begin_group"}));
+    let layer = add(&mut s);
+    ok(&mut s, red_box(&layer));
+    err(&mut s, json!({"cmd":"undo"}));
+    err(&mut s, json!({"cmd":"begin_group"}));
+    ok(&mut s, json!({"cmd":"end_group"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["history"], json!(["Agent Task"]));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(ids(&mut s).len(), 1);
+    ok(&mut s, json!({"cmd":"redo"}));
+    assert_eq!(pixel(&mut s, &dir, 10, 10), [255, 0, 0, 255]);
+}
+
+#[test]
+fn a_group_longer_than_the_undo_limit_still_undoes_completely() {
+    let dir = temp("longgroup");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"begin_group"}));
+    (0..40).for_each(|_| {
+        add(&mut s);
+    });
+    ok(&mut s, json!({"cmd":"end_group"}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(ids(&mut s).len(), 1);
+}
+
+#[test]
+fn existing_files_need_confirmation() {
+    let dir = temp("confirm");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let out = dir.join("out.png");
+    std::fs::write(&out, b"keep me").unwrap();
+    err(&mut s, json!({"cmd":"export","path":out}));
+    err(&mut s, json!({"cmd":"preview","path":out}));
+    assert_eq!(std::fs::read(&out).unwrap(), b"keep me");
+    ok(&mut s, json!({"cmd":"export","path":out,"overwrite":true}));
+    assert_eq!(image::open(&out).unwrap().width(), 64);
+    err(&mut s, json!({"cmd":"export","path":dir.join("out.xyz")}));
+    ok(&mut s, json!({"cmd":"save"}));
+    err(&mut s, json!({"cmd":"save"}));
+    ok(&mut s, json!({"cmd":"save","overwrite":true}));
+}
+
+#[test]
+fn a_reopened_project_keeps_ids_and_never_repeats_one() {
+    let dir = temp("reopen");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let made: Vec<String> = (0..5).map(|_| add(&mut s)).collect();
+    for layer in &made[..4] {
+        ok(&mut s, json!({"cmd":"delete_layer","layer":layer}));
+    }
+    let project = ok(&mut s, json!({"cmd":"save"}))["project_id"].clone();
+    let before = ids(&mut s);
+    let mut s = session(&dir);
+    ok(&mut s, json!({"cmd":"open","project_id":project}));
+    assert_eq!(ids(&mut s), before);
+    (0..5).for_each(|_| {
+        add(&mut s);
+    });
+    let mut all = ids(&mut s);
+    let count = all.len();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), count, "an id is used twice");
+}
+
+#[test]
+fn preview_of_one_layer_is_scaled() {
+    let dir = temp("preview");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let layer = add(&mut s);
+    let path = dir.join("layer.png");
+    ok(&mut s, json!({"cmd":"preview","path":path,"layer":layer,"max_dim":32}));
+    let img = image::open(path).unwrap().to_rgba8();
+    assert_eq!(img.dimensions(), (32, 16));
+    assert_eq!(img.get_pixel(0, 0).0[3], 0);
+}
+
+#[test]
+fn headless_create_edit_preview_undo_export() {
+    let dir = temp("headless");
+    let lines = [
+        json!({"cmd":"create","name":"e2e","width":64,"height":32,"background":[255,255,255,255]}).to_string(),
+        "garbage".to_string(),
+        json!({"cmd":"apply_filter","layer":"layer-0","filter":"Invert"}).to_string(),
+        json!({"cmd":"preview","path":dir.join("p.png")}).to_string(),
+        json!({"cmd":"undo"}).to_string(),
+        json!({"cmd":"export","path":dir.join("e.png")}).to_string(),
+    ];
+    let mut child = Process::new(env!("CARGO_BIN_EXE_photorust-headless"))
+        .arg("--data-dir")
+        .arg(&dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all((lines.join("\n") + "\n").as_bytes()).unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success());
+    let oks: Vec<bool> = String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|l| serde_json::from_str::<Value>(l).unwrap()["ok"].as_bool().unwrap())
+        .collect();
+    assert_eq!(oks, [true, false, true, true, true, true]);
+    assert_eq!(image::open(dir.join("p.png")).unwrap().to_rgba8().get_pixel(1, 1).0, [0, 0, 0, 255]);
+    assert_eq!(image::open(dir.join("e.png")).unwrap().to_rgba8().get_pixel(1, 1).0, [255, 255, 255, 255]);
+}

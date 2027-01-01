@@ -77,12 +77,18 @@ pub struct ActiveProject {
     undo_stack: Vec<Snapshot>,
     redo_stack: Vec<Snapshot>,
     layer_counter: usize,
+    /// Undo depth when the current task began; its steps are merged when it ends.
+    task: Option<usize>,
 }
 
 impl ActiveProject {
     pub fn next_layer_id(&mut self) -> String {
         self.layer_counter += 1;
         format!("layer-{}", self.layer_counter)
+    }
+
+    pub fn in_task(&self) -> bool {
+        self.task.is_some()
     }
 
     /// Undo and redo steps available.
@@ -331,6 +337,7 @@ impl RustEngine {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter: 1,
+            task: None,
         });
 
         Ok(cfg)
@@ -357,7 +364,7 @@ impl RustEngine {
         self.run_project(CanvasSpec { name, width, height, background: [0; 4] })?;
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         active.active_layer = layers.len() - 1;
-        active.layer_counter = layers.len();
+        active.layer_counter = next_counter(&layers);
         active.layers = layers;
         active.mark_dirty();
         Ok(())
@@ -381,7 +388,7 @@ impl RustEngine {
         }
         let (meta, layers) = self.projects.load_project(project_id)?;
         let active_layer = layers.len().saturating_sub(1);
-        let layer_counter = layers.len() + 1;
+        let layer_counter = next_counter(&layers);
         let composite_cache = composite_layers(meta.width, meta.height, &layers);
 
         self.park_active();
@@ -401,6 +408,7 @@ impl RustEngine {
             undo_stack: Vec::new(),
             redo_stack: Vec::new(),
             layer_counter,
+            task: None,
         });
 
         Ok(cfg)
@@ -499,11 +507,60 @@ impl RustEngine {
         if let Some(active) = self.active.as_mut() {
             let now = active.snapshot(name);
             active.undo_stack.push(now);
-            if active.undo_stack.len() > max_steps {
+            if active.task.is_none() && active.undo_stack.len() > max_steps {
                 active.undo_stack.remove(0);
             }
             active.redo_stack.clear();
         }
+    }
+
+    /// Starts a task: the steps taken until `end_task` are undone together.
+    pub fn begin_task(&mut self) {
+        self.commit_live_preview();
+        if let Some(active) = self.active.as_mut() {
+            active.task = Some(active.undo_stack.len());
+        }
+    }
+
+    pub fn end_task(&mut self, name: &'static str) {
+        self.commit_live_preview();
+        let max_steps = self.config.max_undo_steps.max(1);
+        let Some(active) = self.active.as_mut() else {
+            return;
+        };
+        let Some(start) = active.task.take() else {
+            return;
+        };
+        if start < active.undo_stack.len() {
+            let selection = active.undo_stack[start..].iter().find_map(|s| s.selection.clone());
+            active.undo_stack.truncate(start + 1);
+            active.undo_stack[start].name = name;
+            active.undo_stack[start].selection = selection;
+            let extra = active.undo_stack.len().saturating_sub(max_steps);
+            active.undo_stack.drain(..extra);
+        }
+    }
+
+    /// Draws a rectangle or ellipse, given in canvas pixels, on the active layer.
+    pub fn draw_shape(&mut self, ellipse: bool, from: (i32, i32), to: (i32, i32), color: [u8; 4], filled: bool, stroke: u32) -> Result<()> {
+        self.ensure_paintable()?;
+        let layer = self.active.as_ref().and_then(|a| a.current_layer()).ok_or(PhotoRustError::NoActiveProject)?;
+        let (x0, y0, x1, y1) = (from.0 - layer.x, from.1 - layer.y, to.0 - layer.x, to.1 - layer.y);
+        if x0.max(x1) < 0 || y0.max(y1) < 0 || x0.min(x1) >= layer.width as i32 || y0.min(y1) >= layer.height as i32 {
+            return Err(PhotoRustError::OutsideLayer);
+        }
+        self.push_undo_snapshot("Shape");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            if ellipse {
+                layer.draw_ellipse(x0, y0, x1, y1, color, filled, stroke);
+            } else {
+                layer.draw_rect(x0, y0, x1, y1, color, filled, stroke);
+            }
+            active.clip_to_selection(None);
+            active.mark_dirty();
+        }
+        Ok(())
     }
 
     /// Starts an undo step for an edit that also moves the selection.
@@ -1165,6 +1222,11 @@ impl RustEngine {
         }
         Ok(())
     }
+}
+
+/// A counter past every `layer-N` in use, so that no id is handed out twice.
+fn next_counter(layers: &[Layer]) -> usize {
+    layers.iter().filter_map(|l| l.id.strip_prefix("layer-")?.parse::<usize>().ok()).max().map_or(layers.len(), |n| n + 1)
 }
 
 fn generate_id(prefix: &str) -> String {
