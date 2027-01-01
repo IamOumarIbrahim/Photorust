@@ -255,9 +255,6 @@ impl PhotoRustApp {
             self.home.page = Page::Deleted;
             self.home.purge = None;
         }
-        for label in ["Shared with you", "Cloud photos"] {
-            nav(ui, label, false, false);
-        }
     }
 
     fn deleted(&mut self, ui: &mut egui::Ui) {

@@ -109,8 +109,12 @@ impl PhotoRustApp {
             ui.horizontal(|ui| {
                 ui.label(RichText::new("New Document").size(13.0).color(Color32::BLACK));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    let x = egui::Button::new(RichText::new("✕").color(Color32::BLACK)).frame(false);
-                    if ui.add(x).clicked() {
+                    let (rect, resp) = ui.allocate_exact_size(Vec2::new(24.0, 16.0), Sense::click());
+                    let cross = Rect::from_center_size(rect.center(), Vec2::splat(10.0));
+                    let stroke = Stroke::new(1.2_f32, Color32::BLACK);
+                    ui.painter().line_segment([cross.left_top(), cross.right_bottom()], stroke);
+                    ui.painter().line_segment([cross.right_top(), cross.left_bottom()], stroke);
+                    if resp.on_hover_text("Close (Esc)").clicked() {
                         self.screen = Screen::Projects;
                     }
                 });
