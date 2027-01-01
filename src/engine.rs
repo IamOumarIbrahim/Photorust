@@ -1071,6 +1071,11 @@ impl RustEngine {
     }
 
     pub fn export_flattened(&mut self, path: &Path) -> Result<()> {
+        self.export_with_quality(path, 75)
+    }
+
+    /// `quality` from 1 to 100 applies to JPEG only.
+    pub fn export_with_quality(&mut self, path: &Path, quality: u8) -> Result<()> {
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let w = active.meta.width;
         let h = active.meta.height;
@@ -1091,7 +1096,8 @@ impl RustEngine {
                 let over = |c: u8| ((c as u32 * a as u32 + 255 * (255 - a as u32) + 127) / 255) as u8;
                 image::Rgb([over(r), over(g), over(b)])
             });
-            rgb.save_with_format(path, ImageFormat::Jpeg)?;
+            let file = std::io::BufWriter::new(std::fs::File::create(path)?);
+            rgb.write_with_encoder(image::codecs::jpeg::JpegEncoder::new_with_quality(file, quality.clamp(1, 100)))?;
         } else {
             let format = match ext.as_str() {
                 "webp" => ImageFormat::WebP,

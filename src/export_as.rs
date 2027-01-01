@@ -1,0 +1,51 @@
+//! File > Export As (Ctrl+Alt+Shift+W): pick the format and the JPEG quality, then the file.
+use eframe::egui;
+
+use super::{FileDialogKind, PhotoRustApp};
+
+const FORMATS: [(&str, &str); 6] =
+    [("PNG", "png"), ("JPG", "jpg"), ("WebP", "webp"), ("TIFF", "tiff"), ("BMP", "bmp"), ("GIF", "gif")];
+
+#[derive(Debug, Clone)]
+pub(super) struct ExportDialog {
+    pub(super) format: usize,
+    pub(super) quality: u8,
+}
+
+impl PhotoRustApp {
+    pub(super) fn open_export_dialog(&mut self) {
+        if self.engine.active.is_some() {
+            self.export_dialog = Some(ExportDialog { format: 0, quality: self.export_quality });
+        }
+    }
+
+    pub(super) fn render_export_dialog(&mut self, ctx: &egui::Context) {
+        let Some(mut edit) = self.export_dialog.take() else { return };
+        let (mut ok, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
+        egui::Modal::new(egui::Id::new("export_dialog")).show(ctx, |ui| {
+            ui.set_width(300.0);
+            ui.heading("Export As");
+            ui.horizontal(|ui| {
+                ui.label("Format");
+                for (i, (name, _)) in FORMATS.iter().enumerate() {
+                    ui.selectable_value(&mut edit.format, i, *name);
+                }
+            });
+            if FORMATS[edit.format].1 == "jpg" {
+                ui.add(egui::Slider::new(&mut edit.quality, 1..=100).text("Quality"));
+            }
+            ui.separator();
+            ui.horizontal(|ui| {
+                ok |= ui.button("Export").clicked();
+                cancel |= ui.button("Cancel").clicked();
+            });
+        });
+        if ok {
+            self.export_quality = edit.quality;
+            self.export_extension = Some(FORMATS[edit.format].1.to_string());
+            self.open_native_file_dialog(FileDialogKind::Export);
+        } else if !cancel {
+            self.export_dialog = Some(edit);
+        }
+    }
+}

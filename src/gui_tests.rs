@@ -1200,3 +1200,23 @@ fn dragging_outside_the_transform_box_rotates() {
     key(&mut h, Key::Z, Modifiers::CTRL);
     assert_eq!(bounds(&h), (x0, y0, x1, y1));
 }
+
+#[test]
+fn export_as_opens_with_its_shortcut_and_quality_changes_the_jpeg() {
+    let mut h = app("export_as");
+    key(&mut h, Key::W, Modifiers::COMMAND | Modifiers::ALT | Modifiers::SHIFT);
+    assert!(h.state().export_dialog.is_some());
+    assert!(matches!(h.state().dialog, Dialog::None));
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().export_dialog.is_none());
+    filled_square(&mut h);
+    let dir = std::env::temp_dir();
+    let size = |h: &mut App, q: u8| {
+        let path = dir.join(format!("photorust_q{q}_{}.jpg", std::process::id()));
+        h.state_mut().engine.export_with_quality(&path, q).unwrap();
+        let n = std::fs::metadata(&path).unwrap().len();
+        std::fs::remove_file(path).unwrap();
+        n
+    };
+    assert!(size(&mut h, 10) < size(&mut h, 100));
+}

@@ -34,7 +34,8 @@ A box is ticked only when a test passes for it.
 ## Batch 3: documents
 - [x] Image > Image Size (Ctrl+Alt+I)
 - [x] Image > Canvas Size (Ctrl+Alt+C) with anchor
-- [ ] File > Save As to a chosen file, File > Export As (Ctrl+Alt+Shift+W) with quality
+- [ ] File > Save As to a chosen file
+- [x] File > Export As (Ctrl+Alt+Shift+W) with JPEG quality
 - [x] Open and export WebP, TIFF, BMP, GIF
 - [ ] Open and save PSD
 - [x] Several documents open in tabs

@@ -46,6 +46,8 @@ mod image_size;
 mod mask_ui;
 #[path = "tone_tools.rs"]
 mod tone_tools;
+#[path = "export_as.rs"]
+mod export_as;
 
 const SNAP_PX: f32 = 8.0;
 const RULER_PX: f32 = 34.0;
@@ -320,6 +322,9 @@ pub struct PhotoRustApp {
     panels_hidden: bool,
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
+    export_dialog: Option<export_as::ExportDialog>,
+    export_quality: u8,
+    export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
     tone: tone_tools::ToneState,
@@ -444,6 +449,9 @@ impl PhotoRustApp {
             panels_hidden: false,
             tab_used: false,
             size_dialog: None,
+            export_dialog: None,
+            export_quality: 90,
+            export_extension: None,
             mask_edit: None,
             tone: Default::default(),
             last_fill_tool: ToolKind::Gradient,
@@ -958,7 +966,7 @@ impl PhotoRustApp {
         if self.file_dialog_rx.is_some() {
             return;
         }
-        let default_ext = self.engine.config.default_export_format.clone();
+        let default_ext = self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone());
         let project_name = self
             .engine
             .check_project()
@@ -1021,11 +1029,11 @@ impl PhotoRustApp {
                 },
                 FileDialogKind::Export => {
                     let path = if path.extension().is_none() {
-                        path.with_extension(&self.engine.config.default_export_format)
+                        path.with_extension(self.export_extension.as_ref().unwrap_or(&self.engine.config.default_export_format))
                     } else {
                         path
                     };
-                    match self.engine.export_flattened(&path) {
+                    match self.engine.export_with_quality(&path, self.export_quality) {
                         Ok(()) => {
                             self.set_status(format!("Exported to {}", path.display()), false)
                         }
@@ -1087,7 +1095,7 @@ impl PhotoRustApp {
     }
 
     fn handle_shortcuts(&mut self, ctx: &egui::Context) {
-        if self.size_dialog.is_some() {
+        if self.size_dialog.is_some() || self.export_dialog.is_some() {
             return;
         }
         if !matches!(self.dialog, Dialog::None) {
@@ -1391,8 +1399,13 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.open_native_file_dialog(FileDialogKind::Import);
                         }
+                        if ui.add(egui::Button::new("Export As...").shortcut_text("Ctrl+Alt+Shift+W")).clicked() {
+                            ui.close_menu();
+                            self.open_export_dialog();
+                        }
                         if ui.button("Export Image...").clicked() {
                             ui.close_menu();
+                            self.export_extension = None;
                             self.open_native_file_dialog(FileDialogKind::Export);
                         }
                         ui.separator();
@@ -3050,6 +3063,7 @@ impl eframe::App for PhotoRustApp {
         self.render_color_picker(ctx);
         self.render_preferences(ctx);
         self.render_size_dialog(ctx);
+        self.render_export_dialog(ctx);
         self.render_dialogs(ctx);
         // Tab toggled the panels, so it must not also move keyboard focus.
         if std::mem::take(&mut self.tab_used) {
