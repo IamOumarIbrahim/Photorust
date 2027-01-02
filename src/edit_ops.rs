@@ -112,6 +112,20 @@ fn reshape(mask: &[bool], w: usize, h: usize, how: Modify, by: u32) -> Vec<bool>
     }
 }
 
+/// A Content-Aware Fill taken out of the engine.
+pub struct FillJob {
+    document: String,
+    layer: crate::canvas::Layer,
+    before: Vec<u8>,
+    hole: Vec<bool>,
+}
+
+impl FillJob {
+    pub fn run(&mut self) -> Result<()> {
+        if crate::content_fill::fill(&mut self.layer, &self.hole) { Ok(()) } else { Err(PhotoRustError::NothingToFill) }
+    }
+}
+
 impl RustEngine {
     fn canvas(&self) -> Result<(usize, usize)> {
         let meta = self.check_project().ok_or(PhotoRustError::NoActiveProject)?;
@@ -207,9 +221,17 @@ impl RustEngine {
 
     /// Rebuilds what is selected on the active layer from the rest of it.
     pub fn content_aware_fill(&mut self) -> Result<()> {
+        let mut job = self.prepare_fill()?;
+        job.run()?;
+        self.apply_fill(job)
+    }
+
+    /// Copies what a fill needs, so that it can run away from the engine.
+    pub fn prepare_fill(&mut self) -> Result<FillJob> {
         let (w, h) = self.canvas()?;
         let (_, mask) = self.selected()?;
-        let mut layer = self.active.as_ref().and_then(|a| a.current_layer()).ok_or(PhotoRustError::NoActiveProject)?.clone();
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let layer = active.current_layer().ok_or(PhotoRustError::NoActiveProject)?.clone();
         if layer.locked && !layer.background || layer.text.is_some() {
             return Err(PhotoRustError::NothingToFill);
         }
@@ -219,15 +241,43 @@ impl RustEngine {
                 x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && mask[y as usize * w + x as usize] >= 128
             })
             .collect();
-        if !crate::content_fill::fill(&mut layer, &hole) {
-            return Err(PhotoRustError::NothingToFill);
+        Ok(FillJob { document: active.meta.id.clone(), before: layer.pixels.clone(), layer, hole })
+    }
+
+    /// Puts a finished fill back, unless the layer changed while it ran.
+    pub fn apply_fill(&mut self, job: FillJob) -> Result<()> {
+        let unchanged = self.active.as_ref().is_some_and(|a| {
+            a.meta.id == job.document && a.layers.iter().any(|l| l.id == job.layer.id && l.pixels == job.before)
+        });
+        if !unchanged {
+            return Err(PhotoRustError::FillOutdated);
         }
         self.push_undo_snapshot("Content-Aware Fill");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
-        if let Some(target) = active.current_layer_mut() {
-            target.pixels = layer.pixels;
+        if let Some(target) = active.layers.iter_mut().find(|l| l.id == job.layer.id) {
+            target.pixels = job.layer.pixels;
             active.mark_dirty();
         }
+        Ok(())
+    }
+
+    /// Redoes the last undone step, or else undoes the last one (Ctrl+Alt+Z).
+    pub fn toggle_last_state(&mut self) -> bool {
+        self.redo() || self.undo()
+    }
+
+    /// Image > Duplicate: the active document again, as a new unsaved one.
+    pub fn duplicate_document(&mut self) -> Result<()> {
+        self.commit_live_preview();
+        let source = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        let (meta, layers, channels, guides) = (source.meta.clone(), source.layers.clone(), source.channels.clone(), source.guides.clone());
+        let counter_source = source.clone();
+        self.run_project(crate::canvas::CanvasSpec { name: format!("{} copy", meta.name), width: meta.width, height: meta.height, background: meta.background })?;
+        let copy = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        copy.take_content(&counter_source);
+        copy.meta.resolution = meta.resolution;
+        (copy.layers, copy.channels, copy.guides) = (layers, channels, guides);
+        copy.mark_dirty();
         Ok(())
     }
 

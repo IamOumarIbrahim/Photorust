@@ -31,6 +31,8 @@ pub enum Command {
     Export { path: PathBuf, quality: Option<u8>, #[serde(default)] progressive: bool, #[serde(default)] overwrite: bool },
     /// Back to the last save, or to the file as opened.
     Revert {},
+    DuplicateDocument {},
+    ToggleLastState {},
     SaveCopy { path: PathBuf, quality: Option<u8>, #[serde(default)] overwrite: bool },
     State {},
     /// Writes a PNG of the canvas, or of one layer.
@@ -309,6 +311,16 @@ impl Session {
                 return Ok(json!({ "project_id": id }));
             }
             Command::Revert {} => self.engine.revert().map_err(text)?,
+            Command::DuplicateDocument {} => {
+                self.outside_group()?;
+                self.engine.duplicate_document().map_err(text)?;
+            }
+            Command::ToggleLastState {} => {
+                self.outside_group()?;
+                if !self.engine.toggle_last_state() {
+                    return Err("There is nothing to undo or redo".to_string());
+                }
+            }
             Command::SaveCopy { path, quality, overwrite } => {
                 self.document()?;
                 check_target(&path, &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"], overwrite)?;

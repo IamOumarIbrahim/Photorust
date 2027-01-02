@@ -182,9 +182,10 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [x] File: Open Recent, Close All, Revert, Save a Copy
 - [ ] File: Place Embedded
 - [x] Edit: Stroke (centered on the edge, foreground color)
-- [ ] Edit: Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
+- [x] Edit: Toggle Last State (Ctrl+Alt+Z)
+- [ ] Edit: Transform submenu (Scale, Skew, Distort, Perspective)
 - [x] Image: Crop, Trim, Reveal All, Auto Color (Trim has no options dialog)
-- [ ] Image: Duplicate
+- [x] Image: Duplicate
 - [x] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
 - [x] Select: Reselect, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar
 - [x] Select: Save and Load Selection in the menu

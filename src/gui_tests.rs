@@ -2980,3 +2980,27 @@ fn pick_button(h: &mut App, label: &str) {
     h.get_by_label(label).click();
     steps(h);
 }
+
+#[test]
+fn content_aware_fill_finishes_in_the_background_and_ctrl_alt_z_toggles_it() {
+    let mut h = app("fill_thread");
+    let a = h.state_mut().engine.active.as_mut().unwrap();
+    for y in 90..110 {
+        for x in 90..110 {
+            a.layers[0].pixels[(y * 200 + x) * 4..][..4].copy_from_slice(&[0, 0, 0, 255]);
+        }
+    }
+    a.mark_dirty();
+    h.state_mut().engine.select_shape(90, 90, 110, 110, false).unwrap();
+    pick(&mut h, "Edit", None, "Content-Aware Fill");
+    for _ in 0..500 {
+        if px(&mut h, 100, 100) != BLACK {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+        h.step();
+    }
+    assert_eq!(px(&mut h, 100, 100), [255; 3]);
+    key(&mut h, Key::Z, Modifiers::COMMAND | Modifiers::ALT);
+    assert_eq!(px(&mut h, 100, 100), BLACK);
+}

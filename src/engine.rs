@@ -118,6 +118,11 @@ impl ActiveProject {
         self.guides.retain(|g| (0..=if g.vertical { width } else { height }).contains(&g.position));
     }
 
+    /// Takes the selected layer and the layer numbering of `from`.
+    pub(crate) fn take_content(&mut self, from: &ActiveProject) {
+        (self.active_layer, self.layer_counter) = (from.active_layer, from.layer_counter);
+    }
+
     pub fn next_layer_id(&mut self) -> String {
         self.layer_counter += 1;
         format!("layer-{}", self.layer_counter)

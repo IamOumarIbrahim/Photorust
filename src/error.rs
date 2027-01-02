@@ -44,6 +44,8 @@ pub enum PhotoRustError {
     BadAmount(u32),
     #[error("Nothing outside the selection to fill from, or the layer cannot be painted")]
     NothingToFill,
+    #[error("The picture changed while filling, so nothing was applied")]
+    FillOutdated,
     #[error("No filter has been used yet")]
     NoLastFilter,
     #[error("Make a selection first")]

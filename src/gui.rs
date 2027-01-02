@@ -449,6 +449,8 @@ pub struct PhotoRustApp {
 
     // Async native file explorer dialog
     file_dialog_rx: Option<Receiver<FileDialogResult>>,
+    /// A Content-Aware Fill running on its own thread.
+    fill_rx: Option<Receiver<crate::error::Result<crate::edit_ops::FillJob>>>,
 
     canvas_rect: Rect,
 
@@ -650,6 +652,7 @@ impl PhotoRustApp {
             editing_layer_name: None,
             shapes_menu_open: false,
             file_dialog_rx: None,
+            fill_rx: None,
             canvas_rect: Rect::NOTHING,
 
             viewport_size: Vec2::ZERO,
@@ -1699,6 +1702,12 @@ impl PhotoRustApp {
             };
             return;
         }
+        if ctrl && alt && pressed(egui::Key::Z) {
+            if self.engine.toggle_last_state() {
+                self.force_full_upload = true;
+            }
+            return;
+        }
         if ctrl && shift && pressed(egui::Key::Z) {
             if self.engine.redo() {
                 self.force_full_upload = true;
@@ -2017,6 +2026,12 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.start_fade();
                         }
+                        if ui.add_enabled(can_undo || can_redo, egui::Button::new("Toggle Last State\tCtrl+Alt+Z")).clicked() {
+                            ui.close_menu();
+                            if self.engine.toggle_last_state() {
+                                self.force_full_upload = true;
+                            }
+                        }
                         ui.separator();
                         for (label, what) in [("Cut\tCtrl+X", 0), ("Copy\tCtrl+C", 1), ("Copy Merged\tCtrl+Shift+C", 2), ("Paste\tCtrl+V", 3), ("Paste in Place\tCtrl+Shift+V", 4)] {
                             if ui.button(label).clicked() {
@@ -2049,8 +2064,7 @@ impl PhotoRustApp {
                         let selected = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
                         if ui.add_enabled(selected, egui::Button::new("Content-Aware Fill")).clicked() {
                             ui.close_menu();
-                            let done = self.engine.content_aware_fill();
-                            self.report(done);
+                            self.start_content_fill();
                         }
                         if ui.button("Stroke\u{2026}").clicked() {
                             ui.close_menu();
@@ -2102,6 +2116,11 @@ impl PhotoRustApp {
 
                     ui.menu_button("Image", |ui| {
                         self.image_menu_items(ui);
+                        if ui.button("Duplicate").clicked() {
+                            ui.close_menu();
+                            let done = self.engine.duplicate_document();
+                            self.report(done);
+                        }
                         if ui.button("Flip Layer Horizontal").clicked() {
                             ui.close_menu();
                             if self.engine.flip_active_layer_horizontal().is_ok() {
@@ -3985,6 +4004,7 @@ impl eframe::App for PhotoRustApp {
         }
 
         self.poll_file_dialog(ctx);
+        self.poll_fill(ctx);
         // Space would otherwise "click" whichever button was used last.
         if !ctx.wants_keyboard_input()
             && ctx.input(|i| i.key_down(egui::Key::Space))

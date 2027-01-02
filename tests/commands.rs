@@ -1766,3 +1766,21 @@ fn save_a_copy_keeps_the_document_and_revert_returns_to_the_last_save() {
     ok(&mut s, json!({"cmd":"revert"}));
     assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 0, 0, 255]);
 }
+
+#[test]
+fn duplicate_document_copies_the_layers_and_toggle_goes_back_and_forth() {
+    let dir = temp("duplicate");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    assert!(err(&mut s, json!({"cmd":"toggle_last_state"})).contains("nothing"));
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[255,0,0]}));
+    ok(&mut s, json!({"cmd":"duplicate_document"}));
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["name"], "t copy");
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[0,0,255]}));
+    ok(&mut s, json!({"cmd":"toggle_last_state"}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"toggle_last_state"}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [0, 0, 255, 255]);
+}

@@ -55,6 +55,47 @@ impl PhotoRustApp {
         }
     }
 
+    pub(super) fn start_content_fill(&mut self) {
+        if self.fill_rx.is_some() {
+            return;
+        }
+        match self.engine.prepare_fill() {
+            Ok(mut job) => {
+                let (tx, rx) = std::sync::mpsc::channel();
+                std::thread::spawn(move || {
+                    let done = job.run().map(|()| job);
+                    let _ = tx.send(done);
+                });
+                self.fill_rx = Some(rx);
+            }
+            Err(e) => self.set_status(e.to_string(), true),
+        }
+    }
+
+    /// Applies a finished fill; until then the status says that it is running.
+    pub(super) fn poll_fill(&mut self, ctx: &egui::Context) {
+        use std::sync::mpsc::TryRecvError;
+        let Some(rx) = &self.fill_rx else { return };
+        match rx.try_recv() {
+            Ok(done) => {
+                self.fill_rx = None;
+                let applied = done.and_then(|job| self.engine.apply_fill(job));
+                if applied.is_ok() {
+                    self.set_status("Content-Aware Fill applied", false);
+                }
+                self.report(applied);
+            }
+            Err(TryRecvError::Empty) => {
+                self.set_status("Content-Aware Fill is running\u{2026}", false);
+                ctx.request_repaint_after(std::time::Duration::from_millis(80));
+            }
+            Err(TryRecvError::Disconnected) => {
+                self.fill_rx = None;
+                self.set_status("Content-Aware Fill failed", true);
+            }
+        }
+    }
+
     /// Layer menu entries for masks, adjustment layers, grouping, order and merging.
     pub(super) fn layer_menu_items(&mut self, ui: &mut egui::Ui) {
         let mask = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.mask.is_some());

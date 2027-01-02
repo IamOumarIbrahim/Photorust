@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.74.0. File > Open Recent (recent.json), Revert, Save a Copy, Close All (src/file_ops.rs; commands revert, save_copy). Save dialog and new menu entries not tried by hand.
+Latest: 0.75.0. Content-Aware Fill runs on its own thread in the GUI and is dropped if the layer changed meanwhile; Image > Duplicate; Toggle Last State. Not tried by hand.
+
+Before that: 0.74.0. File > Open Recent (recent.json), Revert, Save a Copy, Close All (src/file_ops.rs; commands revert, save_copy). Save dialog and new menu entries not tried by hand.
 
 Before that: 0.73.0. Edit > Content-Aware Fill (src/content_fill.rs, command content_aware_fill), Layer menu entries, Window panel toggles, Save/Load Selection, Last Filter. Menus and the fill were not checked by eye or by hand; the fill runs on the UI thread.
 
