@@ -2091,6 +2091,19 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.begin_transform();
                         }
+                        ui.menu_button("Transform", |ui| {
+                            use warp_ui::Corner;
+                            if ui.button("Scale").clicked() {
+                                ui.close_menu();
+                                self.begin_transform();
+                            }
+                            for (label, kind) in [("Skew", Corner::Skew), ("Distort", Corner::Distort), ("Perspective", Corner::Perspective)] {
+                                if ui.button(label).clicked() {
+                                    ui.close_menu();
+                                    self.begin_distort(kind);
+                                }
+                            }
+                        });
                         if ui.button("Puppet Warp").clicked() {
                             ui.close_menu();
                             self.begin_puppet_warp();

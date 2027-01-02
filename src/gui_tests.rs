@@ -3004,3 +3004,31 @@ fn content_aware_fill_finishes_in_the_background_and_ctrl_alt_z_toggles_it() {
     key(&mut h, Key::Z, Modifiers::COMMAND | Modifiers::ALT);
     assert_eq!(px(&mut h, 100, 100), BLACK);
 }
+
+#[test]
+fn skew_slides_one_corner_and_perspective_mirrors_the_other() {
+    use crate::gui::warp_ui::{Corner, drag_corner};
+    let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+    assert_eq!(drag_corner(Corner::Skew, &square, 0, (3.0, 1.0)), [(3.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
+    assert_eq!(drag_corner(Corner::Perspective, &square, 0, (3.0, 1.0)), [(3.0, 0.0), (7.0, 0.0), (10.0, 10.0), (0.0, 10.0)]);
+    assert_eq!(drag_corner(Corner::Perspective, &square, 2, (11.0, 14.0)), [(0.0, 0.0), (10.0, -4.0), (10.0, 14.0), (0.0, 10.0)]);
+    assert_eq!(drag_corner(Corner::Distort, &square, 1, (14.0, -2.0))[1], (14.0, -2.0));
+}
+
+#[test]
+fn a_skew_from_the_edit_menu_applies_on_enter() {
+    let mut h = app("skew_ui");
+    let a = h.state_mut().engine.active.as_mut().unwrap();
+    for y in 50..150 {
+        for x in 50..150 {
+            a.layers[0].pixels[(y * 200 + x) * 4..][..4].copy_from_slice(&[0, 0, 0, 255]);
+        }
+    }
+    a.layers[0].background = false;
+    a.mark_dirty();
+    pick(&mut h, "Edit", Some("Transform"), "Distort");
+    assert!(h.state().warp.is_some());
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().warp.is_none());
+    assert_eq!(px(&mut h, 100, 100), BLACK);
+}

@@ -3,7 +3,7 @@ use crate::engine::RustEngine;
 use crate::error::{PhotoRustError, Result};
 
 /// `corners` run top left, top right, bottom right, bottom left.
-fn convex(c: &[(f32, f32); 4]) -> bool {
+pub(crate) fn convex(c: &[(f32, f32); 4]) -> bool {
     (0..4).all(|i| {
         let (a, b, d) = (c[i], c[(i + 1) % 4], c[(i + 2) % 4]);
         (b.0 - a.0) * (d.1 - b.1) - (b.1 - a.1) * (d.0 - b.0) > 0.0

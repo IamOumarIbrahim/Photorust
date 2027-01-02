@@ -2,10 +2,46 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
 
 use super::{PhotoRustApp, ToolKind};
+use crate::distort::{Quad, corners, distort, usable};
 use crate::puppet;
 use crate::warp::{Mesh, at, flat, warp};
 
+/// Which of Edit > Transform's corner tools is open.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Corner {
+    /// A corner slides along one side of the picture.
+    Skew,
+    /// A corner goes anywhere.
+    Distort,
+    /// Like Skew, with the other corner of that side mirroring it.
+    Perspective,
+}
+
+/// The corners after dragging corner `i` of `was` to `to`.
+pub(crate) fn drag_corner(kind: Corner, was: &Quad, i: usize, to: (f32, f32)) -> Quad {
+    let mut quad = *was;
+    let (dx, dy) = (to.0 - was[i].0, to.1 - was[i].1);
+    let across = dx.abs() >= dy.abs();
+    match kind {
+        Corner::Distort => quad[i] = to,
+        Corner::Skew if across => quad[i].0 = to.0,
+        Corner::Skew => quad[i].1 = to.1,
+        Corner::Perspective if across => {
+            quad[i].0 = to.0;
+            // The other end of the top or bottom side.
+            quad[[1, 0, 3, 2][i]].0 -= dx;
+        }
+        Corner::Perspective => {
+            quad[i].1 = to.1;
+            quad[[3, 2, 1, 0][i]].1 -= dy;
+        }
+    }
+    quad
+}
+
 pub(super) struct Warping {
+    /// Set for Skew, Distort and Perspective: the corners now and when the drag began.
+    quad: Option<(Corner, Quad, Quad)>,
     pub(super) mesh: Mesh,
     start: Mesh,
     from: (f32, f32, f32, f32),
@@ -28,7 +64,7 @@ impl PhotoRustApp {
         }
         let (from, original) = (layer.content_bounds(), Box::new(layer.clone()));
         (self.view_angle, self.view_flip) = (0.0, false);
-        self.warp = Some(Warping { mesh: flat(from), start: flat(from), from, original, grabbed: None, pins: None });
+        self.warp = Some(Warping { mesh: flat(from), start: flat(from), from, original, grabbed: None, pins: None, quad: None });
         self.set_status("Warp: drag the points, Enter to apply, Esc to cancel", false);
     }
 
@@ -40,12 +76,25 @@ impl PhotoRustApp {
         }
     }
 
+    pub(super) fn begin_distort(&mut self, kind: Corner) {
+        self.begin_warp();
+        if let Some(w) = &mut self.warp {
+            w.quad = Some((kind, corners(w.from), corners(w.from)));
+            self.set_status("Drag a corner, Enter to apply, Esc to cancel", false);
+        }
+    }
+
     /// Redraws the warped layer for the mesh as it now is.
     fn preview_warp(&mut self) {
         let (Some(w), Some(active)) = (&self.warp, self.engine.active.as_mut()) else { return };
         let (cw, ch) = (active.meta.width, active.meta.height);
         if let Some(layer) = active.layers.iter_mut().find(|l| l.id == w.original.id) {
             match &w.pins {
+                _ if w.quad.is_some() => {
+                    if let Some((_, quad, _)) = &w.quad {
+                        distort(layer, &w.original, w.from, quad, cw, ch);
+                    }
+                }
                 Some(pins) if pins.iter().any(|p| p.0 != p.1) => puppet::warp(layer, &w.original, pins, cw, ch),
                 Some(_) => *layer = (*w.original).clone(),
                 None => warp(layer, &w.original, w.from, &w.mesh, cw, ch),
@@ -65,6 +114,10 @@ impl PhotoRustApp {
         active.mark_dirty();
         self.force_full_upload = true;
         let done = match &w.pins {
+            _ if w.quad.is_some() => match w.quad {
+                Some((_, quad, _)) if apply && quad != corners(w.from) => self.engine.distort_layer(&quad),
+                _ => Ok(()),
+            },
             Some(pins) if apply && pins.iter().any(|p| p.0 != p.1) => self.engine.puppet_warp(pins),
             None if apply && w.mesh != w.start => self.engine.warp_layer(&w.mesh),
             _ => Ok(()),
@@ -81,6 +134,38 @@ impl PhotoRustApp {
         let Some(w) = &mut self.warp else { return false };
         let screen = |p: [f32; 2]| canvas.min + egui::vec2(p[0], p[1]) * zoom;
         let colour = Color32::from_rgb(56, 189, 248);
+        if let Some((kind, quad, was)) = &mut w.quad {
+            let at = |q: &Quad, i: usize| screen([q[i].0, q[i].1]);
+            if !hand
+                && response.drag_started_by(egui::PointerButton::Primary)
+                && let Some(p) = response.ctx.input(|i| i.pointer.press_origin())
+            {
+                w.grabbed = (0..4).find(|&i| at(quad, i).distance(p) <= 14.0);
+                *was = *quad;
+            }
+            let mut moved = false;
+            if let (Some(i), Some(p)) = (w.grabbed, response.interact_pointer_pos()) {
+                let to = (p - canvas.min) / zoom;
+                let next = drag_corner(*kind, was, i, (to.x, to.y));
+                // Corners that would cross are not taken.
+                if usable(&next) && next != *quad {
+                    *quad = next;
+                    moved = true;
+                }
+            }
+            if response.drag_stopped() {
+                w.grabbed = None;
+            }
+            let points: Vec<Pos2> = (0..4).map(|i| at(quad, i)).collect();
+            painter.add(Shape::closed_line(points.clone(), Stroke::new(1.0_f32, colour)));
+            for p in points {
+                painter.circle(p, 5.0, Color32::WHITE, Stroke::new(1.5_f32, colour));
+            }
+            if moved {
+                self.preview_warp();
+            }
+            return true;
+        }
         if let Some(pins) = &mut w.pins {
             let near = |pins: &[puppet::Pin], p: Pos2| (0..pins.len()).filter(|&i| screen(pins[i].1).distance(p) <= 10.0).min_by(|&a, &b| screen(pins[a].1).distance(p).total_cmp(&screen(pins[b].1).distance(p)));
             let mut moved = false;

@@ -1784,3 +1784,23 @@ fn duplicate_document_copies_the_layers_and_toggle_goes_back_and_forth() {
     ok(&mut s, json!({"cmd":"toggle_last_state"}));
     assert_eq!(pixel(&mut s, &dir, 5, 5), [0, 0, 255, 255]);
 }
+
+#[test]
+fn distort_maps_the_picture_onto_four_corners() {
+    let dir = temp("distort");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    ok(&mut s, json!({"cmd":"add_layer","name":"box"}));
+    let layer = ids(&mut s)[1].clone();
+    select(&mut s, [10, 10, 30, 30]);
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[0,0,0]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    // A trapezoid: the top side narrow, the bottom side wide.
+    ok(&mut s, json!({"cmd":"distort","corners":[[20,0],[30,0],[50,30],[0,30]]}));
+    assert_eq!(pixel(&mut s, &dir, 25, 2), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 4, 28), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 4, 2), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 25, 2), [255, 255, 255, 255]);
+    assert!(err(&mut s, json!({"cmd":"distort","corners":[[0,0],[20,20],[20,0],[0,20]]})).contains("crossing"));
+}
