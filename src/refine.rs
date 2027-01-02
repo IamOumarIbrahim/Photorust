@@ -5,7 +5,7 @@ use crate::engine::RustEngine;
 use crate::error::{PhotoRustError, Result};
 use crate::mask::Mask;
 
-#[derive(Debug, Clone, Copy, Default, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Refine {
     /// Rounds corners and removes jagged bits, 0 to 100 pixels.
     pub smooth: u32,
@@ -94,14 +94,14 @@ impl RustEngine {
         }
     }
 
-    pub fn select_and_mask(&mut self, by: Refine, to_mask: bool) -> Result<()> {
+    pub(crate) fn select_and_mask_now(&mut self, by: Refine, to_mask: bool) -> Result<()> {
         let source = self.refine_source()?;
         let a = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
         let (w, h) = (a.meta.width as usize, a.meta.height as usize);
         self.use_coverage(refine(source, w, h, by), to_mask)
     }
 
-    pub fn select_color_range(&mut self, color: [u8; 3], fuzziness: u32, to_mask: bool) -> Result<()> {
+    pub(crate) fn select_color_range_now(&mut self, color: [u8; 3], fuzziness: u32, to_mask: bool) -> Result<()> {
         let a = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         // Of the layer itself, so that an existing mask does not hide what is picked.
         let mut layer = a.current_layer().ok_or(PhotoRustError::NoActiveProject)?.clone();

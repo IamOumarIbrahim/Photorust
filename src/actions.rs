@@ -23,6 +23,13 @@ pub enum Step {
     MergeVisible,
     Flatten,
     Grayscale,
+    /// A box or ellipse selection: left, top, right, bottom, ellipse.
+    Select(i32, i32, i32, i32, bool),
+    SelectAll,
+    Deselect,
+    InvertSelection,
+    SelectAndMask(crate::refine::Refine, bool),
+    ColorRange([u8; 3], u32, bool),
 }
 
 impl Step {
@@ -44,6 +51,13 @@ impl Step {
             Step::MergeVisible => "Merge Visible".to_string(),
             Step::Flatten => "Flatten".to_string(),
             Step::Grayscale => "Convert to Grayscale".to_string(),
+            Step::Select(.., true) => "Select Ellipse".to_string(),
+            Step::Select(..) => "Select Rectangle".to_string(),
+            Step::SelectAll => "Select All".to_string(),
+            Step::Deselect => "Deselect".to_string(),
+            Step::InvertSelection => "Inverse".to_string(),
+            Step::SelectAndMask(..) => "Select and Mask".to_string(),
+            Step::ColorRange(..) => "Color Range".to_string(),
         }
     }
 }
@@ -133,6 +147,12 @@ impl RustEngine {
                 Step::MergeVisible => self.merge_visible(),
                 Step::Flatten => self.flatten(),
                 Step::Grayscale => self.convert_to_grayscale(),
+                Step::Select(x0, y0, x1, y1, ellipse) => self.select_shape(x0, y0, x1, y1, ellipse),
+                Step::SelectAll => self.select_all(),
+                Step::Deselect => self.deselect(),
+                Step::InvertSelection => self.invert_selection(),
+                Step::SelectAndMask(by, to_mask) => self.select_and_mask(by, to_mask),
+                Step::ColorRange(color, fuzziness, to_mask) => self.select_color_range(color, fuzziness, to_mask),
             }?;
         }
         Ok(())
@@ -203,6 +223,47 @@ impl RustEngine {
 
     pub fn flatten(&mut self) -> Result<()> {
         self.recorded(Step::Flatten, |e| e.flatten_now())
+    }
+
+    pub fn select_shape(&mut self, x0: i32, y0: i32, x1: i32, y1: i32, ellipse: bool) -> Result<()> {
+        self.recorded(Step::Select(x0, y0, x1, y1, ellipse), |e| e.set_selection_to(Some(crate::canvas::Selection::shape(x0, y0, x1, y1, ellipse))))
+    }
+
+    pub fn select_all(&mut self) -> Result<()> {
+        self.recorded(Step::SelectAll, |e| {
+            let meta = e.check_project().ok_or(PhotoRustError::NoActiveProject)?;
+            e.set_selection_to(Some(crate::canvas::Selection::shape(0, 0, meta.width as i32, meta.height as i32, false)))
+        })
+    }
+
+    pub fn deselect(&mut self) -> Result<()> {
+        self.recorded(Step::Deselect, |e| e.set_selection_to(None))
+    }
+
+    pub fn invert_selection(&mut self) -> Result<()> {
+        self.recorded(Step::InvertSelection, |e| {
+            let selection = e.active.as_mut().and_then(|a| a.selection.as_mut()).ok_or(PhotoRustError::NoSelection)?;
+            selection.inverted = !selection.inverted;
+            Ok(())
+        })
+    }
+
+    fn set_selection_to(&mut self, selection: Option<crate::canvas::Selection>) -> Result<()> {
+        self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?.selection = selection;
+        Ok(())
+    }
+
+    /// Notes a box or ellipse dragged out on the canvas.
+    pub fn note_selection(&mut self, s: &crate::canvas::Selection) {
+        let _ = self.recorded(Step::Select(s.x0, s.y0, s.x1, s.y1, s.ellipse), |_| Ok(()));
+    }
+
+    pub fn select_and_mask(&mut self, by: crate::refine::Refine, to_mask: bool) -> Result<()> {
+        self.recorded(Step::SelectAndMask(by, to_mask), |e| e.select_and_mask_now(by, to_mask))
+    }
+
+    pub fn select_color_range(&mut self, color: [u8; 3], fuzziness: u32, to_mask: bool) -> Result<()> {
+        self.recorded(Step::ColorRange(color, fuzziness, to_mask), |e| e.select_color_range_now(color, fuzziness, to_mask))
     }
 
     pub fn convert_to_grayscale(&mut self) -> Result<()> {

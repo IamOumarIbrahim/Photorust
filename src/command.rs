@@ -47,6 +47,9 @@ pub enum Command {
     RestoreSnapshot { name: String },
     /// Selects a box of canvas pixels; `x1` and `y1` are outside it.
     SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    SelectAll {},
+    Deselect {},
+    InvertSelection {},
     /// Selects what is joined to the pixels under a brush of `radius` at `points`.
     /// `add` keeps the present selection too.
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool, #[serde(default)] sample_all: bool, #[serde(default)] enhance_edge: bool },
@@ -366,10 +369,11 @@ impl Session {
                 if x1 <= x0 || y1 <= y0 {
                     return Err("The box is empty".to_string());
                 }
-                if let Some(a) = self.engine.active.as_mut() {
-                    a.selection = Some(crate::canvas::Selection::shape(x0, y0, x1, y1, false));
-                }
+                self.engine.select_shape(x0, y0, x1, y1, false).map_err(text)?;
             }
+            Command::SelectAll {} => self.engine.select_all().map_err(text)?,
+            Command::Deselect {} => self.engine.deselect().map_err(text)?,
+            Command::InvertSelection {} => self.engine.invert_selection().map_err(text)?,
             Command::SetPath { anchors, closed } => {
                 self.document()?;
                 if !(2..=crate::path::MAX_ANCHORS).contains(&anchors.len()) {
@@ -738,6 +742,7 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
         Filter::GradientFill(_, _, _, angle, scale, _) => (-180..=180).contains(&angle) && (10..=150).contains(&scale),
         Filter::PhotoFilterColor(_, density, _) => density <= 100,
         Filter::GradientRamp(ramp) => ramp.is_valid(),
+        Filter::CameraRawMix(curve, mixer) => curve.iter().chain(mixer.iter().flatten()).all(|v| (-100..=100).contains(v)),
         _ => true,
     };
     if good { Ok(()) } else { Err(format!("{} has a value out of range", filter.label())) }

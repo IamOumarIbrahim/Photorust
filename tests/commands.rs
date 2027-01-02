@@ -1339,3 +1339,50 @@ fn quick_select_enhance_edge_rounds_the_corners() {
     let corner = pixel(&mut s, &dir, 10, 5);
     assert!(corner[2] < 128, "{corner:?}");
 }
+
+#[test]
+fn an_action_repeats_selections_color_range_and_select_and_mask() {
+    let dir = temp("actsel");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"action_record"}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":20,"y1":25}));
+    ok(&mut s, json!({"cmd":"invert_selection"}));
+    ok(&mut s, json!({"cmd":"select_and_mask","smooth":0,"feather":0,"contrast":0,"shift":0,"to_mask":true}));
+    ok(&mut s, json!({"cmd":"action_stop","name":"hole"}));
+    doc_on(&mut s, [0, 255, 0, 255]);
+    ok(&mut s, json!({"cmd":"action_play","name":"hole"}));
+    assert_eq!((pixel(&mut s, &dir, 15, 10)[3], pixel(&mut s, &dir, 40, 10)[3]), (0, 255));
+}
+
+fn grade(curve: [i16; 4], band: usize, values: [i16; 3]) -> Value {
+    let mut mixer = [[0i16; 3]; 8];
+    mixer[band] = values;
+    json!({"cmd":"apply_filter","filter":{"CameraRawMix":[curve, mixer]}})
+}
+
+fn graded(name: &str, color: [u8; 4], curve: [i16; 4], band: usize, values: [i16; 3]) -> [u8; 4] {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, color);
+    let mut cmd = grade(curve, band, values);
+    cmd["layer"] = json!(ids(&mut s)[0]);
+    ok(&mut s, cmd);
+    pixel(&mut s, &dir, 3, 3)
+}
+
+#[test]
+fn the_color_mixer_changes_only_its_own_color() {
+    let red = [255, 0, 0, 255];
+    assert_eq!(graded("mixsat", red, [0; 4], 0, [0, -100, 0]), [128, 128, 128, 255]);
+    assert_eq!(graded("mixhue", red, [0; 4], 0, [100, 0, 0]), [255, 128, 0, 255]);
+    assert_eq!(graded("mixlum", [0, 0, 255, 255], [0; 4], 5, [0, 0, -100]), [0, 0, 128, 255]);
+    assert_eq!(graded("mixother", [0, 255, 0, 255], [0; 4], 0, [0, -100, 0]), [0, 255, 0, 255]);
+}
+
+#[test]
+fn the_parametric_curve_lifts_its_own_tones() {
+    // Darks are centered on 96 and reach 64 either way; 100 lifts the center by 48.
+    assert_eq!(graded("curvedark", [96, 96, 96, 255], [0, 100, 0, 0], 0, [0; 3]), [144, 144, 144, 255]);
+    assert_eq!(graded("curvehigh", [224, 224, 224, 255], [0, 100, 0, 0], 0, [0; 3]), [224, 224, 224, 255]);
+}

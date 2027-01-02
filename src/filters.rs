@@ -60,6 +60,9 @@ pub enum Filter {
     /// blacks, vibrance and saturation, as in Vibrance and Light; then
     /// sharpening (0 to 150) and noise reduction (0 to 100).
     CameraRaw([i16; 12]),
+    /// Camera Raw's parametric curve (shadows, darks, lights, highlights) and
+    /// color mixer (hue, saturation and luminance for eight colors), -100 to 100.
+    CameraRawMix([i16; 4], [[i16; 3]; 8]),
 }
 
 /// Replaces the layer, whose corner is `at` on the canvas, with the gradient.
@@ -90,6 +93,53 @@ fn gradient_fill_over(layer: &mut Layer, at: (usize, usize), canvas: (usize, usi
         let color = gradient.sample(t);
         for c in 0..4 {
             p[c] = (color[c] + if c < 3 { nudge } else { 0.0 }).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// The mixer's colors and the hue in degrees at the middle of each.
+pub const MIXER: [(&str, f32); 8] = [("Reds", 0.0), ("Oranges", 30.0), ("Yellows", 60.0), ("Greens", 120.0), ("Aquas", 180.0), ("Blues", 240.0), ("Purples", 270.0), ("Magentas", 300.0)];
+
+fn grade(layer: &mut Layer, curve: [i16; 4], mixer: [[i16; 3]; 8]) {
+    // The curve first: four overlapping bumps over the tones.
+    each_rgb(layer, |_, _, v| {
+        let lift: f32 = curve.iter().zip([32.0, 96.0, 160.0, 224.0]).map(|(&amount, centre): (&i16, f32)| f32::from(amount) * 0.48 * (1.0 - (v - centre).abs() / 64.0).max(0.0)).sum();
+        v + lift
+    });
+    if mixer == [[0; 3]; 8] {
+        return;
+    }
+    for p in layer.pixels.as_chunks_mut::<4>().0 {
+        let [r, g, b] = [p[0], p[1], p[2]].map(|v| f32::from(v) / 255.0);
+        let (high, low) = (r.max(g).max(b), r.min(g).min(b));
+        let chroma = high - low;
+        if chroma == 0.0 {
+            continue;
+        }
+        let light = (high + low) / 2.0;
+        let saturation = chroma / (1.0 - (2.0 * light - 1.0).abs());
+        let hue = 60.0 * if high == r { ((g - b) / chroma).rem_euclid(6.0) } else if high == g { (b - r) / chroma + 2.0 } else { (r - g) / chroma + 4.0 };
+        // The two colors the hue lies between share it.
+        let next = MIXER.iter().position(|m| m.1 > hue).unwrap_or(0);
+        let before = (next + 7) % 8;
+        let span = (MIXER[next].1 - MIXER[before].1).rem_euclid(360.0);
+        let k = (hue - MIXER[before].1).rem_euclid(360.0) / span;
+        let [turn, richer, lighter] = [0, 1, 2].map(|i| (f32::from(mixer[before][i]) * (1.0 - k) + f32::from(mixer[next][i]) * k) / 100.0);
+        let hue = (hue + turn * 30.0).rem_euclid(360.0);
+        let light = (light + lighter * 0.25 * saturation).clamp(0.0, 1.0);
+        let saturation = (saturation * (1.0 + richer)).clamp(0.0, 1.0);
+        let chroma = (1.0 - (2.0 * light - 1.0).abs()) * saturation;
+        let second = chroma * (1.0 - ((hue / 60.0).rem_euclid(2.0) - 1.0).abs());
+        let (r, g, b) = match (hue / 60.0) as u32 {
+            0 => (chroma, second, 0.0),
+            1 => (second, chroma, 0.0),
+            2 => (0.0, chroma, second),
+            3 => (0.0, second, chroma),
+            4 => (second, 0.0, chroma),
+            _ => (chroma, 0.0, second),
+        };
+        for (out, v) in p.iter_mut().zip([r, g, b]) {
+            *out = ((v + light - chroma / 2.0) * 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -141,6 +191,7 @@ impl Filter {
             Filter::GradientMap(..) => "Gradient Map",
             Filter::Grain(..) => "Grain",
             Filter::CameraRaw(_) => "Camera Raw",
+            Filter::CameraRawMix(..) => "Camera Raw Curve and Mixer",
         }
     }
 
@@ -155,7 +206,7 @@ impl Filter {
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -494,6 +545,7 @@ impl Filter {
                     Filter::UnsharpMask(sharpening as u32).apply(layer);
                 }
             }
+            Filter::CameraRawMix(curve, mixer) => grade(layer, curve, mixer),
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
                 for p in layer.pixels.chunks_exact_mut(4) {

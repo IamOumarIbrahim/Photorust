@@ -65,7 +65,7 @@ A box is ticked only when a test passes for it.
 - [x] Blend mode list matches screen 74
 - [x] Quick compare: View > Quick Compare, left/right, top/bottom and single view against the picture as opened
 - [x] Timelapse: start, pause, resume and MP4 export at 0.5x to 4x (timelapse_start, timelapse_pause, export_timelapse commands); no export preview or "Created with" mark, frames are not saved with the document
-- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing.
+- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing. 0.54.0: parametric curve and color mixer added as a second dialog, Filter > Camera Raw Curve and Mixer.
 
 ## Batch 6: screens 82 to 99 (2026 video)
 Where an item extends one above, it adds what the new screen shows.
@@ -143,7 +143,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing. 0.44.0: Define Pattern and Pattern in Edit > Fill done; pattern fill layer and script patterns missing.
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
-- [x] Actions panel: record and play (190) 0.48.0: Window > Actions records filters, adjustments, fills, sizes, crop and layer commands; painting, moves and selections are not recorded, actions are saved since 0.49.0.
+- [x] Actions panel: record and play (190) 0.48.0: Window > Actions records filters, adjustments, fills, sizes, crop and layer commands; painting, moves and selections are not recorded, actions are saved since 0.49.0. Since 0.54.0 box and ellipse selections, Select All, Deselect, Inverse, Color Range and Select and Mask are recorded too.
 - [x] Layer Style submenu and Drop Shadow settings (183, 194, verify): six effects, one of each
 - [x] Layers panel options: thumbnail size and contents (192)
 - [x] Search panel for tools and commands (184)

@@ -217,6 +217,11 @@ impl PhotoRustApp {
         };
         let size = (w as usize, h as usize);
         let shape = if done { shape.and_then(|s| selection::feather(s, self.selecting.feather, size)) } else { shape };
+        // Only a plain new box or ellipse can be replayed.
+        let noted = shape.clone().filter(|s| done && self.selecting.how == Combine::New && self.selecting.feather == 0 && s.mask.is_none());
+        if let Some(s) = noted {
+            self.engine.note_selection(&s);
+        }
         let joined = selection::combine(self.selecting.base.as_ref(), shape, self.selecting.how, size);
         if let Some(a) = self.engine.active.as_mut() {
             a.selection = joined;
@@ -417,22 +422,15 @@ impl PhotoRustApp {
     }
 
     pub(super) fn select_all(&mut self) {
-        if let Some(a) = self.engine.active.as_mut() {
-            let (x1, y1) = (a.meta.width as i32, a.meta.height as i32);
-            a.selection = Some(Selection::shape(0, 0, x1, y1, false));
-        }
+        let _ = self.engine.select_all();
     }
 
     pub(super) fn deselect(&mut self) {
-        if let Some(a) = self.engine.active.as_mut() {
-            a.selection = None;
-        }
+        let _ = self.engine.deselect();
     }
 
     fn invert_selection(&mut self) {
-        if let Some(s) = self.engine.active.as_mut().and_then(|a| a.selection.as_mut()) {
-            s.inverted = !s.inverted;
-        }
+        let _ = self.engine.invert_selection();
     }
 
     /// Ctrl+A, Ctrl+D, Ctrl+Shift+I, and Enter or Escape while cropping.

@@ -32,6 +32,7 @@ impl PhotoRustApp {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
             self.filter_item(ui, CameraRaw([0; 12]), "");
+            self.filter_item(ui, CameraRawMix([0; 4], [[0; 3]; 8]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();
                 self.start_liquify();
@@ -407,6 +408,20 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
         }
         Filter::Curves(points) => curve_editor(ui, points),
+        Filter::CameraRawMix(curve, mixer) => {
+            ui.strong("Curve");
+            for (name, value) in ["Shadows", "Darks", "Lights", "Highlights"].into_iter().zip(curve) {
+                ui.add(egui::Slider::new(value, -100..=100).text(name));
+            }
+            ui.strong("Color Mixer");
+            for ((name, _), values) in crate::filters::MIXER.into_iter().zip(mixer) {
+                ui.collapsing(name, |ui| {
+                    for (label, value) in ["Hue", "Saturation", "Luminance"].into_iter().zip(values) {
+                        ui.add(egui::Slider::new(value, -100..=100).text(label));
+                    }
+                });
+            }
+        }
         Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) => {
             super::adjust_controls::controls(ui, filter);
         }

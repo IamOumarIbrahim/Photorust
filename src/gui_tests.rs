@@ -2507,3 +2507,19 @@ fn a_3_up_stacked_layout_puts_one_document_beside_two() {
     steps(&mut h);
     assert_eq!(h.state().engine.slot, 0);
 }
+
+#[test]
+fn a_dragged_marquee_is_recorded_in_an_action() {
+    let mut h = app("actmarquee");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    steps(&mut h);
+    h.state_mut().tool = ToolKind::MarqueeRect;
+    h.state_mut().engine.start_action().unwrap();
+    drag(&mut h, (10.0, 10.0), (60.0, 40.0));
+    let dragged = h.state().engine.active.as_ref().unwrap().selection.clone().unwrap();
+    h.state_mut().engine.stop_action("box").unwrap();
+    h.state_mut().engine.deselect().unwrap();
+    h.state_mut().engine.play_action("box").unwrap();
+    assert_eq!(h.state().engine.active.as_ref().unwrap().selection, Some(dragged));
+}

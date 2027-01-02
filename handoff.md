@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.53.0. Quick Selection has Sample All Layers and Enhance Edge; Window > Arrange has 3-up Stacked. New Document (92) still needs engine support for color modes and bit depth. Options not checked by hand.
+Latest: 0.54.0. Actions records box/ellipse selections (new mode, no feather), Select All, Deselect, Inverse, Color Range, Select and Mask. Filter > Camera Raw Curve and Mixer (Filter::CameraRawMix). Dialog not checked on screen.
+
+Before that: 0.53.0. Quick Selection has Sample All Layers and Enhance Edge; Window > Arrange has 3-up Stacked. New Document (92) still needs engine support for color modes and bit depth. Options not checked by hand.
 
 Before that: 0.52.0. Select and Mask and Color Range (src/refine.rs, src/refine_ui.rs; commands select_and_mask, color_range). Window not checked on screen; neither is recorded by Actions.
 
