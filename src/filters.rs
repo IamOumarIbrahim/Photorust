@@ -73,6 +73,9 @@ pub enum Filter {
     /// The same adjustments by brightness. Lowest and highest tone and feather
     /// in percent, invert, then exposure, contrast, temperature and saturation.
     CameraRawRange([i16; 8]),
+    /// The same adjustments by color. Red, green and blue of the picked color,
+    /// range in percent, invert, then exposure, contrast, temperature and saturation.
+    CameraRawColor([i16; 9]),
 }
 
 /// Replaces the layer, whose corner is `at` on the canvas, with the gradient.
@@ -258,6 +261,7 @@ impl Filter {
             Filter::CameraRawGlow(_) => "Camera Raw Glow",
             Filter::CameraRawMask(_) => "Camera Raw Mask",
             Filter::CameraRawRange(_) => "Camera Raw Range Mask",
+            Filter::CameraRawColor(_) => "Camera Raw Color Mask",
         }
     }
 
@@ -272,7 +276,7 @@ impl Filter {
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..) | Filter::CameraRawGlow(_) | Filter::CameraRawMask(_) | Filter::CameraRawRange(_))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..) | Filter::CameraRawGlow(_) | Filter::CameraRawMask(_) | Filter::CameraRawRange(_) | Filter::CameraRawColor(_))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -302,6 +306,10 @@ impl Filter {
             }
             Filter::CameraRawRange(v) => {
                 let names = [("Darkest %", 0, 100), ("Lightest %", 0, 100), ("Feather", 0, 100), ("Invert", 0, 1), ("Exposure ×100", -500, 500), ("Contrast", -100, 100), ("Temperature", -100, 100), ("Saturation", -100, 100)];
+                names.into_iter().zip(v.iter_mut()).map(|((n, low, high), v)| (n, v, low, high)).collect()
+            }
+            Filter::CameraRawColor(v) => {
+                let names = [("Red", 0, 255), ("Green", 0, 255), ("Blue", 0, 255), ("Range", 1, 100), ("Invert", 0, 1), ("Exposure ×100", -500, 500), ("Contrast", -100, 100), ("Temperature", -100, 100), ("Saturation", -100, 100)];
                 names.into_iter().zip(v.iter_mut()).map(|((n, low, high), v)| (n, v, low, high)).collect()
             }
             Filter::BlackWhiteMix(m) | Filter::BlackWhiteTint(m, _) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
@@ -623,6 +631,7 @@ impl Filter {
             Filter::CameraRawGlow(v) => glow(layer, v),
             Filter::CameraRawMask(v) => local(layer, v),
             Filter::CameraRawRange(v) => range(layer, v),
+            Filter::CameraRawColor(v) => color_range(layer, v),
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
                 for p in layer.pixels.chunks_exact_mut(4) {
@@ -694,6 +703,17 @@ fn range(layer: &mut Layer, [low, high, feather, invert, exposure, contrast, tem
         let tone = (f32::from(p[0]) * 299.0 + f32::from(p[1]) * 587.0 + f32::from(p[2]) * 114.0) / 2550.0;
         let outside = (f32::from(low) - tone).max(tone - f32::from(high)).max(0.0);
         let strength = if outside == 0.0 { 1.0 } else { (1.0 - outside / soft.max(f32::EPSILON)).max(0.0) };
+        if invert == 1 { 1.0 - strength } else { strength }
+    });
+}
+
+/// Full strength within half the range of the picked color, fading out at the range.
+fn color_range(layer: &mut Layer, [red, green, blue, range, invert, exposure, contrast, temperature, saturation]: [i16; 9]) {
+    let picked = [red, green, blue].map(f32::from);
+    let range = f32::from(range).max(1.0);
+    blend_adjusted(layer, [exposure, contrast, temperature, saturation], |_, p| {
+        let far = (0..3).map(|c| (f32::from(p[c]) - picked[c]).abs()).fold(0.0, f32::max) / 2.55;
+        let strength = (2.0 - 2.0 * far / range).clamp(0.0, 1.0);
         if invert == 1 { 1.0 - strength } else { strength }
     });
 }

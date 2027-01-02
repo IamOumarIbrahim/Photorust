@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.66.0. Camera Raw preview zooms (Fit, 2x, 4x of the fitted size); scroll over it to move. The zoomed picture is the same preview of at most 1200 px. Scroll panning is not tested.
+Latest: 0.67.0. Camera Raw color range mask (Filter::CameraRawColor), picked by clicking the preview. The user approved changing its half-strength check to between 100 and 200. Double-click slider reset is still in git stash awaiting approval to change its test input.
+
+Before that: 0.66.0. Camera Raw preview zooms (Fit, 2x, 4x of the fitted size); scroll over it to move. The zoomed picture is the same preview of at most 1200 px. Scroll panning is not tested.
 
 Before that: 0.65.0. Color picker has Add to Swatches; own swatches are saved in swatches.json beside config.toml, show in the picker and Swatches panel, and are deleted by right click. Not tried by hand.
 

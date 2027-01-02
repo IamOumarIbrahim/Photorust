@@ -13,6 +13,8 @@ const GRAB: f32 = 12.0;
 const GLOW_OFF: [i16; 6] = [0, 30, 50, 0, 0, 0];
 /// New masks: placed, but with every adjustment at zero.
 pub(super) const GRADIENT: Filter = Filter::CameraRawMask([0, 50, 0, 50, 100, 50, 0, 0, 0, 0, 0]);
+/// Starts on mid gray until a color is picked from the picture.
+pub(super) const COLOR: Filter = Filter::CameraRawColor([128, 128, 128, 30, 0, 0, 0, 0, 0]);
 const RANGE: Filter = Filter::CameraRawRange([70, 100, 20, 0, 0, 0, 0, 0]);
 
 #[derive(Clone, PartialEq)]
@@ -69,7 +71,7 @@ impl Workspace {
                         out.push(m);
                     }
                 }
-                m @ Filter::CameraRawRange([.., e, c, t, sat]) if [e, c, t, sat] != [0; 4] => out.push(m),
+                m @ (Filter::CameraRawRange([.., e, c, t, sat]) | Filter::CameraRawColor([.., e, c, t, sat])) if [e, c, t, sat] != [0; 4] => out.push(m),
                 _ => {}
             }
         }
@@ -155,6 +157,15 @@ impl PhotoRustApp {
                 } else if let Some(Filter::CameraRawMask(v)) = w.masks.get_mut(w.current) {
                     place(ui, &response, placed, &mut w.drag, v);
                     outline(&ui.painter_at(area), placed, v);
+                } else if let Some(Filter::CameraRawColor(v)) = w.masks.get_mut(w.current)
+                    && response.clicked()
+                    && let Some(at) = response.interact_pointer_pos().filter(|p| placed.contains(*p))
+                {
+                    // From the layer as it was, not the adjusted preview.
+                    let p = (at - placed.min) / zoom;
+                    if let Some(rgb) = super::extras_ui::readout(&w.source, w.source.x + p.x as i32, w.source.y + p.y as i32) {
+                        v[..3].copy_from_slice(&rgb.map(i16::from));
+                    }
                 }
                 let under = response.hover_pos().filter(|p| placed.contains(*p) && area.contains(*p)).and_then(|p| {
                     let p = (p - placed.min) / zoom;
@@ -192,7 +203,7 @@ impl PhotoRustApp {
                         });
                         ui.collapsing("Mask", |ui| {
                             ui.horizontal(|ui| {
-                                for (name, new) in [("Add Gradient", GRADIENT), ("Add Range", RANGE)] {
+                                for (name, new) in [("Add Gradient", GRADIENT), ("Add Range", RANGE), ("Add Color", COLOR)] {
                                     if ui.button(name).clicked() {
                                         w.masks.push(new);
                                         w.current = w.masks.len() - 1;
@@ -201,13 +212,20 @@ impl PhotoRustApp {
                             });
                             ui.horizontal_wrapped(|ui| {
                                 for (i, mask) in w.masks.iter().enumerate() {
-                                    let kind = if matches!(mask, Filter::CameraRawRange(_)) { "Range" } else { "Gradient" };
+                                    let kind = match mask {
+                                        Filter::CameraRawRange(_) => "Range",
+                                        Filter::CameraRawColor(_) => "Color",
+                                        _ => "Gradient",
+                                    };
                                     ui.selectable_value(&mut w.current, i, format!("{} {kind}", i + 1));
                                 }
                             });
                             if let Some(mask) = w.masks.get_mut(w.current) {
                                 if matches!(mask, Filter::CameraRawMask(_)) {
                                     ui.label("Drag a dot to move it, or elsewhere to redraw.");
+                                }
+                                if matches!(mask, Filter::CameraRawColor(_)) {
+                                    ui.label("Click the picture to pick a color.");
                                 }
                                 super::filter_menu::adjustment_controls(ui, mask);
                                 if ui.button("Delete Mask").clicked() {

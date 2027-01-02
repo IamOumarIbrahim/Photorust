@@ -1497,6 +1497,40 @@ fn a_range_mask_with_its_ends_crossed_is_refused() {
     err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawRange":[60,30,0,0,100,0,0,0]}}));
 }
 
+/// A flat color, then the color mask: red, green, blue, range, invert,
+/// exposure, contrast, temperature, saturation.
+fn colored(name: &str, color: [u8; 3], mask: [i16; 9]) -> u8 {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [color[0], color[1], color[2], 255]);
+    let layer = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawColor":mask}}));
+    pixel(&mut s, &dir, 3, 3)[0]
+}
+
+#[test]
+fn a_color_mask_changes_only_colors_near_the_picked_one() {
+    let mask = [100, 100, 100, 20, 0, 100, 0, 0, 0];
+    assert!(colored("colorin", [100, 100, 100], mask) > 140);
+    assert_eq!(colored("colorout", [100, 200, 100], mask), 100);
+    assert_eq!(colored("colorinvin", [100, 100, 100], [100, 100, 100, 20, 1, 100, 0, 0, 0]), 100);
+    assert!(colored("colorinvout", [100, 200, 100], [100, 100, 100, 20, 1, 100, 0, 0, 0]) > 140);
+    // 38 of 255 is 15%: between half the range and the range, so partly changed.
+    let soft = colored("colorsoft", [100, 138, 100], mask);
+    assert!(soft > 100 && soft < 200, "{soft}");
+}
+
+#[test]
+fn a_color_mask_with_a_value_out_of_range_is_refused() {
+    let dir = temp("colorbad");
+    let mut s = session(&dir);
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let layer = ids(&mut s)[0].clone();
+    for mask in [[256, 0, 0, 20, 0, 100, 0, 0, 0], [0, -1, 0, 20, 0, 100, 0, 0, 0], [0, 0, 0, 0, 0, 100, 0, 0, 0], [0, 0, 0, 101, 0, 100, 0, 0, 0]] {
+        err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawColor":mask}}));
+    }
+}
+
 /// Paints on mid gray (64 by 32). Points and size are percent of the layer.
 fn brushed(name: &str, strokes: Value) -> (std::path::PathBuf, Session) {
     let dir = temp(name);

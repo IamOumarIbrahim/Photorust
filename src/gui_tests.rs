@@ -2744,3 +2744,14 @@ fn zooming_the_camera_raw_preview_keeps_painting_under_the_pointer() {
     steps(&mut h);
     assert_eq!(h.state().camera_raw.as_ref().unwrap().placed, fitted);
 }
+
+#[test]
+fn clicking_the_preview_picks_the_color_of_a_color_mask() {
+    use crate::filters::Filter;
+    let mut h = raw_workspace("raw_color");
+    h.state_mut().camera_raw.as_mut().unwrap().masks = vec![super::camera_raw_ui::COLOR];
+    steps(&mut h);
+    drag_preview(&mut h, (0.5, 0.5), (0.5, 0.5));
+    let Filter::CameraRawColor(v) = raw_mask(&h) else { panic!("not a color mask") };
+    assert_eq!(v[..3], [100, 80, 60]);
+}

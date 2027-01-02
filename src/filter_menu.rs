@@ -469,6 +469,25 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
                 }
             }
         }
+        Filter::CameraRawColor(v) => {
+            let mut rgb = [v[0], v[1], v[2]].map(|n| n as u8);
+            ui.horizontal(|ui| {
+                ui.label("Color");
+                if ui.color_edit_button_srgb(&mut rgb).changed() {
+                    v[..3].copy_from_slice(&rgb.map(i16::from));
+                }
+            });
+            let mut inverted = v[4] == 1;
+            ui.checkbox(&mut inverted, "Invert");
+            v[4] = i16::from(inverted);
+            let mut edited = Filter::CameraRawColor(*v);
+            for (name, value, low, high) in edited.fields().into_iter().skip(3).filter(|(name, ..)| *name != "Invert") {
+                raw_slider(ui, name, value, low..=high);
+            }
+            if let Filter::CameraRawColor(values) = edited {
+                *v = values;
+            }
+        }
         Filter::CameraRawMix(curve, mixer) => {
             ui.strong("Curve");
             for (name, value) in ["Shadows", "Darks", "Lights", "Highlights"].into_iter().zip(curve) {
