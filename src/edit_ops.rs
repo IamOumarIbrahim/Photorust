@@ -261,6 +261,40 @@ impl RustEngine {
         Ok(())
     }
 
+    /// Select > Transform Selection: the selection's box mapped onto the corners.
+    /// The pixels stay as they are.
+    pub fn transform_selection(&mut self, quad: &crate::distort::Quad) -> Result<()> {
+        if !crate::distort::usable(quad) {
+            return Err(PhotoRustError::Io(std::io::Error::other("The corners must go clockwise from the top left without crossing")));
+        }
+        let (w, h) = self.canvas()?;
+        let (_, mask) = self.selected()?;
+        let bounds = from_mask(&mask, w, h).ok_or(PhotoRustError::NoSelection)?;
+        let mut source = crate::canvas::Layer::new_transparent("mask".into(), "mask".into(), w as u32, h as u32);
+        for (p, v) in source.pixels.chunks_exact_mut(4).zip(&mask) {
+            p.copy_from_slice(&[0, 0, 0, *v]);
+        }
+        let mut out = source.clone();
+        let from = (bounds.x0 as f32, bounds.y0 as f32, bounds.x1 as f32, bounds.y1 as f32);
+        crate::distort::distort(&mut out, &source, from, quad, w as u32, h as u32);
+        let moved: Vec<u8> = (0..w * h)
+            .map(|i| {
+                let (x, y) = ((i % w) as i32 - out.x, (i / w) as i32 - out.y);
+                if x < 0 || y < 0 || x >= out.width as i32 || y >= out.height as i32 { 0 } else { out.get_pixel(x as u32, y as u32)[3] }
+            })
+            .collect();
+        let next = from_mask(&moved, w, h).ok_or(PhotoRustError::NoSelection)?;
+        self.set_mask(Some(next));
+        Ok(())
+    }
+
+    /// The box around the selection, if there is one.
+    pub fn selection_bounds(&self) -> Option<(f32, f32, f32, f32)> {
+        let (w, h) = self.canvas().ok()?;
+        let (_, mask) = self.selected().ok()?;
+        from_mask(&mask, w, h).map(|b| (b.x0 as f32, b.y0 as f32, b.x1 as f32, b.y1 as f32))
+    }
+
     /// Redoes the last undone step, or else undoes the last one (Ctrl+Alt+Z).
     pub fn toggle_last_state(&mut self) -> bool {
         self.redo() || self.undo()

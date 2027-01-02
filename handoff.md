@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.77.0. Filter > Surface Blur and Dust and Scratches. Radial Blur is in git stash: its zoom probe in the new test sits outside the blur's reach; waiting for the user's OK to move it from (97,50) to (95,50). Filters not tried on a real photo.
+Latest: 0.78.0. Radial Blur (user approved moving its zoom probe), Smart Sharpen, Reduce Noise, Select > Transform Selection. Dragging and the filters on real photos not tried by hand.
+
+Before that: 0.77.0. Surface Blur, Dust and Scratches.
 
 Before that: 0.76.0. Edit > Transform > Skew, Distort, Perspective (src/distort.rs, command distort): corner handles only, pixel layers only, layer masks stay unbent. Dragging not tried by hand.
 

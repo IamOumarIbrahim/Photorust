@@ -189,11 +189,13 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [x] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
 - [x] Select: Reselect, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar
 - [x] Select: Save and Load Selection in the menu
-- [ ] Select: All Layers, Transform Selection
+- [x] Select: Transform Selection
+- [ ] Select: All Layers
 - [x] Filter: Motion Blur
 - [x] Filter: Last Filter (Ctrl+Alt+F)
 - [x] Filter: Surface Blur, Dust and Scratches
-- [ ] Filter: Radial Blur, Lens Blur, Smart Sharpen, Reduce Noise, Distort, Render, Lens Correction
+- [x] Filter: Radial Blur (spin and zoom), Smart Sharpen, Reduce Noise
+- [ ] Filter: Lens Blur, Distort, Render, Lens Correction
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
 - [x] Window: a show/hide entry for every panel
 - [ ] Window: workspace presets, Reset Essentials

@@ -15,15 +15,31 @@ pub(crate) enum Corner {
     Distort,
     /// Like Skew, with the other corner of that side mirroring it.
     Perspective,
+    /// Transform Selection: a corner resizes the box; dragging inside moves it.
+    Selection,
 }
+
+/// Corner index meaning the whole box is being dragged.
+const WHOLE: usize = 4;
 
 /// The corners after dragging corner `i` of `was` to `to`.
 pub(crate) fn drag_corner(kind: Corner, was: &Quad, i: usize, to: (f32, f32)) -> Quad {
     let mut quad = *was;
+    if kind == Corner::Selection {
+        if i == WHOLE {
+            // `to` is the distance dragged.
+            return was.map(|p| (p.0 + to.0, p.1 + to.1));
+        }
+        // The opposite corner stays and the box stays straight.
+        let fixed = was[(i + 2) % 4];
+        let (x0, x1) = (fixed.0.min(to.0), fixed.0.max(to.0));
+        let (y0, y1) = (fixed.1.min(to.1), fixed.1.max(to.1));
+        return corners((x0, y0, x1.max(x0 + 1.0), y1.max(y0 + 1.0)));
+    }
     let (dx, dy) = (to.0 - was[i].0, to.1 - was[i].1);
     let across = dx.abs() >= dy.abs();
     match kind {
-        Corner::Distort => quad[i] = to,
+        Corner::Distort | Corner::Selection => quad[i] = to,
         Corner::Skew if across => quad[i].0 = to.0,
         Corner::Skew => quad[i].1 = to.1,
         Corner::Perspective if across => {
@@ -84,6 +100,21 @@ impl PhotoRustApp {
         }
     }
 
+    pub(super) fn begin_transform_selection(&mut self) {
+        if self.warp.is_some() || self.transform.is_some() {
+            return;
+        }
+        let Some(from) = self.engine.selection_bounds() else {
+            self.set_status("Make a selection first", true);
+            return;
+        };
+        (self.view_angle, self.view_flip) = (0.0, false);
+        let original = Box::new(crate::canvas::Layer::new_transparent("selection".into(), "selection".into(), 1, 1));
+        let quad = Some((Corner::Selection, corners(from), corners(from)));
+        self.warp = Some(Warping { quad, mesh: flat(from), start: flat(from), from, original, grabbed: None, pins: None });
+        self.set_status("Transform Selection: drag a corner or inside, Enter to apply, Esc to cancel", false);
+    }
+
     /// Redraws the warped layer for the mesh as it now is.
     fn preview_warp(&mut self) {
         let (Some(w), Some(active)) = (&self.warp, self.engine.active.as_mut()) else { return };
@@ -106,6 +137,13 @@ impl PhotoRustApp {
 
     pub(super) fn end_warp(&mut self, apply: bool) {
         let Some(w) = self.warp.take() else { return };
+        if let Some((Corner::Selection, quad, _)) = w.quad {
+            if apply && quad != corners(w.from) {
+                let done = self.engine.transform_selection(&quad);
+                self.report(done);
+            }
+            return;
+        }
         let Some(active) = self.engine.active.as_mut() else { return };
         let Some(index) = active.layers.iter().position(|l| l.id == w.original.id) else { return };
         // The original goes back first, so the undo step holds the unwarped layer.
@@ -141,11 +179,19 @@ impl PhotoRustApp {
                 && let Some(p) = response.ctx.input(|i| i.pointer.press_origin())
             {
                 w.grabbed = (0..4).find(|&i| at(quad, i).distance(p) <= 14.0);
+                let inside = Rect::from_two_pos(at(quad, 0), at(quad, 2)).contains(p);
+                if w.grabbed.is_none() && *kind == Corner::Selection && inside {
+                    w.grabbed = Some(WHOLE);
+                }
                 *was = *quad;
             }
             let mut moved = false;
             if let (Some(i), Some(p)) = (w.grabbed, response.interact_pointer_pos()) {
                 let to = (p - canvas.min) / zoom;
+                let to = match (i, response.ctx.input(|i| i.pointer.press_origin())) {
+                    (WHOLE, Some(start)) => (p - start) / zoom,
+                    _ => to,
+                };
                 let next = drag_corner(*kind, was, i, (to.x, to.y));
                 // Corners that would cross are not taken.
                 if usable(&next) && next != *quad {

@@ -33,6 +33,7 @@ pub enum Command {
     Revert {},
     /// Corners run top left, top right, bottom right, bottom left.
     Distort { corners: [(f32, f32); 4] },
+    TransformSelection { corners: [(f32, f32); 4] },
     DuplicateDocument {},
     ToggleLastState {},
     SaveCopy { path: PathBuf, quality: Option<u8>, #[serde(default)] overwrite: bool },
@@ -313,6 +314,7 @@ impl Session {
                 return Ok(json!({ "project_id": id }));
             }
             Command::Distort { corners } => self.engine.distort_layer(&corners).map_err(text)?,
+            Command::TransformSelection { corners } => self.engine.transform_selection(&corners).map_err(text)?,
             Command::Revert {} => self.engine.revert().map_err(text)?,
             Command::DuplicateDocument {} => {
                 self.outside_group()?;

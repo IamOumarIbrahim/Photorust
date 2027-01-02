@@ -3032,3 +3032,18 @@ fn a_skew_from_the_edit_menu_applies_on_enter() {
     assert!(h.state().warp.is_none());
     assert_eq!(px(&mut h, 100, 100), BLACK);
 }
+
+#[test]
+fn transform_selection_from_the_select_menu_cancels_on_escape() {
+    use crate::gui::warp_ui::{Corner, drag_corner};
+    let square = [(0.0, 0.0), (10.0, 0.0), (10.0, 10.0), (0.0, 10.0)];
+    assert_eq!(drag_corner(Corner::Selection, &square, 2, (20.0, 30.0)), [(0.0, 0.0), (20.0, 0.0), (20.0, 30.0), (0.0, 30.0)]);
+    assert_eq!(drag_corner(Corner::Selection, &square, 4, (3.0, 4.0))[0], (3.0, 4.0));
+    let mut h = app("tsel_ui");
+    h.state_mut().engine.select_shape(10, 10, 40, 40, false).unwrap();
+    pick(&mut h, "Select", None, "Transform Selection");
+    assert!(h.state().warp.is_some());
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().warp.is_none());
+    assert_eq!(selection(&h), Some((10, 10, 40, 40)));
+}

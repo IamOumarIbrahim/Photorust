@@ -491,6 +491,10 @@ impl PhotoRustApp {
             }
             self.refine_menu_items(ui);
             self.channel_menu_items(ui);
+            if ui.button("Transform Selection").clicked() {
+                ui.close_menu();
+                self.begin_transform_selection();
+            }
             ui.separator();
             if ui.button("Color Range...").clicked() {
                 self.open_refine(true, false);

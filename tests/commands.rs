@@ -1828,3 +1828,58 @@ fn surface_blur_and_dust_and_scratches_smooth_specks_and_keep_edges() {
     ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"DustAndScratches":[1,30]}}));
     assert_eq!(pixel(&mut s, &dir, 48, 16), [235, 235, 235, 255]);
 }
+
+#[test]
+fn radial_blur_spins_around_or_zooms_from_the_middle() {
+    let dir = temp("radial");
+    let mut s = session(&dir);
+    ok(&mut s, json!({"cmd":"create","name":"r","width":101,"height":101,"background":[255,255,255,255]}));
+    let bg = ids(&mut s)[0].clone();
+    // A dot straight to the right of the middle.
+    select(&mut s, [88, 48, 93, 53]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[0,0,0]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    for (zoom, smeared, clean) in [(0, [90, 56], [97, 50]), (1, [95, 50], [90, 56])] {
+        ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"RadialBlur":[30,zoom]}}));
+        assert!(pixel(&mut s, &dir, smeared[0], smeared[1])[0] < 250, "zoom {zoom}");
+        assert_eq!(pixel(&mut s, &dir, clean[0], clean[1]), [255, 255, 255, 255], "zoom {zoom}");
+        assert_eq!(pixel(&mut s, &dir, 50, 50), [255, 255, 255, 255]);
+        ok(&mut s, json!({"cmd":"undo"}));
+    }
+}
+
+#[test]
+fn transform_selection_moves_the_selection_and_leaves_the_pixels() {
+    let dir = temp("tsel");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    assert!(err(&mut s, json!({"cmd":"transform_selection","corners":[[0,0],[10,0],[10,10],[0,10]]})).contains("elect"));
+    select(&mut s, [5, 5, 15, 15]);
+    ok(&mut s, json!({"cmd":"transform_selection","corners":[[20,2],[40,2],[40,22],[20,22]]}));
+    assert_eq!(selected(&mut s), Some([20, 2, 40, 22]));
+    assert_eq!(pixel(&mut s, &dir, 30, 10), [255, 255, 255, 255]);
+}
+
+#[test]
+fn smart_sharpen_and_reduce_noise_change_edges_and_noise_as_named() {
+    let dir = temp("sharp");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    // Two grays with a faint speck in the right one.
+    select(&mut s, [0, 0, 32, 32]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[80,80,80]}));
+    select(&mut s, [32, 0, 64, 32]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[160,160,160]}));
+    select(&mut s, [48, 16, 49, 17]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[168,168,168]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"SmartSharpen":[100,2,100]}}));
+    assert!(pixel(&mut s, &dir, 31, 8)[0] < 80);
+    assert!(pixel(&mut s, &dir, 32, 8)[0] > 160);
+    assert_eq!(pixel(&mut s, &dir, 48, 16)[0], 168);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"ReduceNoise":[10,0]}}));
+    assert!(pixel(&mut s, &dir, 48, 16)[0] <= 162);
+    assert_eq!(pixel(&mut s, &dir, 31, 8)[0], 80);
+}

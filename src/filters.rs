@@ -24,8 +24,15 @@ pub enum Filter {
     MotionBlur(i16, i16),
     /// Radius in pixels and threshold in levels: smooths flat areas, keeps edges.
     SurfaceBlur(i16, i16),
+    /// Amount from 1 to 100, and 0 to spin around the middle or 1 to zoom.
+    RadialBlur(i16, i16),
     /// Radius and threshold: a pixel further than this from its median takes it.
     DustAndScratches(i16, i16),
+    /// Amount in percent, radius, and reduce noise from 0 to 100: differences
+    /// that small are left unsharpened.
+    SmartSharpen(i16, i16, i16),
+    /// Strength from 1 to 10 and preserve details from 0 to 100.
+    ReduceNoise(i16, i16),
     /// Input black, gamma in hundredths, input white.
     Levels(u8, u16, u8),
     /// Levels followed by the output black and white.
@@ -238,7 +245,7 @@ impl Filter {
     /// Listed in the Filter menu, so Last Filter repeats it.
     pub fn in_filter_menu(self) -> bool {
         use Filter::*;
-        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | SurfaceBlur(..) | DustAndScratches(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
+        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | SurfaceBlur(..) | RadialBlur(..) | DustAndScratches(..) | SmartSharpen(..) | ReduceNoise(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
     }
 
     pub fn label(self) -> &'static str {
@@ -260,7 +267,10 @@ impl Filter {
             Filter::AutoColor => "Auto Color",
             Filter::MotionBlur(..) => "Motion Blur",
             Filter::SurfaceBlur(..) => "Surface Blur",
+            Filter::RadialBlur(..) => "Radial Blur",
             Filter::DustAndScratches(..) => "Dust and Scratches",
+            Filter::SmartSharpen(..) => "Smart Sharpen",
+            Filter::ReduceNoise(..) => "Reduce Noise",
             Filter::Levels(..) | Filter::LevelsOut(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
@@ -303,7 +313,10 @@ impl Filter {
         match self {
             Filter::MotionBlur(a, d) => vec![("Angle", a, -180, 180), ("Distance", d, 1, 500)],
             Filter::SurfaceBlur(r, t) => vec![("Radius", r, 1, 20), ("Threshold", t, 2, 255)],
+            Filter::RadialBlur(a, z) => vec![("Amount", a, 1, 100), ("Zoom (0 spin, 1 zoom)", z, 0, 1)],
             Filter::DustAndScratches(r, t) => vec![("Radius", r, 1, 8), ("Threshold", t, 0, 255)],
+            Filter::SmartSharpen(a, r, n) => vec![("Amount %", a, 1, 500), ("Radius", r, 1, 20), ("Reduce Noise", n, 0, 100)],
+            Filter::ReduceNoise(s, d) => vec![("Strength", s, 1, 10), ("Preserve Details", d, 0, 100)],
             Filter::BrightnessContrast(b, c) => vec![full("Brightness", b), full("Contrast", c)],
             Filter::Exposure(e) => vec![("Exposure ×100", e, -500, 500)],
             Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
@@ -382,7 +395,22 @@ impl Filter {
         match self {
             Filter::MotionBlur(angle, distance) => motion(layer, f32::from(angle), i32::from(distance)),
             Filter::BoxBlur(r) => layer.box_blur(r),
+            Filter::SmartSharpen(amount, r, noise) => {
+                let soft = blurred(layer, r.clamp(1, 20) as u32);
+                let (amount, floor) = (f32::from(amount) / 100.0, f32::from(noise) / 5.0);
+                each_rgb(layer, |i, c, v| {
+                    let detail = v - f32::from(soft[i * 4 + c]);
+                    if detail.abs() > floor { v + detail * amount } else { v }
+                });
+            }
+            Filter::ReduceNoise(strength, detail) => {
+                let mut smooth = layer.clone();
+                surface(&mut smooth, 3, 2.0 + f32::from(100 - detail.clamp(0, 100)) / 4.0);
+                let share = f32::from(strength.clamp(1, 10)) / 10.0;
+                each_rgb(layer, |i, c, v| v + (f32::from(smooth.pixels[i * 4 + c]) - v) * share);
+            }
             Filter::SurfaceBlur(r, t) => surface(layer, i32::from(r.clamp(1, 20)), f32::from(t.clamp(2, 255))),
+            Filter::RadialBlur(amount, zoom) => radial(layer, f32::from(amount.clamp(1, 100)), zoom != 0),
             Filter::DustAndScratches(r, t) => {
                 let mut median = layer.clone();
                 Filter::Median(r.clamp(1, 8) as u32).apply(&mut median);
@@ -760,6 +788,40 @@ fn surface(layer: &mut Layer, r: i32, threshold: f32) {
         }
         if total > 0.0 { sum / total } else { v }
     });
+}
+
+/// Averages each pixel along an arc around the middle, or along the line to it.
+fn radial(layer: &mut Layer, amount: f32, zoom: bool) {
+    let (w, h) = (layer.width as i32, layer.height as i32);
+    let middle = (w as f32 / 2.0, h as f32 / 2.0);
+    let original = layer.pixels.clone();
+    for (i, out) in layer.pixels.chunks_exact_mut(4).enumerate() {
+        let (dx, dy) = ((i as i32 % w) as f32 + 0.5 - middle.0, (i as i32 / w) as f32 + 0.5 - middle.1);
+        // At 100 the spin covers 50 degrees and the zoom half the distance.
+        let length = dx.hypot(dy) * amount * if zoom { 0.005 } else { 0.5_f32.to_radians() };
+        let n = (length.ceil() as i32 + 1).min(128);
+        let (mut color, mut alpha) = ([0f32; 3], 0f32);
+        for s in 0..n {
+            let t = if n == 1 { 0.0 } else { s as f32 / (n - 1) as f32 - 0.5 };
+            let (sx, sy) = if zoom {
+                let k = 1.0 + t * amount * 0.005;
+                (dx * k, dy * k)
+            } else {
+                let (sin, cos) = (t * amount * 0.5_f32.to_radians()).sin_cos();
+                (dx * cos - dy * sin, dx * sin + dy * cos)
+            };
+            let x = ((middle.0 + sx).floor() as i32).clamp(0, w - 1);
+            let y = ((middle.1 + sy).floor() as i32).clamp(0, h - 1);
+            let p = &original[(y * w + x) as usize * 4..][..4];
+            let a = f32::from(p[3]);
+            (0..3).for_each(|c| color[c] += f32::from(p[c]) * a);
+            alpha += a;
+        }
+        if alpha > 0.0 {
+            (0..3).for_each(|c| out[c] = (color[c] / alpha).round() as u8);
+        }
+        out[3] = (alpha / n as f32).round() as u8;
+    }
 }
 
 /// Blends the adjusted layer over itself. `strength` gets the pixel's index.
