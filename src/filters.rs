@@ -22,6 +22,10 @@ pub enum Filter {
     AutoColor,
     /// Angle in degrees and distance in pixels.
     MotionBlur(i16, i16),
+    /// Radius in pixels and threshold in levels: smooths flat areas, keeps edges.
+    SurfaceBlur(i16, i16),
+    /// Radius and threshold: a pixel further than this from its median takes it.
+    DustAndScratches(i16, i16),
     /// Input black, gamma in hundredths, input white.
     Levels(u8, u16, u8),
     /// Levels followed by the output black and white.
@@ -234,7 +238,7 @@ impl Filter {
     /// Listed in the Filter menu, so Last Filter repeats it.
     pub fn in_filter_menu(self) -> bool {
         use Filter::*;
-        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
+        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | SurfaceBlur(..) | DustAndScratches(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
     }
 
     pub fn label(self) -> &'static str {
@@ -255,6 +259,8 @@ impl Filter {
             Filter::AutoContrast => "Auto Contrast",
             Filter::AutoColor => "Auto Color",
             Filter::MotionBlur(..) => "Motion Blur",
+            Filter::SurfaceBlur(..) => "Surface Blur",
+            Filter::DustAndScratches(..) => "Dust and Scratches",
             Filter::Levels(..) | Filter::LevelsOut(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
@@ -296,6 +302,8 @@ impl Filter {
         let full = |name, value| (name, value, -100, 100);
         match self {
             Filter::MotionBlur(a, d) => vec![("Angle", a, -180, 180), ("Distance", d, 1, 500)],
+            Filter::SurfaceBlur(r, t) => vec![("Radius", r, 1, 20), ("Threshold", t, 2, 255)],
+            Filter::DustAndScratches(r, t) => vec![("Radius", r, 1, 8), ("Threshold", t, 0, 255)],
             Filter::BrightnessContrast(b, c) => vec![full("Brightness", b), full("Contrast", c)],
             Filter::Exposure(e) => vec![("Exposure ×100", e, -500, 500)],
             Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
@@ -374,6 +382,16 @@ impl Filter {
         match self {
             Filter::MotionBlur(angle, distance) => motion(layer, f32::from(angle), i32::from(distance)),
             Filter::BoxBlur(r) => layer.box_blur(r),
+            Filter::SurfaceBlur(r, t) => surface(layer, i32::from(r.clamp(1, 20)), f32::from(t.clamp(2, 255))),
+            Filter::DustAndScratches(r, t) => {
+                let mut median = layer.clone();
+                Filter::Median(r.clamp(1, 8) as u32).apply(&mut median);
+                let limit = f32::from(t);
+                each_rgb(layer, |i, c, v| {
+                    let m = f32::from(median.pixels[i * 4 + c]);
+                    if (v - m).abs() > limit { m } else { v }
+                });
+            }
             // Three box passes are close to a Gaussian.
             Filter::GaussianBlur(r) => (0..3).for_each(|_| layer.box_blur(r.div_ceil(2))),
             Filter::UnsharpMask(amount) => {
@@ -722,6 +740,26 @@ fn motion(layer: &mut Layer, angle: f32, distance: i32) {
         }
         out[3] = (alpha / n as f32).round() as u8;
     }
+}
+
+/// A blur in which a neighbor counts less the more it differs, per channel.
+fn surface(layer: &mut Layer, r: i32, threshold: f32) {
+    let (w, h) = (layer.width as i32, layer.height as i32);
+    let original = layer.pixels.clone();
+    each_rgb(layer, |i, c, v| {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let (mut sum, mut total) = (0.0, 0.0);
+        for sy in (y - r).max(0)..=(y + r).min(h - 1) {
+            for sx in (x - r).max(0)..=(x + r).min(w - 1) {
+                let p = &original[(sy * w + sx) as usize * 4..][..4];
+                let n = f32::from(p[c]);
+                let weight = (1.0 - (n - v).abs() / (2.5 * threshold)).max(0.0) * f32::from(p[3]);
+                sum += n * weight;
+                total += weight;
+            }
+        }
+        if total > 0.0 { sum / total } else { v }
+    });
 }
 
 /// Blends the adjusted layer over itself. `strength` gets the pixel's index.

@@ -192,7 +192,8 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [ ] Select: All Layers, Transform Selection
 - [x] Filter: Motion Blur
 - [x] Filter: Last Filter (Ctrl+Alt+F)
-- [ ] Filter: Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
+- [x] Filter: Surface Blur, Dust and Scratches
+- [ ] Filter: Radial Blur, Lens Blur, Smart Sharpen, Reduce Noise, Distort, Render, Lens Correction
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
 - [x] Window: a show/hide entry for every panel
 - [ ] Window: workspace presets, Reset Essentials

@@ -46,9 +46,9 @@ impl PhotoRustApp {
             }
             ui.separator();
             let groups: [(&str, &[Filter]); 5] = [
-                ("Blur", &[GaussianBlur(4), BoxBlur(4), MotionBlur(0, 10)]),
+                ("Blur", &[GaussianBlur(4), BoxBlur(4), MotionBlur(0, 10), SurfaceBlur(5, 15)]),
                 ("Sharpen", &[UnsharpMask(100)]),
-                ("Noise", &[AddNoise(20), Median(2)]),
+                ("Noise", &[AddNoise(20), Median(2), DustAndScratches(1, 0)]),
                 ("Pixelate", &[Mosaic(10)]),
                 ("Stylize", &[Emboss, FindEdges]),
             ];

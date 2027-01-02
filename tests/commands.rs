@@ -1804,3 +1804,27 @@ fn distort_maps_the_picture_onto_four_corners() {
     assert_eq!(pixel(&mut s, &dir, 25, 2), [255, 255, 255, 255]);
     assert!(err(&mut s, json!({"cmd":"distort","corners":[[0,0],[20,20],[20,0],[0,20]]})).contains("crossing"));
 }
+
+#[test]
+fn surface_blur_and_dust_and_scratches_smooth_specks_and_keep_edges() {
+    let dir = temp("surface");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    // Black left half, white right half, and a faint speck in the white.
+    select(&mut s, [0, 0, 32, 32]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[0,0,0]}));
+    select(&mut s, [48, 16, 49, 17]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[235,235,235]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    for (filter, most) in [(json!({"SurfaceBlur":[3,30]}), 3), (json!({"DustAndScratches":[1,10]}), 0)] {
+        ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":filter}));
+        assert!(255 - pixel(&mut s, &dir, 48, 16)[0] <= most);
+        assert_eq!(pixel(&mut s, &dir, 31, 8), [0, 0, 0, 255]);
+        assert_eq!(pixel(&mut s, &dir, 32, 8), [255, 255, 255, 255]);
+        ok(&mut s, json!({"cmd":"undo"}));
+    }
+    // Below the threshold the speck is kept.
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"DustAndScratches":[1,30]}}));
+    assert_eq!(pixel(&mut s, &dir, 48, 16), [235, 235, 235, 255]);
+}
