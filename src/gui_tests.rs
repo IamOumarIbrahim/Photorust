@@ -2950,3 +2950,33 @@ fn the_layer_menu_arranges_groups_and_merges() {
     pick(&mut h, "Layer", None, "Ungroup Layers\tCtrl+Shift+G");
     assert!(!grouped(&h));
 }
+
+#[test]
+fn close_all_asks_about_every_document_and_open_recent_brings_one_back() {
+    let mut h = app("close_all");
+    let file = std::env::temp_dir().join(format!("photorust_recent_{}.png", std::process::id()));
+    image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 0, 255])).save(&file).unwrap();
+    h.state_mut().engine.open_image(&file).unwrap();
+    steps(&mut h);
+    assert_eq!(h.state().engine.document_names().len(), 2);
+    pick(&mut h, "File", None, "Close All");
+    for _ in 0..2 {
+        pick_button(&mut h, "Continue");
+        pick_button(&mut h, "Don't Save");
+    }
+    assert!(h.state().engine.active.is_none());
+    h.state_mut().screen = Screen::Editor;
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    steps(&mut h);
+    let name = file.file_name().unwrap().to_str().unwrap().to_string();
+    pick(&mut h, "File", Some("Open Recent"), &name);
+    assert_eq!(h.state().engine.document_names().len(), 2);
+    let _ = std::fs::remove_file(file);
+}
+
+fn pick_button(h: &mut App, label: &str) {
+    use egui_kittest::kittest::Queryable;
+    h.get_by_label(label).click();
+    steps(h);
+}

@@ -246,6 +246,7 @@ enum FileDialogKind {
     Slices,
     ProcessFrom,
     ProcessTo,
+    SaveCopy,
 }
 
 #[derive(Debug)]
@@ -260,6 +261,8 @@ enum AfterClose {
     NewProject,
     Open,
     Exit,
+    /// Close All: ask about each open document in turn.
+    All,
 }
 
 #[derive(Debug, Clone)]
@@ -1275,7 +1278,7 @@ impl PhotoRustApp {
                     // Other documents stay open: show the next one.
                     self.restore_view();
                     self.screen = Screen::Editor;
-                    if then == AfterClose::Exit {
+                    if matches!(then, AfterClose::Exit | AfterClose::All) {
                         self.dialog = Dialog::ConfirmCloseProject { then };
                     }
                 } else {
@@ -1327,7 +1330,7 @@ impl PhotoRustApp {
             return;
         }
         let default_ext = match kind {
-            FileDialogKind::SaveAs => "psd".to_string(),
+            FileDialogKind::SaveAs | FileDialogKind::SaveCopy => "psd".to_string(),
             FileDialogKind::Timelapse => "mp4".to_string(),
             FileDialogKind::Pdf => "pdf".to_string(),
             _ => self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone()),
@@ -1348,9 +1351,10 @@ impl PhotoRustApp {
                 FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
                 FileDialogKind::Lut => run_lut_dialog(),
                 FileDialogKind::Presentation | FileDialogKind::Slices | FileDialogKind::ProcessFrom | FileDialogKind::ProcessTo => run_folder_dialog(),
-                FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::Timelapse | FileDialogKind::Pdf => {
+                FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::SaveCopy | FileDialogKind::Timelapse | FileDialogKind::Pdf => {
                     let title = match kind {
                         FileDialogKind::SaveAs => "Save As",
+                        FileDialogKind::SaveCopy => "Save a Copy",
                         FileDialogKind::Timelapse => "Export Timelapse",
                         FileDialogKind::Pdf => "Export as PDF",
                         _ => "Export Image",
@@ -1387,6 +1391,14 @@ impl PhotoRustApp {
             match res.kind {
                 FileDialogKind::Open => self.open_image_file(&path, ctx),
                 FileDialogKind::SaveAs => self.save_as(path),
+                FileDialogKind::SaveCopy => {
+                    let path = if path.extension().is_none() { path.with_extension("psd") } else { path };
+                    self.settle_edits();
+                    match self.engine.save_copy(&path, self.export_quality) {
+                        Ok(()) => self.set_status(format!("Saved a copy to {}", path.display()), false),
+                        Err(e) => self.set_status(format!("Save failed: {e}"), true),
+                    }
+                }
                 FileDialogKind::Timelapse => self.export_timelapse_to(path),
                 FileDialogKind::Pdf => match self.engine.export_pdf(&path) {
                     Ok(()) => self.set_status(format!("Saved {}", path.display()), false),
@@ -1906,6 +1918,31 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.open_picture();
                         }
+                        let recent = self.engine.recent_files();
+                        ui.add_enabled_ui(!recent.is_empty(), |ui| {
+                            ui.menu_button("Open Recent", |ui| {
+                                for path in &recent {
+                                    let name = path.file_name().unwrap_or_default().to_string_lossy();
+                                    if ui.button(name).on_hover_text(path.display().to_string()).clicked() {
+                                        ui.close_menu();
+                                        let ctx = ui.ctx().clone();
+                                        self.open_image_file(path, &ctx);
+                                    }
+                                }
+                            });
+                        });
+                        if ui.button("Save a Copy\u{2026}").clicked() {
+                            ui.close_menu();
+                            self.open_native_file_dialog(FileDialogKind::SaveCopy);
+                        }
+                        if ui.button("Revert").clicked() {
+                            ui.close_menu();
+                            self.settle_edits();
+                            match self.engine.revert() {
+                                Ok(()) => self.force_full_upload = true,
+                                Err(e) => self.set_status(e.to_string(), true),
+                            }
+                        }
                         if ui.button("Import Image...").clicked() {
                             ui.close_menu();
                             self.open_native_file_dialog(FileDialogKind::Import);
@@ -1939,6 +1976,12 @@ impl PhotoRustApp {
                             self.dialog = Dialog::ConfirmCloseProject {
                                 then: AfterClose::Projects,
                             };
+                        }
+                        if ui.button("Close All").clicked() {
+                            ui.close_menu();
+                            if self.engine.active.is_some() {
+                                self.dialog = Dialog::ConfirmCloseProject { then: AfterClose::All };
+                            }
                         }
                         if ui.button("Quit\tCtrl+Q").clicked() {
                             ui.close_menu();

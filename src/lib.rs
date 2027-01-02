@@ -14,6 +14,7 @@ pub mod timelapse;
 pub mod path;
 pub mod canvas;
 pub mod content_fill;
+pub mod file_ops;
 pub mod command;
 pub mod config;
 pub mod engine;

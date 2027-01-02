@@ -29,6 +29,9 @@ pub enum Command {
     Open { path: Option<PathBuf>, project_id: Option<String> },
     Save { #[serde(default)] overwrite: bool },
     Export { path: PathBuf, quality: Option<u8>, #[serde(default)] progressive: bool, #[serde(default)] overwrite: bool },
+    /// Back to the last save, or to the file as opened.
+    Revert {},
+    SaveCopy { path: PathBuf, quality: Option<u8>, #[serde(default)] overwrite: bool },
     State {},
     /// Writes a PNG of the canvas, or of one layer.
     Preview { path: PathBuf, layer: Option<String>, max_dim: Option<u32>, #[serde(default)] overwrite: bool },
@@ -304,6 +307,13 @@ impl Session {
                 }
                 self.engine.save_project().map_err(text)?;
                 return Ok(json!({ "project_id": id }));
+            }
+            Command::Revert {} => self.engine.revert().map_err(text)?,
+            Command::SaveCopy { path, quality, overwrite } => {
+                self.document()?;
+                check_target(&path, &["png", "jpg", "jpeg", "webp", "tif", "tiff", "bmp", "gif", "psd"], overwrite)?;
+                self.engine.save_copy(&path, quality.unwrap_or(90)).map_err(text)?;
+                return Ok(json!({ "path": path }));
             }
             Command::Export { path, quality, progressive, overwrite } => {
                 self.document()?;

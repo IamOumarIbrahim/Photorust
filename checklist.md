@@ -179,7 +179,8 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [x] 50 undo steps by default
 
 ### Menus that are missing expected entries
-- [ ] File: Open Recent, Close All, Revert, Save a Copy, Place Embedded
+- [x] File: Open Recent, Close All, Revert, Save a Copy
+- [ ] File: Place Embedded
 - [x] Edit: Stroke (centered on the edge, foreground color)
 - [ ] Edit: Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
 - [x] Image: Crop, Trim, Reveal All, Auto Color (Trim has no options dialog)

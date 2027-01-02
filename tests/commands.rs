@@ -1741,3 +1741,28 @@ fn last_filter_runs_the_same_filter_again() {
     ok(&mut s, json!({"cmd":"last_filter"}));
     assert_ne!(pixel(&mut s, &dir, 2, 12), once);
 }
+
+#[test]
+fn save_a_copy_keeps_the_document_and_revert_returns_to_the_last_save() {
+    let dir = temp("revert");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    assert!(err(&mut s, json!({"cmd":"revert"})).contains("no saved version"));
+    ok(&mut s, json!({"cmd":"save"}));
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[255,0,0]}));
+    let copy = dir.join("copy.png");
+    ok(&mut s, json!({"cmd":"save_copy","path":copy}));
+    assert!(copy.is_file());
+    assert_eq!(ok(&mut s, json!({"cmd":"state"}))["name"], "t");
+    ok(&mut s, json!({"cmd":"revert"}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 0, 0, 255]);
+    // An opened picture goes back to its file.
+    ok(&mut s, json!({"cmd":"open","path":copy}));
+    let layer = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[0,0,255]}));
+    ok(&mut s, json!({"cmd":"revert"}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), [255, 0, 0, 255]);
+}

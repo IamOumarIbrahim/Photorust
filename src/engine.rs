@@ -104,6 +104,8 @@ pub struct ActiveProject {
     layer_counter: usize,
     /// Undo depth when the current task began; its steps are merged when it ends.
     task: Option<usize>,
+    /// The picture or PSD this document was read from or saved to.
+    pub source: Option<std::path::PathBuf>,
 }
 
 impl ActiveProject {
@@ -404,6 +406,7 @@ impl RustEngine {
             snapshots_made: 0,
             guides: Vec::new(),
             path: None,
+            source: None,
             timelapse: None,
             channels: Vec::new(),
             redo_stack: Vec::new(),
@@ -416,6 +419,12 @@ impl RustEngine {
 
     /// Starts a project the size of an image file, with the image as its background layer.
     pub fn open_image(&mut self, path: &Path) -> Result<()> {
+        self.read_image(path)?;
+        self.remember_file(path);
+        Ok(())
+    }
+
+    pub(crate) fn read_image(&mut self, path: &Path) -> Result<()> {
         if path.extension().is_some_and(|x| x.eq_ignore_ascii_case("psd")) {
             return self.open_psd(path);
         }
@@ -489,6 +498,7 @@ impl RustEngine {
             channels,
             guides,
             path: None,
+            source: None,
             timelapse: None,
             redo_stack: Vec::new(),
             layer_counter,
@@ -551,6 +561,9 @@ impl RustEngine {
             && let Some(active) = self.active.as_mut()
         {
             (active.meta.name, active.file) = before;
+        }
+        if saved.is_ok() {
+            self.remember_file(path);
         }
         saved.map(|_| ())
     }
