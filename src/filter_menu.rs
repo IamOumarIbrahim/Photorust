@@ -153,6 +153,35 @@ impl PhotoRustApp {
                     {
                         super::extras_ui::rgb_histogram(ui, &layer.pixels);
                     }
+                    if let Filter::BlackWhiteMix(mix) = &mut d.filter {
+                        const PRESETS: [(&str, [i16; 6]); 7] = [
+                            ("Default", [40, 60, 40, 60, 20, 80]),
+                            ("Lighter", [60, 80, 60, 80, 40, 100]),
+                            ("Darker", [20, 40, 20, 40, 0, 60]),
+                            ("Red Filter", [120, 110, -10, -50, 0, 120]),
+                            ("Green Filter", [10, 80, 120, 80, 0, 10]),
+                            ("Blue Filter", [0, 0, 0, 110, 150, 110]),
+                            ("Infrared", [-40, 200, 140, -20, -60, -40]),
+                        ];
+                        ui.horizontal(|ui| {
+                            ui.menu_button("Preset \u{23f7}", |ui| {
+                                for (name, values) in PRESETS {
+                                    if ui.button(name).clicked() {
+                                        *mix = values;
+                                        ui.close_menu();
+                                    }
+                                }
+                            });
+                            if ui.button("Auto").clicked()
+                                && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
+                            {
+                                // From the colors as they were before the preview.
+                                let mut before = layer.clone();
+                                before.pixels.clone_from(&d.original);
+                                *mix = crate::pattern::auto_black_white(&before);
+                            }
+                        });
+                    }
                     if let Filter::Levels(black, gamma, white) = &mut d.filter {
                         levels_controls(ui, &histogram(&d.original, d.mask), d.mask, [black, white], gamma, &mut d.output);
                     } else {

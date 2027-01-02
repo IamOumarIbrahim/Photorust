@@ -52,6 +52,12 @@ pub enum Command {
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Keeps the selection, or the whole active layer, as the pattern.
+    DefinePattern {},
+    /// Fills the active layer with the pattern.
+    FillPattern {},
+    /// Black & White with sliders chosen from the picture.
+    AutoBlackWhite {},
     /// Maps the active layer's colors through a 3D .cube file.
     ColorLookup { path: PathBuf },
     /// Straightens the area between four corners, clockwise from the top left.
@@ -288,6 +294,9 @@ impl Session {
                 let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
                 a.selection = Some(found.ok_or("No subject stands out in that box")?);
             }
+            Command::DefinePattern {} => self.engine.define_pattern().map_err(text)?,
+            Command::FillPattern {} => self.engine.fill_pattern().map_err(text)?,
+            Command::AutoBlackWhite {} => self.engine.auto_black_and_white().map_err(text)?,
             Command::ColorLookup { path } => self.engine.color_lookup(&path).map_err(text)?,
             Command::PerspectiveCrop { corners } => self.engine.perspective_crop(corners).map_err(text)?,
             Command::SelectRect { x0, y0, x1, y1 } => {

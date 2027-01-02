@@ -264,6 +264,8 @@ pub struct RustEngine {
     /// Tab position of the active document.
     pub slot: usize,
     pub running: bool,
+    /// What Edit > Fill uses for Pattern.
+    pub pattern: crate::pattern::Pattern,
 }
 
 /// What Fade works from: the active layer before and after the last edit.
@@ -284,6 +286,7 @@ impl RustEngine {
             others: Vec::new(),
             slot: 0,
             running: true,
+            pattern: Default::default(),
         }
     }
 

@@ -91,7 +91,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
 - [x] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
 - [x] Floating bar menu: hide, reset position, pin (115)
-- [ ] Adjust colors popup on the floating bar (116)
+- [x] Adjust colors popup on the floating bar (116) 0.44.0: adds Light, Color and Vibrance, Hue/Saturation, Black & White or Invert as an adjustment layer.
 - [x] Selection tool flyout: Object Selection, Quick Selection, Magic Wand (117); right-click the wand button (quick_select and object_select commands). Object Selection finds a subject on a fairly plain background only
 - [x] Channels panel: RGB, Red, Green, Blue and saved masks with thumbnails (122)
 - [x] Layer properties: W, H, X, Y, flip and align (123)
@@ -133,14 +133,14 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Blur Gallery (179)
 - [ ] Puppet Warp (196; extends Warp)
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
-- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done. Update 0.43.0: Color Lookup loads a .cube file onto the layer; not an adjustment layer, no built-in tables.
+- [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done. Update 0.43.0: Color Lookup loads a .cube file onto the layer; not an adjustment layer, no built-in tables. 0.44.0: B&W presets (in the dialog only, not in Properties) and Auto done.
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
 - [ ] Camera Raw geometry (181; extends Camera Raw)
 - [x] On-canvas brush size display and color picker (167, 180, verify)
 - [x] Perspective crop with grid (168; extends Crop tool flyout) 0.43.0: click four corners, Enter; plain pixel layers only.
 - [ ] Select and Mask workspace (172; same item as in Batch 6)
 - [x] Noise gradient type (161; extends Gradient editor): randomize, roughness, restrict and transparency; no per-channel ranges
-- [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing.
+- [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing. 0.44.0: Define Pattern and Pattern in Edit > Fill done; pattern fill layer and script patterns missing.
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
 - [ ] Actions panel: record and play (190)

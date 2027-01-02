@@ -83,9 +83,31 @@ impl PhotoRustApp {
                         if ui.button("Remove background").clicked() {
                             self.select_subject(true);
                         }
-                        if ui.button("Adjust colors").clicked() {
-                            self.show_panel(super::workspace::Panel::Adjustments);
-                        }
+                        ui.menu_button("Adjust colors", |ui| {
+                            use crate::filters::Filter;
+                            let choices = [
+                                Filter::Light(0, 0, 0, 0, 0, 0),
+                                Filter::Vibrance(0, 0, 0, 0),
+                                Filter::HueSaturation(0, 0, 0),
+                                Filter::BLACK_WHITE,
+                                Filter::Invert,
+                            ];
+                            // Each adds an adjustment layer, so the picture itself is kept.
+                            for filter in choices {
+                                if ui.button(filter.label()).clicked() {
+                                    match self.engine.add_adjustment_layer(filter) {
+                                        Ok(_) => self.force_full_upload = true,
+                                        Err(e) => self.set_status(e.to_string(), true),
+                                    }
+                                    ui.close_menu();
+                                }
+                            }
+                            ui.separator();
+                            if ui.button("All adjustments").clicked() {
+                                self.show_panel(super::workspace::Panel::Adjustments);
+                                ui.close_menu();
+                            }
+                        });
                         moved |= self.action_bar_menu(ui);
                     });
                 });

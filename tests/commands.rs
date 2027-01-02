@@ -960,3 +960,34 @@ fn perspective_crop_makes_the_marked_area_the_canvas() {
     let size = ok(&mut s, json!({"cmd":"preview","path":dir.join("d.png")}));
     assert_eq!([&size["width"], &size["height"]], [40, 32]);
 }
+
+#[test]
+fn a_selection_becomes_a_pattern_that_fills_the_layer() {
+    let dir = temp("pattern");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let bg = ids(&mut s)[0].clone();
+    // The left half of a 4 by 4 tile is red.
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":1,"y1":3,"color":[255,0,0,255],"filled":true}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":0,"y0":0,"x1":4,"y1":4}));
+    ok(&mut s, json!({"cmd":"define_pattern"}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":0,"y0":0,"x1":64,"y1":32}));
+    ok(&mut s, json!({"cmd":"fill_pattern"}));
+    assert_eq!(pixel(&mut s, &dir, 4, 0), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 6, 0), [255, 255, 255, 255]);
+    assert_eq!(pixel(&mut s, &dir, 9, 30), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 4, 0), [255, 255, 255, 255]);
+}
+
+#[test]
+fn auto_black_and_white_keeps_each_color_at_its_own_brightness() {
+    let dir = temp("auto_bw");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"auto_black_white"}));
+    let [r, g, b, _] = pixel(&mut s, &dir, 1, 1);
+    assert!(r == g && g == b);
+    // Pure red has a brightness of 30 percent.
+    assert!((74..=80).contains(&r), "{r}");
+}

@@ -1,5 +1,6 @@
 pub mod brush;
 pub mod lut;
+pub mod pattern;
 pub mod perspective;
 pub mod warp;
 pub mod timelapse;

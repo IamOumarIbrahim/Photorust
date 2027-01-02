@@ -5,7 +5,7 @@ use super::PhotoRustApp;
 use crate::filters::Filter;
 use crate::style::BlendMode;
 
-const CONTENTS: [&str; 5] = ["Foreground Color", "Background Color", "Black", "50% Gray", "White"];
+const CONTENTS: [&str; 6] = ["Foreground Color", "Background Color", "Black", "50% Gray", "White", "Pattern"];
 
 #[derive(Default)]
 pub(super) struct FillDialog {
@@ -44,6 +44,9 @@ impl PhotoRustApp {
                     ui.selectable_value(&mut d.contents, i, *name);
                 }
             });
+            if d.contents == 5 {
+                ui.label("Edit > Define Pattern sets the tile. Mode and opacity do not apply.");
+            }
             egui::ComboBox::from_label("Mode").selected_text(d.mode.label()).show_ui(ui, |ui| {
                 for mode in BlendMode::ALL {
                     ui.selectable_value(&mut d.mode, mode, mode.label());
@@ -65,7 +68,9 @@ impl PhotoRustApp {
                 3 => [128; 3],
                 _ => [255; 3],
             };
-            match self.engine.fill_with(color, f32::from(d.opacity) / 100.0, d.mode, d.preserve) {
+            // A pattern covers fully; mode and opacity are for the flat colors.
+            let done = if d.contents == 5 { self.engine.fill_pattern() } else { self.engine.fill_with(color, f32::from(d.opacity) / 100.0, d.mode, d.preserve) };
+            match done {
                 Ok(()) => self.force_full_upload = true,
                 Err(e) => self.set_status(e.to_string(), true),
             }

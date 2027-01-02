@@ -1829,6 +1829,13 @@ impl PhotoRustApp {
                             self.start_fade();
                         }
                         ui.separator();
+                        if ui.button("Define Pattern").clicked() {
+                            match self.engine.define_pattern() {
+                                Ok(()) => self.set_status("Pattern defined; use Edit > Fill", false),
+                                Err(e) => self.set_status(e.to_string(), true),
+                            }
+                            ui.close_menu();
+                        }
                         if ui.button("Fill…\tShift+F5").clicked() {
                             ui.close_menu();
                             self.start_fill();
