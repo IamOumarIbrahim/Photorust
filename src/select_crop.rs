@@ -439,6 +439,9 @@ impl PhotoRustApp {
         let pressed = |key| ctx.input(|i| i.key_pressed(key));
         if ctrl && pressed(egui::Key::A) {
             self.select_all();
+        } else if ctrl && shift && pressed(egui::Key::D) {
+            let done = self.engine.reselect();
+            self.report(done);
         } else if ctrl && pressed(egui::Key::D) {
             self.deselect();
         } else if ctrl && shift && pressed(egui::Key::I) {
@@ -486,6 +489,7 @@ impl PhotoRustApp {
                 self.invert_selection();
                 ui.close_menu();
             }
+            self.refine_menu_items(ui);
             ui.separator();
             if ui.button("Color Range...").clicked() {
                 self.open_refine(true, false);

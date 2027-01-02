@@ -244,7 +244,12 @@ impl RustEngine {
     }
 
     pub fn deselect(&mut self) -> Result<()> {
-        self.recorded(Step::Deselect, |e| e.set_selection_to(None))
+        self.recorded(Step::Deselect, |e| {
+            if let Some(a) = e.active.as_mut() {
+                a.deselected = a.selection.clone().or(a.deselected.take());
+            }
+            e.set_selection_to(None)
+        })
     }
 
     pub fn invert_selection(&mut self) -> Result<()> {

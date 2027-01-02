@@ -2837,3 +2837,19 @@ fn tools_show_the_arrow_cursor() {
     steps(&mut h);
     assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Default, "Move tool button");
 }
+
+#[test]
+fn the_modify_dialog_expands_on_enter_and_ctrl_shift_d_reselects() {
+    let mut h = app("modify_ui");
+    h.state_mut().engine.select_shape(50, 50, 100, 100, false).unwrap();
+    h.state_mut().start_amount(Some(crate::edit_ops::Modify::Expand));
+    steps(&mut h);
+    h.state_mut().amount_dialog.as_mut().unwrap().by = 3;
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().amount_dialog.is_none());
+    assert_eq!(selection(&h), Some((47, 47, 103, 103)));
+    key(&mut h, Key::D, Modifiers::COMMAND);
+    assert_eq!(selection(&h), None);
+    key(&mut h, Key::D, Modifiers::COMMAND | Modifiers::SHIFT);
+    assert_eq!(selection(&h), Some((47, 47, 103, 103)));
+}

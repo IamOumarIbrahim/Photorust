@@ -1566,3 +1566,135 @@ fn a_brush_mask_with_no_stroke_or_a_value_out_of_range_is_refused() {
         err(&mut s, json!({"cmd":"brush_adjust","layer":layer,"mask":{"strokes":strokes,"exposure":exposure,"contrast":0,"temperature":0,"saturation":0}}));
     }
 }
+
+fn selected(s: &mut Session) -> Option<[i64; 4]> {
+    let state = ok(s, json!({"cmd":"state"}));
+    let sel = &state["selection"];
+    (!sel.is_null()).then(|| ["x0", "y0", "x1", "y1"].map(|k| sel[k].as_i64().unwrap()))
+}
+
+fn select(s: &mut Session, [x0, y0, x1, y1]: [i32; 4]) {
+    ok(s, json!({"cmd":"select_rect","x0":x0,"y0":y0,"x1":x1,"y1":y1}));
+}
+
+/// Fills exactly x0..x1 by y0..y1 with red.
+fn red_area(s: &mut Session, layer: &str, area: [i32; 4]) {
+    select(s, area);
+    ok(s, json!({"cmd":"fill","layer":layer,"color":[255,0,0]}));
+    ok(s, json!({"cmd":"deselect"}));
+}
+
+#[test]
+fn a_selection_expands_contracts_borders_and_smooths() {
+    let dir = temp("modify");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let modify = |s: &mut Session, how: &str, by: u32| ok(s, json!({"cmd":"modify_selection","how":how,"by":by}));
+    select(&mut s, [10, 10, 20, 20]);
+    modify(&mut s, "expand", 2);
+    assert_eq!(selected(&mut s), Some([8, 8, 22, 22]));
+    select(&mut s, [10, 10, 20, 20]);
+    modify(&mut s, "contract", 3);
+    assert_eq!(selected(&mut s), Some([13, 13, 17, 17]));
+    // A border of 4 reaches 2 px each side of the edge and leaves the middle out.
+    select(&mut s, [10, 10, 22, 22]);
+    modify(&mut s, "border", 4);
+    assert_eq!(selected(&mut s), Some([8, 8, 24, 24]));
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[0,0,0]}));
+    assert_eq!(pixel(&mut s, &dir, 10, 16), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 16, 16), [255, 255, 255, 255]);
+    // Smoothing removes a stray pixel.
+    select(&mut s, [30, 10, 31, 11]);
+    modify(&mut s, "smooth", 2);
+    assert_eq!(selected(&mut s), None);
+    assert!(err(&mut s, json!({"cmd":"modify_selection","how":"expand","by":2})).contains("election"));
+    select(&mut s, [10, 10, 20, 20]);
+    assert!(err(&mut s, json!({"cmd":"modify_selection","how":"expand","by":0})).contains("1 to"));
+}
+
+#[test]
+fn reselect_grow_and_similar_follow_the_colors() {
+    let dir = temp("grow");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    red_area(&mut s, &bg, [4, 4, 20, 20]);
+    red_area(&mut s, &bg, [30, 4, 40, 20]);
+    select(&mut s, [5, 5, 7, 7]);
+    ok(&mut s, json!({"cmd":"deselect"}));
+    ok(&mut s, json!({"cmd":"reselect"}));
+    assert_eq!(selected(&mut s), Some([5, 5, 7, 7]));
+    ok(&mut s, json!({"cmd":"grow_selection"}));
+    assert_eq!(selected(&mut s), Some([4, 4, 20, 20]));
+    ok(&mut s, json!({"cmd":"grow_selection","similar":true}));
+    assert_eq!(selected(&mut s), Some([4, 4, 40, 20]));
+}
+
+#[test]
+fn crop_to_selection_trim_and_reveal_all_change_the_canvas() {
+    let dir = temp("canvasops");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let size = |s: &mut Session| {
+        let state = ok(s, json!({"cmd":"state"}));
+        (state["width"].as_u64().unwrap(), state["height"].as_u64().unwrap())
+    };
+    let top = add(&mut s);
+    red_area(&mut s, &top, [4, 4, 20, 20]);
+    select(&mut s, [10, 10, 26, 26]);
+    ok(&mut s, json!({"cmd":"crop_to_selection"}));
+    assert_eq!(size(&mut s), (16, 16));
+    ok(&mut s, json!({"cmd":"reveal_all"}));
+    // The layer's red box, 4..20, comes back beside the 10..26 canvas.
+    assert_eq!(size(&mut s), (22, 22));
+    assert_eq!(pixel(&mut s, &dir, 0, 0), [255, 0, 0, 255]);
+
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    red_area(&mut s, &bg, [4, 4, 20, 20]);
+    ok(&mut s, json!({"cmd":"trim"}));
+    assert_eq!(size(&mut s), (16, 16));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(size(&mut s), (64, 32));
+}
+
+#[test]
+fn stroke_paints_the_selection_outline_only() {
+    let dir = temp("stroke");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    select(&mut s, [10, 10, 22, 22]);
+    ok(&mut s, json!({"cmd":"stroke_selection","width":2,"color":[0,0,0]}));
+    assert_eq!(pixel(&mut s, &dir, 10, 16), [0, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 16, 16), [255, 255, 255, 255]);
+    assert_eq!(pixel(&mut s, &dir, 7, 16), [255, 255, 255, 255]);
+    assert_eq!(selected(&mut s), Some([10, 10, 22, 22]));
+}
+
+#[test]
+fn motion_blur_smears_along_its_angle_and_auto_color_removes_a_cast() {
+    let dir = temp("motion");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    red_area(&mut s, &bg, [4, 4, 20, 20]);
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"MotionBlur":[0,9]}}));
+    // Level motion: the left edge softens, the top edge stays sharp.
+    let side = pixel(&mut s, &dir, 3, 12);
+    assert!(side[1] > 0 && side[1] < 255, "{side:?}");
+    assert_eq!(pixel(&mut s, &dir, 12, 3), [255, 255, 255, 255]);
+
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    // A blue cast: darks and lights both lean blue.
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[50,50,90]}));
+    select(&mut s, [0, 0, 32, 32]);
+    ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[200,200,240]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"AutoColor"}));
+    for x in [5, 50] {
+        let p = pixel(&mut s, &dir, x, 5);
+        assert!(p[0].abs_diff(p[2]) <= 2, "{p:?}");
+    }
+}

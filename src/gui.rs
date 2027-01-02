@@ -23,6 +23,8 @@ pub(crate) mod adjust_controls;
 #[path = "guides.rs"]
 mod guides;
 use guides::guide_snap;
+#[path = "edit_ops_ui.rs"]
+mod edit_ops_ui;
 #[path = "fill_dialog.rs"]
 mod fill_dialog;
 #[path = "fade_dialog.rs"]
@@ -365,6 +367,7 @@ pub struct PhotoRustApp {
     filter_dialog: Option<filter_menu::FilterDialog>,
     fade_dialog: Option<fade_dialog::FadeDialog>,
     fill_dialog: Option<fill_dialog::FillDialog>,
+    amount_dialog: Option<edit_ops_ui::AmountDialog>,
     search: Option<search::Search>,
     pattern_preview: bool,
     /// View > Flip Horizontal: mirrors the screen, not the picture.
@@ -585,6 +588,7 @@ impl PhotoRustApp {
             filter_dialog: None,
             fade_dialog: None,
             fill_dialog: None,
+            amount_dialog: None,
             search: None,
             pattern_preview: false,
             view_flip: false,
@@ -1992,6 +1996,10 @@ impl PhotoRustApp {
                         if ui.button("Fill…\tShift+F5").clicked() {
                             ui.close_menu();
                             self.start_fill();
+                        }
+                        if ui.button("Stroke\u{2026}").clicked() {
+                            ui.close_menu();
+                            self.start_amount(None);
                         }
                         if ui.button("Fill with Foreground\tAlt+Backspace").clicked() {
                             ui.close_menu();
@@ -3932,7 +3940,7 @@ impl eframe::App for PhotoRustApp {
             self.type_undo_taken = false;
         }
         self.type_keys(ctx);
-        let filtering = self.filter_dialog.is_some() || self.fade_dialog.is_some() || self.fill_dialog.is_some() || self.guide_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
+        let filtering = self.filter_dialog.is_some() || self.amount_dialog.is_some() || self.fade_dialog.is_some() || self.fill_dialog.is_some() || self.guide_dialog.is_some() || self.search.is_some() || self.color_picker.is_some()  || self.preferences.is_some();
         if !filtering {
             self.handle_dropped_files(ctx);
             if self.text_session.is_none() {
@@ -3960,6 +3968,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
+        self.render_amount_dialog(ctx);
         self.render_processor(ctx);
         self.render_actions(ctx);
         self.render_keymap(ctx);

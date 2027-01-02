@@ -48,6 +48,16 @@ pub enum Command {
     /// Selects a box of canvas pixels; `x1` and `y1` are outside it.
     SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
     SelectAll {},
+    /// Brings back what the last deselect dropped.
+    Reselect {},
+    /// `by` in pixels, 1 to 100.
+    ModifySelection { how: crate::edit_ops::Modify, by: u32 },
+    /// Adds touching pixels of alike color, or with `similar` all of them.
+    GrowSelection { #[serde(default)] similar: bool },
+    StrokeSelection { width: u32, color: [u8; 3] },
+    CropToSelection {},
+    Trim {},
+    RevealAll {},
     Deselect {},
     InvertSelection {},
     /// Selects what is joined to the pixels under a brush of `radius` at `points`.
@@ -380,6 +390,13 @@ impl Session {
                 }
                 self.engine.select_shape(x0, y0, x1, y1, false).map_err(text)?;
             }
+            Command::Reselect {} => self.engine.reselect().map_err(text)?,
+            Command::ModifySelection { how, by } => self.engine.modify_selection(how, by).map_err(text)?,
+            Command::GrowSelection { similar } => self.engine.grow_selection(similar).map_err(text)?,
+            Command::StrokeSelection { width, color } => self.engine.stroke_selection(width, color).map_err(text)?,
+            Command::CropToSelection {} => self.engine.crop_to_selection().map_err(text)?,
+            Command::Trim {} => self.engine.trim().map_err(text)?,
+            Command::RevealAll {} => self.engine.reveal_all().map_err(text)?,
             Command::SelectAll {} => self.engine.select_all().map_err(text)?,
             Command::Deselect {} => self.engine.deselect().map_err(text)?,
             Command::InvertSelection {} => self.engine.invert_selection().map_err(text)?,

@@ -180,11 +180,15 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 
 ### Menus that are missing expected entries
 - [ ] File: Open Recent, Close All, Revert, Save a Copy, Place Embedded
-- [ ] Edit: Stroke, Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
-- [ ] Image: Duplicate, Crop, Trim, Reveal All, Auto Color
+- [x] Edit: Stroke (centered on the edge, foreground color)
+- [ ] Edit: Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
+- [x] Image: Crop, Trim, Reveal All, Auto Color (Trim has no options dialog)
+- [ ] Image: Duplicate
 - [ ] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
-- [ ] Select: Reselect, All Layers, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar, Transform Selection, Save and Load Selection
-- [ ] Filter: Last Filter, Motion, Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
+- [x] Select: Reselect, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar
+- [ ] Select: All Layers, Transform Selection, Save and Load Selection in the menu
+- [x] Filter: Motion Blur
+- [ ] Filter: Last Filter, Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
 - [ ] Window: a show/hide entry for every panel, workspace presets, Reset Essentials
 - [ ] Help and search reach every command

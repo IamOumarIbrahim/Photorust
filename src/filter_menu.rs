@@ -38,7 +38,7 @@ impl PhotoRustApp {
             }
             ui.separator();
             let groups: [(&str, &[Filter]); 5] = [
-                ("Blur", &[GaussianBlur(4), BoxBlur(4)]),
+                ("Blur", &[GaussianBlur(4), BoxBlur(4), MotionBlur(0, 10)]),
                 ("Sharpen", &[UnsharpMask(100)]),
                 ("Noise", &[AddNoise(20), Median(2)]),
                 ("Pixelate", &[Mosaic(10)]),
@@ -86,8 +86,10 @@ impl PhotoRustApp {
         });
         self.filter_item(ui, Filter::AutoTone, "Ctrl+Shift+L");
         self.filter_item(ui, Filter::AutoContrast, "");
+        self.filter_item(ui, Filter::AutoColor, "Ctrl+Shift+B");
         ui.separator();
         self.size_menu_items(ui);
+        self.canvas_menu_items(ui);
         ui.menu_button("Image Rotation", |ui| {
             for (label, turn) in [("180°", Turn::Half), ("90° Clockwise", Turn::Clockwise), ("90° Counter Clockwise", Turn::CounterClockwise)] {
                 if ui.button(label).clicked() {

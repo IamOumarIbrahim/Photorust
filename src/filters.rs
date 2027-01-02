@@ -18,6 +18,10 @@ pub enum Filter {
     Desaturate,
     AutoTone,
     AutoContrast,
+    /// Stretches each channel, then evens the midtones to remove a color cast.
+    AutoColor,
+    /// Angle in degrees and distance in pixels.
+    MotionBlur(i16, i16),
     /// Input black, gamma in hundredths, input white.
     Levels(u8, u16, u8),
     /// Levels followed by the output black and white.
@@ -243,6 +247,8 @@ impl Filter {
             Filter::Desaturate => "Desaturate",
             Filter::AutoTone => "Auto Tone",
             Filter::AutoContrast => "Auto Contrast",
+            Filter::AutoColor => "Auto Color",
+            Filter::MotionBlur(..) => "Motion Blur",
             Filter::Levels(..) | Filter::LevelsOut(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
@@ -283,6 +289,7 @@ impl Filter {
     pub fn fields(&mut self) -> Vec<(&'static str, &mut i16, i16, i16)> {
         let full = |name, value| (name, value, -100, 100);
         match self {
+            Filter::MotionBlur(a, d) => vec![("Angle", a, -180, 180), ("Distance", d, 1, 500)],
             Filter::BrightnessContrast(b, c) => vec![full("Brightness", b), full("Contrast", c)],
             Filter::Exposure(e) => vec![("Exposure ×100", e, -500, 500)],
             Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
@@ -359,6 +366,7 @@ impl Filter {
     pub fn apply_on(self, layer: &mut Layer, at: (usize, usize), canvas: (usize, usize)) {
         let (w, h) = (layer.width as usize, layer.height as usize);
         match self {
+            Filter::MotionBlur(angle, distance) => motion(layer, f32::from(angle), i32::from(distance)),
             Filter::BoxBlur(r) => layer.box_blur(r),
             // Three box passes are close to a Gaussian.
             Filter::GaussianBlur(r) => (0..3).for_each(|_| layer.box_blur(r.div_ceil(2))),
@@ -639,7 +647,7 @@ impl Filter {
                     p[..3].fill(light);
                 }
             }
-            Filter::AutoTone | Filter::AutoContrast => {
+            Filter::AutoTone | Filter::AutoContrast | Filter::AutoColor => {
                 let mut low = [255u8; 3];
                 let mut high = [0u8; 3];
                 for p in layer.pixels.chunks_exact(4).filter(|p| p[3] > 0) {
@@ -660,8 +668,53 @@ impl Filter {
                         (v - f32::from(low[c])) * 255.0 / f32::from(high[c] - low[c])
                     }
                 });
+                if self == Filter::AutoColor {
+                    neutral_midtones(layer);
+                }
             }
         }
+    }
+}
+
+/// A gamma per channel that brings each channel's mean to their common mean.
+fn neutral_midtones(layer: &mut Layer) {
+    let mut sum = [0f64; 3];
+    let mut count = 0f64;
+    for p in layer.pixels.chunks_exact(4).filter(|p| p[3] > 0) {
+        (0..3).for_each(|c| sum[c] += f64::from(p[c]) / 255.0);
+        count += 1.0;
+    }
+    if count == 0.0 {
+        return;
+    }
+    let mean = sum.map(|v| v / count);
+    let target = (mean[0] + mean[1] + mean[2]) / 3.0;
+    let gamma = mean.map(|m| if m > 0.0 && m < 1.0 && target > 0.0 && target < 1.0 { target.ln() / m.ln() } else { 1.0 });
+    each_rgb(layer, |_, c, v| ((f64::from(v) / 255.0).powf(gamma[c]) * 255.0) as f32);
+}
+
+/// The mean of `distance` samples along a line through each pixel.
+fn motion(layer: &mut Layer, angle: f32, distance: i32) {
+    let (w, h) = (layer.width as i32, layer.height as i32);
+    let n = distance.clamp(1, 500);
+    let (dy, dx) = angle.to_radians().sin_cos();
+    let original = layer.pixels.clone();
+    for (i, out) in layer.pixels.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (i as i32 % w, i as i32 / w);
+        let (mut color, mut alpha) = ([0f32; 3], 0f32);
+        for s in 0..n {
+            let t = s as f32 - (n - 1) as f32 / 2.0;
+            let sx = (x + (t * dx).round() as i32).clamp(0, w - 1);
+            let sy = (y - (t * dy).round() as i32).clamp(0, h - 1);
+            let p = &original[(sy * w + sx) as usize * 4..][..4];
+            let a = f32::from(p[3]);
+            (0..3).for_each(|c| color[c] += f32::from(p[c]) * a);
+            alpha += a;
+        }
+        if alpha > 0.0 {
+            (0..3).for_each(|c| out[c] = (color[c] / alpha).round() as u8);
+        }
+        out[3] = (alpha / n as f32).round() as u8;
     }
 }
 

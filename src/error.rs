@@ -40,6 +40,8 @@ pub enum PhotoRustError {
     CannotDeleteLastLayer,
     #[error("Nothing to fade: change the pixels of a layer first")]
     NothingToFade,
+    #[error("Enter a value from 1 to {0}")]
+    BadAmount(u32),
     #[error("Make a selection first")]
     NoSelection,
     #[error("A channel with that name exists")]

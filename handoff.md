@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.71.0. Cut, Copy Merged, Paste in Place, Alt+click color sampling, arrow cursor, 50 undo steps
+Latest: 0.72.0. Select Modify, Grow, Similar and Reselect; Edit Stroke; Image Crop, Trim, Reveal All and Auto Color; Motion Blur
+
+Before that: 0.71.0. Cut, Copy Merged, Paste in Place, Alt+click color sampling, arrow cursor, 50 undo steps
 
 Before that: 0.70.0. Paste makes a new layer (paste_as_layer); its test was changed, as the user allowed. checklist.md now has the audit section (added in 0.70.0) and the offline features brought back from the exclusions; local-model items need a proposal first.
 

@@ -88,6 +88,8 @@ pub struct ActiveProject {
     pub original: (u32, u32, Vec<u8>),
     /// Edits are limited to this part of the canvas; `None` means all of it.
     pub selection: Option<Selection>,
+    /// What the last Deselect dropped, for Reselect.
+    pub deselected: Option<Selection>,
     undo_stack: Vec<Snapshot>,
     /// Named states kept until the document is closed.
     snapshots: Vec<(String, Snapshot)>,
@@ -106,7 +108,7 @@ pub struct ActiveProject {
 
 impl ActiveProject {
     /// Moves guides with the canvas and drops those that fall outside it.
-    fn move_guides(&mut self, to: impl Fn(bool, i32) -> i32) {
+    pub(crate) fn move_guides(&mut self, to: impl Fn(bool, i32) -> i32) {
         let (width, height) = (self.meta.width as i32, self.meta.height as i32);
         for g in &mut self.guides {
             g.position = to(g.vertical, g.position);
@@ -393,6 +395,7 @@ impl RustEngine {
             composite_cache,
             preview_original: None,
             selection: None,
+            deselected: None,
             undo_stack: Vec::new(),
             snapshots: Vec::new(),
             snapshots_made: 0,
@@ -476,6 +479,7 @@ impl RustEngine {
             composite_cache,
             preview_original: None,
             selection: None,
+            deselected: None,
             undo_stack: Vec::new(),
             snapshots: Vec::new(),
             snapshots_made: 0,

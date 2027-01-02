@@ -1,4 +1,5 @@
 pub mod actions;
+pub mod edit_ops;
 pub mod brush;
 pub mod brush_mask;
 pub mod liquify;
