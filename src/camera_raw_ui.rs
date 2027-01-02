@@ -7,6 +7,8 @@ use crate::filters::Filter;
 
 /// The longest side of the preview, in pixels.
 const PREVIEW: u32 = 1200;
+/// How near a press must be to a dot to take hold of it, in screen points.
+const GRAB: f32 = 12.0;
 const GLOW_OFF: [i16; 6] = [0, 30, 50, 0, 0, 0];
 /// New masks: placed, but with every adjustment at zero.
 pub(super) const GRADIENT: Filter = Filter::CameraRawMask([0, 50, 0, 50, 100, 50, 0, 0, 0, 0, 0]);
@@ -19,12 +21,14 @@ pub(super) struct Workspace {
     pub(super) curve: [i16; 4],
     pub(super) mixer: [[i16; 3]; 8],
     pub(super) glow: [i16; 6],
-    /// A gradient or range mask with its own adjustments.
-    pub(super) mask: Option<Filter>,
+    /// Gradient and range masks, each with its own adjustments, applied in order.
+    pub(super) masks: Vec<Filter>,
+    /// The mask being edited.
+    pub(super) current: usize,
     /// Where the preview picture was drawn.
     pub(super) placed: Rect,
-    /// Where a drag on the preview began.
-    drag_from: Option<Pos2>,
+    /// The fixed end of a drag on the preview, and whether the start is moving.
+    drag: Option<(Pos2, bool)>,
     /// Show the layer as it was.
     before: bool,
     shown: Option<(Vec<Filter>, Layer, egui::TextureHandle)>,
@@ -40,15 +44,17 @@ impl Workspace {
         if self.curve != [0; 4] || self.mixer != [[0; 3]; 8] {
             out.push(Filter::CameraRawMix(self.curve, self.mixer));
         }
-        match self.mask {
-            Some(m @ Filter::CameraRawMask([shape, x0, y0, x1, y1, .., e, c, t, sat])) => {
-                let sized = if shape == 0 { (x0, y0) != (x1, y1) } else { x0 != x1 && y0 != y1 };
-                if sized && [e, c, t, sat] != [0; 4] {
-                    out.push(m);
+        for &mask in &self.masks {
+            match mask {
+                m @ Filter::CameraRawMask([shape, x0, y0, x1, y1, .., e, c, t, sat]) => {
+                    let sized = if shape == 0 { (x0, y0) != (x1, y1) } else { x0 != x1 && y0 != y1 };
+                    if sized && [e, c, t, sat] != [0; 4] {
+                        out.push(m);
+                    }
                 }
+                m @ Filter::CameraRawRange([.., e, c, t, sat]) if [e, c, t, sat] != [0; 4] => out.push(m),
+                _ => {}
             }
-            Some(m @ Filter::CameraRawRange([.., e, c, t, sat])) if [e, c, t, sat] != [0; 4] => out.push(m),
-            _ => {}
         }
         if self.glow[0] > 0 {
             out.push(Filter::CameraRawGlow(self.glow));
@@ -75,7 +81,7 @@ impl PhotoRustApp {
                 (source.width, source.height) = (shrink(layer.width), shrink(layer.height));
             }
         }
-        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, mask: None, placed: Rect::NOTHING, drag_from: None, before: false, shown: None });
+        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, drag: None, before: false, shown: None });
     }
 
     pub(super) fn render_camera_raw(&mut self, ctx: &egui::Context) {
@@ -111,8 +117,8 @@ impl PhotoRustApp {
                 ui.painter().rect_filled(area, 0.0, Color32::from_gray(30));
                 ui.painter().image(texture.id(), placed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 w.placed = placed;
-                if let Some(Filter::CameraRawMask(v)) = &mut w.mask {
-                    place(ui, &response, placed, &mut w.drag_from, v);
+                if let Some(Filter::CameraRawMask(v)) = w.masks.get_mut(w.current) {
+                    place(ui, &response, placed, &mut w.drag, v);
                     outline(&ui.painter_at(area), placed, v);
                 }
                 let under = response.hover_pos().filter(|p| placed.contains(*p)).and_then(|p| {
@@ -143,21 +149,28 @@ impl PhotoRustApp {
                         });
                         ui.collapsing("Mask", |ui| {
                             ui.horizontal(|ui| {
-                                if ui.selectable_label(w.mask.is_none(), "None").clicked() {
-                                    w.mask = None;
-                                }
-                                for (name, new) in [("Gradient", GRADIENT), ("Range", RANGE)] {
-                                    let chosen = w.mask.is_some_and(|m| std::mem::discriminant(&m) == std::mem::discriminant(&new));
-                                    if ui.selectable_label(chosen, name).clicked() && !chosen {
-                                        w.mask = Some(new);
+                                for (name, new) in [("Add Gradient", GRADIENT), ("Add Range", RANGE)] {
+                                    if ui.button(name).clicked() {
+                                        w.masks.push(new);
+                                        w.current = w.masks.len() - 1;
                                     }
                                 }
                             });
-                            if let Some(mask) = &mut w.mask {
+                            ui.horizontal_wrapped(|ui| {
+                                for (i, mask) in w.masks.iter().enumerate() {
+                                    let kind = if matches!(mask, Filter::CameraRawRange(_)) { "Range" } else { "Gradient" };
+                                    ui.selectable_value(&mut w.current, i, format!("{} {kind}", i + 1));
+                                }
+                            });
+                            if let Some(mask) = w.masks.get_mut(w.current) {
                                 if matches!(mask, Filter::CameraRawMask(_)) {
-                                    ui.label("Drag on the picture to place it.");
+                                    ui.label("Drag a dot to move it, or elsewhere to redraw.");
                                 }
                                 super::filter_menu::adjustment_controls(ui, mask);
+                                if ui.button("Delete Mask").clicked() {
+                                    w.masks.remove(w.current);
+                                    w.current = w.current.min(w.masks.len().saturating_sub(1));
+                                }
                             }
                         });
                         ui.collapsing("Glow", |ui| {
@@ -199,17 +212,32 @@ impl PhotoRustApp {
     }
 }
 
+/// Where a point given in percent of the picture is drawn.
+fn screen(placed: Rect, x: i16, y: i16) -> Pos2 {
+    placed.min + placed.size() * Vec2::new(f32::from(x), f32::from(y)) / 100.0
+}
+
 /// Sets a mask's two points, in percent of the picture, from a drag over it.
-fn place(ui: &egui::Ui, response: &egui::Response, placed: Rect, from: &mut Option<Pos2>, v: &mut [i16; 11]) {
-    if response.is_pointer_button_down_on() && from.is_none() {
-        *from = ui.input(|i| i.pointer.press_origin());
+fn place(ui: &egui::Ui, response: &egui::Response, placed: Rect, drag: &mut Option<(Pos2, bool)>, v: &mut [i16; 11]) {
+    if response.is_pointer_button_down_on() && drag.is_none() {
+        *drag = ui.input(|i| i.pointer.press_origin()).map(|press| {
+            let (a, b) = (screen(placed, v[1], v[2]), screen(placed, v[3], v[4]));
+            if press.distance(a) <= GRAB {
+                (b, true)
+            } else if press.distance(b) <= GRAB {
+                (a, false)
+            } else {
+                (press, false)
+            }
+        });
     }
-    let Some(start) = *from else { return };
+    let Some((fixed, moving_start)) = *drag else { return };
     if let Some(end) = response.interact_pointer_pos() {
         let percent = |p: Pos2| {
             let p = (p - placed.min) / placed.size() * 100.0;
             [p.x, p.y].map(|n| n.round().clamp(0.0, 100.0) as i16)
         };
+        let (start, end) = if moving_start { (end, fixed) } else { (fixed, end) };
         let ([mut x0, mut y0], [mut x1, mut y1]) = (percent(start), percent(end));
         let sized = if v[0] == 0 { (x0, y0) != (x1, y1) } else { x0 != x1 && y0 != y1 };
         if sized {
@@ -221,14 +249,13 @@ fn place(ui: &egui::Ui, response: &egui::Response, placed: Rect, from: &mut Opti
         }
     }
     if !response.is_pointer_button_down_on() {
-        *from = None;
+        *drag = None;
     }
 }
 
 /// The mask's line or ellipse over the picture, in white on black to show on any tone.
 fn outline(painter: &egui::Painter, placed: Rect, v: &[i16; 11]) {
-    let at = |x: i16, y: i16| placed.min + placed.size() * Vec2::new(f32::from(x), f32::from(y)) / 100.0;
-    let (a, b) = (at(v[1], v[2]), at(v[3], v[4]));
+    let (a, b) = (screen(placed, v[1], v[2]), screen(placed, v[3], v[4]));
     let points: Vec<Pos2> = if v[0] == 0 {
         vec![a, b]
     } else {

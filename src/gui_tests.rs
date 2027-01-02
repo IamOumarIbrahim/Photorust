@@ -2590,14 +2590,15 @@ fn drag_preview(h: &mut App, from: (f32, f32), to: (f32, f32)) {
 }
 
 fn raw_mask(h: &App) -> crate::filters::Filter {
-    h.state().camera_raw.as_ref().unwrap().mask.expect("a mask is chosen")
+    let raw = h.state().camera_raw.as_ref().unwrap();
+    raw.masks[raw.current]
 }
 
 #[test]
 fn dragging_on_the_preview_places_a_linear_or_radial_mask() {
     use crate::filters::Filter;
     let mut h = raw_workspace("raw_drag");
-    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(super::camera_raw_ui::GRADIENT);
+    h.state_mut().camera_raw.as_mut().unwrap().masks = vec![super::camera_raw_ui::GRADIENT];
     steps(&mut h);
     drag_preview(&mut h, (0.25, 0.5), (0.75, 0.5));
     let Filter::CameraRawMask(v) = raw_mask(&h) else { panic!("not a gradient mask") };
@@ -2608,7 +2609,7 @@ fn dragging_on_the_preview_places_a_linear_or_radial_mask() {
     // A radial mask can be dragged from any corner.
     let mut radial = v;
     radial[0] = 1;
-    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(Filter::CameraRawMask(radial));
+    h.state_mut().camera_raw.as_mut().unwrap().masks = vec![Filter::CameraRawMask(radial)];
     drag_preview(&mut h, (0.75, 0.75), (0.25, 0.25));
     let Filter::CameraRawMask(v) = raw_mask(&h) else { panic!("not a gradient mask") };
     assert_eq!(v[..5], [1, 25, 25, 75, 75]);
@@ -2619,10 +2620,52 @@ fn camera_raw_applies_its_mask() {
     use crate::filters::Filter;
     let mut h = raw_workspace("raw_mask");
     let mask = Filter::CameraRawRange([0, 100, 0, 0, 100, 0, 0, 0]);
-    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(mask);
+    h.state_mut().camera_raw.as_mut().unwrap().masks = vec![mask];
     key(&mut h, Key::Enter, Modifiers::NONE);
     let mut expected = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 255]);
     mask.apply(&mut expected);
     assert_ne!(expected.get_pixel(0, 0), [100, 80, 60, 255]);
+    assert_eq!(first_pixel(&h), expected.get_pixel(0, 0));
+}
+
+#[test]
+fn dragging_a_handle_moves_only_that_end() {
+    use crate::filters::Filter;
+    let mut h = raw_workspace("raw_handle");
+    h.state_mut().camera_raw.as_mut().unwrap().masks = vec![Filter::CameraRawMask([0, 25, 50, 75, 50, 50, 0, 0, 0, 0, 0])];
+    steps(&mut h);
+    let points = |h: &App| match raw_mask(h) {
+        Filter::CameraRawMask(v) => [v[1], v[2], v[3], v[4]],
+        other => panic!("{other:?}"),
+    };
+    drag_preview(&mut h, (0.25, 0.5), (0.25, 0.2));
+    assert_eq!(points(&h), [25, 20, 75, 50], "the start moved");
+    drag_preview(&mut h, (0.75, 0.5), (0.6, 0.8));
+    assert_eq!(points(&h), [25, 20, 60, 80], "the end moved");
+}
+
+#[test]
+fn camera_raw_masks_are_added_deleted_and_all_applied() {
+    use crate::filters::Filter;
+    use egui_kittest::kittest::Queryable;
+    let mut h = raw_workspace("raw_masks");
+    h.get_by_label("Mask").click();
+    for _ in 0..40 {
+        h.step();
+    }
+    for label in ["Add Gradient", "Add Range", "Add Range"] {
+        click_label(&mut h, label);
+    }
+    assert_eq!(h.state().camera_raw.as_ref().unwrap().masks.len(), 3);
+    click_label(&mut h, "Delete Mask");
+    let raw = h.state_mut().camera_raw.as_mut().unwrap();
+    assert_eq!((raw.masks.len(), raw.current), (2, 1));
+    let both = [Filter::CameraRawRange([0, 100, 0, 0, 100, 0, 0, 0]), Filter::CameraRawRange([0, 100, 0, 0, 0, 0, 0, -100])];
+    raw.masks = both.to_vec();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let mut expected = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 255]);
+    for mask in both {
+        mask.apply(&mut expected);
+    }
     assert_eq!(first_pixel(&h), expected.get_pixel(0, 0));
 }
