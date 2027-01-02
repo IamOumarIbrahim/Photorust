@@ -1208,3 +1208,29 @@ fn a_gradient_ramp_with_bad_stops_is_refused() {
         err(&mut s, bad);
     }
 }
+
+#[test]
+fn convert_to_grayscale_changes_every_layer_and_undoes_in_one_step() {
+    let dir = temp("gray");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    let top = add(&mut s);
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,255,0],"opacity":0.5}));
+    let before = pixel(&mut s, &dir, 3, 3);
+    ok(&mut s, json!({"cmd":"grayscale"}));
+    // Luma of red is 76 and of green 150; half of each is 113.
+    assert_eq!(pixel(&mut s, &dir, 3, 3), [113, 113, 113, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), before);
+}
+
+#[test]
+fn convert_to_grayscale_is_refused_with_an_adjustment_layer() {
+    let dir = temp("grayadj");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"add_adjustment","filter":{"PhotoFilter":25}}));
+    let before = pixel(&mut s, &dir, 3, 3);
+    err(&mut s, json!({"cmd":"grayscale"}));
+    assert_eq!(pixel(&mut s, &dir, 3, 3), before);
+}

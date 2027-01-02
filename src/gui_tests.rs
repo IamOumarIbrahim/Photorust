@@ -2445,3 +2445,25 @@ fn match_zoom_and_location_carry_over_to_the_other_documents() {
     h.state_mut().switch_document(0);
     assert_eq!((h.state().zoom, h.state().pan), (2.0, Vec2::new(30.0, 40.0)));
 }
+
+#[test]
+fn hidden_formats_leave_the_export_list_but_never_empty_it() {
+    use super::export_as::visible_formats;
+    let names = |hidden: &[&str]| visible_formats(&hidden.iter().map(|s| s.to_string()).collect::<Vec<_>>()).iter().map(|f| f.1).collect::<Vec<_>>();
+    assert_eq!(names(&[]).len(), 7);
+    assert_eq!(names(&["bmp", "gif"]), ["png", "psd", "jpg", "webp", "tiff"]);
+    assert_eq!(names(&["png", "psd", "jpg", "webp", "tiff", "bmp", "gif"]).len(), 7);
+}
+
+#[test]
+fn export_starts_in_the_last_folder_only_when_asked_and_it_exists() {
+    use super::export_as::start_folder;
+    let there = std::env::temp_dir();
+    let fallback = std::path::PathBuf::from("/fallback");
+    let mut config = crate::config::EngineConfig { last_export_folder: there.display().to_string(), ..Default::default() };
+    assert_eq!(start_folder(&config, fallback.clone()), fallback);
+    config.export_to_last_folder = true;
+    assert_eq!(start_folder(&config, fallback.clone()), there);
+    config.last_export_folder = "/no/such/folder".into();
+    assert_eq!(start_folder(&config, fallback.clone()), fallback);
+}

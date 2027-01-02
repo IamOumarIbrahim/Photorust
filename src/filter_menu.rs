@@ -59,6 +59,15 @@ impl PhotoRustApp {
     }
 
     pub(super) fn image_menu_items(&mut self, ui: &mut egui::Ui) {
+        ui.menu_button("Mode", |ui| {
+            if ui.button("Convert to Grayscale").clicked() {
+                ui.close_menu();
+                match self.engine.convert_to_grayscale() {
+                    Ok(()) => self.force_full_upload = true,
+                    Err(e) => self.set_status(e.to_string(), true),
+                }
+            }
+        });
         ui.menu_button("Adjustments", |ui| {
             self.filter_item(ui, Filter::Levels(0, 100, 255), "Ctrl+L");
             self.filter_item(ui, Filter::Curves(CURVE_INPUTS), "Ctrl+M");

@@ -1130,6 +1130,28 @@ impl RustEngine {
     }
 
     /// Resamples the whole document to `width` x `height`.
+    /// Removes the color from every layer's pixels. Layers that could put color
+    /// back (adjustments, type, effects) have to be flattened first.
+    pub(crate) fn convert_to_grayscale_now(&mut self) -> Result<()> {
+        let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
+        if active.layers.iter().any(|l| l.pixels_locked()) {
+            return Err(PhotoRustError::LayerLocked);
+        }
+        if active.layers.iter().any(|l| l.adjustment.is_some() || l.text.is_some() || l.style != Default::default()) {
+            return Err(PhotoRustError::Io(std::io::Error::other("Flatten the image first: adjustment, type and styled layers can add color")));
+        }
+        self.push_undo_snapshot("Grayscale");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        for layer in &mut active.layers {
+            for p in layer.pixels.as_chunks_mut::<4>().0 {
+                let luma = 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
+                p[..3].fill(luma.round() as u8);
+            }
+        }
+        active.mark_dirty();
+        Ok(())
+    }
+
     pub(crate) fn resize_image_now(&mut self, width: u32, height: u32) -> Result<()> {
         let (old_w, old_h) = self.check_new_size(width, height)?;
         if (width, height) == (old_w, old_h) {

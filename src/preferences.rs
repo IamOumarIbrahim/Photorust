@@ -24,13 +24,30 @@ impl PhotoRustApp {
                 ui.label("Starting brush size");
                 ui.add(egui::DragValue::new(&mut edit.default_brush_size).range(1.0..=500.0).suffix(" px"));
                 ui.end_row();
-                ui.label("Export format");
+                ui.label("Quick export format");
                 ui.horizontal(|ui| {
-                    for (value, name) in [("png", "PNG"), ("jpg", "JPEG")] {
+                    for (value, name) in [("png", "PNG"), ("jpg", "JPEG"), ("gif", "GIF")] {
                         ui.radio_value(&mut edit.default_export_format, value.to_string(), name);
                     }
                 });
                 ui.end_row();
+                ui.label("Export location");
+                ui.checkbox(&mut edit.export_to_last_folder, "Start in the last export folder");
+                ui.end_row();
+            });
+            ui.label("Formats in Export As");
+            ui.horizontal_wrapped(|ui| {
+                let shown = super::export_as::visible_formats(&edit.hidden_export_formats);
+                for format in super::export_as::FORMATS {
+                    let mut on = shown.contains(&format);
+                    // The last one stays ticked.
+                    if ui.add_enabled(!on || shown.len() > 1, egui::Checkbox::new(&mut on, format.0)).changed() {
+                        edit.hidden_export_formats.retain(|h| h != format.1);
+                        if !on {
+                            edit.hidden_export_formats.push(format.1.to_string());
+                        }
+                    }
+                }
             });
             ui.separator();
             ui.horizontal(|ui| {

@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.50.0. Gradient fill layers have up to 8 stops, opacity and dither (Filter::GradientRamp; the old GradientFill still loads). Window > Arrange has a grid and Match Zoom/Location. Neither was checked on screen.
+Latest: 0.51.0. Preferences has export location and the Export As format list; Image > Mode > Convert to Grayscale (command grayscale). Not checked on screen.
+
+Before that: 0.50.0. Gradient fill layers have up to 8 stops, opacity and dither (Filter::GradientRamp; the old GradientFill still loads). Window > Arrange has a grid and Match Zoom/Location. Neither was checked on screen.
 
 Before that: 0.49.0. Actions are saved (actions.json) and Edit > Keyboard Shortcuts remaps 28 keys (src/keymap.rs, shortcuts.json), both beside config.toml. The editor window was not checked on screen.
 

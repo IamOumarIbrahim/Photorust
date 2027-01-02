@@ -22,6 +22,7 @@ pub enum Step {
     MergeDown,
     MergeVisible,
     Flatten,
+    Grayscale,
 }
 
 impl Step {
@@ -42,6 +43,7 @@ impl Step {
             Step::MergeDown => "Merge Down".to_string(),
             Step::MergeVisible => "Merge Visible".to_string(),
             Step::Flatten => "Flatten".to_string(),
+            Step::Grayscale => "Convert to Grayscale".to_string(),
         }
     }
 }
@@ -130,6 +132,7 @@ impl RustEngine {
                 Step::MergeDown => self.merge_down(),
                 Step::MergeVisible => self.merge_visible(),
                 Step::Flatten => self.flatten(),
+                Step::Grayscale => self.convert_to_grayscale(),
             }?;
         }
         Ok(())
@@ -200,6 +203,10 @@ impl RustEngine {
 
     pub fn flatten(&mut self) -> Result<()> {
         self.recorded(Step::Flatten, |e| e.flatten_now())
+    }
+
+    pub fn convert_to_grayscale(&mut self) -> Result<()> {
+        self.recorded(Step::Grayscale, |e| e.convert_to_grayscale_now())
     }
 
 }

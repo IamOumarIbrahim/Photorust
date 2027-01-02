@@ -73,6 +73,8 @@ pub enum Command {
     DefinePattern {},
     /// Fills the active layer with the pattern.
     FillPattern {},
+    /// Removes the color from every layer.
+    Grayscale {},
     /// Black & White with sliders chosen from the picture.
     AutoBlackWhite {},
     /// Maps the active layer's colors through a 3D .cube file.
@@ -346,6 +348,7 @@ impl Session {
             }
             Command::DefinePattern {} => self.engine.define_pattern().map_err(text)?,
             Command::FillPattern {} => self.engine.fill_pattern().map_err(text)?,
+            Command::Grayscale {} => self.engine.convert_to_grayscale().map_err(text)?,
             Command::AutoBlackWhite {} => self.engine.auto_black_and_white().map_err(text)?,
             Command::ColorLookup { path } => self.engine.color_lookup(&path).map_err(text)?,
             Command::PerspectiveCrop { corners } => self.engine.perspective_crop(corners).map_err(text)?,

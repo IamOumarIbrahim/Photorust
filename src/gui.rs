@@ -1263,6 +1263,8 @@ impl PhotoRustApp {
             .map(|m| m.name.replace(' ', "_"))
             .unwrap_or_else(|| "export".into());
 
+        let pictures = dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
+        let folder = if matches!(kind, FileDialogKind::Export) { export_as::start_folder(&self.engine.config, pictures) } else { pictures };
         let (tx, rx) = mpsc::channel();
         self.file_dialog_rx = Some(rx);
 
@@ -1278,10 +1280,7 @@ impl PhotoRustApp {
                         FileDialogKind::Pdf => "Export as PDF",
                         _ => "Export Image",
                     };
-                    let start = dirs::picture_dir()
-                        .or_else(dirs::home_dir)
-                        .unwrap_or_else(|| PathBuf::from("."))
-                        .join(format!("{project_name}.{default_ext}"));
+                    let start = folder.join(format!("{project_name}.{default_ext}"));
                     run_save_dialog(&start, title)
                 }
             };
@@ -1344,7 +1343,13 @@ impl PhotoRustApp {
                     };
                     match self.engine.export_with_options(&path, self.export_quality, self.export_progressive) {
                         Ok(()) => {
-                            self.set_status(format!("Exported to {}", path.display()), false)
+                            self.set_status(format!("Exported to {}", path.display()), false);
+                            if let Some(folder) = path.parent() {
+                                self.engine.config.last_export_folder = folder.display().to_string();
+                                if let Err(e) = self.engine.config_store.save_engine_config(&self.engine.config) {
+                                    self.set_status(format!("Exported, but the folder was not remembered: {e}"), true);
+                                }
+                            }
                         }
                         Err(e) => self.set_status(format!("Export failed: {e}"), true),
                     }

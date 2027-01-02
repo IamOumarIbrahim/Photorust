@@ -32,6 +32,11 @@ pub struct EngineConfig {
     pub default_brush_color: [u8; 4],
     pub default_export_format: String,
     pub auto_save_interval_secs: u64,
+    /// Extensions left out of the Export As list.
+    pub hidden_export_formats: Vec<String>,
+    /// Start the export dialog where the last export went.
+    pub export_to_last_folder: bool,
+    pub last_export_folder: String,
 }
 
 impl Default for EngineConfig {
@@ -45,6 +50,9 @@ impl Default for EngineConfig {
             default_brush_color: [0, 0, 0, 255],
             default_export_format: "png".to_string(),
             auto_save_interval_secs: 0,
+            hidden_export_formats: Vec::new(),
+            export_to_last_folder: false,
+            last_export_folder: String::new(),
         }
     }
 }

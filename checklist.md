@@ -85,7 +85,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Add image button in the toolbar, "from device" only (91)
 
 ## Batch 7: screens 100 to 126 (2025 videos)
-- [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103) Update 0.42.0: JPEG quality and progressive done in Export As.
+- [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103) Update 0.42.0: JPEG quality and progressive done in Export As. 0.51.0: format list done; AVIF and JPEG XL missing.
 - [x] Documents tiled side by side (106)
 - [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
 - [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
@@ -117,7 +117,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Type properties: dynamic fit and path layouts (142)
 - [x] White balance picker in Color and vibrance (143, replaces 83)
 - [x] Layer groups: Pass Through blend mode and group opacity (144)
-- [ ] Customize the save format list (145; extends Save format options)
+- [x] Customize the save format list (145; extends Save format options) 0.51.0: Preferences chooses which formats Export As lists.
 - [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154)
 - [ ] Camera Raw glow: style, range, spread, warmth, direction (147)
 - [ ] Camera Raw info panel and histogram readout (148) Update 0.43.0: RGB histogram done; info panel and readout missing.
@@ -152,8 +152,8 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing 0.50.0: grid layout and Match Zoom, Location and both done; 3-up stacked style layouts missing.
 - [x] Keyboard shortcuts editor (163, verify) 0.49.0: Edit > Keyboard Shortcuts for 28 tool and command keys; menu labels still show the built-in keys.
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides, Print Size, dragging, locking and Move tool snapping to guides done; proof missing
-- [ ] Preferences: export and file handling (186, 191)
-- [ ] Image > Mode: bit depth and color mode (193)
+- [ ] Preferences: export and file handling (186, 191) 0.51.0: quick export format (PNG, JPEG, GIF), start in last export folder, format list. Metadata, color space and file saving options missing.
+- [ ] Image > Mode: bit depth and color mode (193) 0.51.0: Image > Mode > Convert to Grayscale (a conversion, not a document mode). Bit depth and other modes missing.
 - [x] PDF export, PDF presentation and batch Image Processor (157, 158, 162) 0.45.0: done in the File menu; presentation and processor take a folder.
 
 ## Out of scope (online or AI services)
