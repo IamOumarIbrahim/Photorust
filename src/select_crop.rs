@@ -429,7 +429,7 @@ impl PhotoRustApp {
         let _ = self.engine.deselect();
     }
 
-    fn invert_selection(&mut self) {
+    pub(super) fn invert_selection(&mut self) {
         let _ = self.engine.invert_selection();
     }
 

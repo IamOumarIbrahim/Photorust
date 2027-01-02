@@ -3059,3 +3059,21 @@ fn placing_a_file_adds_a_layer_and_opens_free_transform() {
     assert!(h.state().transform.is_some());
     let _ = std::fs::remove_file(file);
 }
+
+#[test]
+fn search_lists_each_name_once_and_runs_menu_commands() {
+    let names: Vec<&str> = crate::gui::search::ENTRIES.iter().map(|e| e.0).collect();
+    let mut unique = names.clone();
+    unique.sort_unstable();
+    unique.dedup();
+    assert_eq!(unique.len(), names.len());
+    for want in ["Flatten Image", "Place Embedded", "Transform Selection", "Lens Blur", "Levels", "Pen Tool", "Revert"] {
+        assert!(names.contains(&want), "{want}");
+    }
+    let mut h = app("search_commands");
+    key(&mut h, Key::F, Modifiers::COMMAND);
+    h.input_mut().events.push(egui::Event::Text("Duplicate Image".into()));
+    steps(&mut h);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert_eq!(h.state().engine.document_names().len(), 2);
+}

@@ -200,6 +200,7 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
 - [x] Window: a show/hide entry for every panel
 - [ ] Window: workspace presets, Reset Essentials
+- [x] Search (Ctrl+F) finds the tools, filters and main menu commands
 - [ ] Help and search reach every command
 
 ### Photographer and retoucher

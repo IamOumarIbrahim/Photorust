@@ -17,7 +17,7 @@ use crate::projects::ProjectMeta;
 #[path = "layers_panel.rs"]
 mod layers_panel;
 #[path = "search.rs"]
-mod search;
+pub(crate) mod search;
 #[path = "adjust_controls.rs"]
 pub(crate) mod adjust_controls;
 #[path = "guides.rs"]
