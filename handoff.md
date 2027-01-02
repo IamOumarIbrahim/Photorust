@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.65.0. Color picker has Add to Swatches; own swatches are saved in swatches.json beside config.toml, show in the picker and Swatches panel, and are deleted by right click. Not tried by hand.
+Latest: 0.66.0. Camera Raw preview zooms (Fit, 2x, 4x of the fitted size); scroll over it to move. The zoomed picture is the same preview of at most 1200 px. Scroll panning is not tested.
+
+Before that: 0.65.0. Color picker has Add to Swatches; own swatches are saved in swatches.json beside config.toml, show in the picker and Swatches panel, and are deleted by right click. Not tried by hand.
 
 Before that: 0.64.0. Color picker has CMYK readout (plain conversion), a swatch row and New/Current labels; Layers Panel Options is a menu icon; Add image no longer wraps. Gaussian Blur, Levels, picker and main window compared with refs 112, 173, 03, 02. Missing: Levels presets and eyedroppers, Add to Swatches, HSB radio modes. Color range mask still in git stash awaiting the test OK.
 

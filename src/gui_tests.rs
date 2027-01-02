@@ -2724,3 +2724,23 @@ fn add_to_swatches_keeps_the_color_once_and_saves_it() {
     h.state_mut().load_swatches();
     assert!(h.state().swatches.is_empty(), "a deleted swatch stays deleted");
 }
+
+#[test]
+fn zooming_the_camera_raw_preview_keeps_painting_under_the_pointer() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = raw_workspace("raw_zoom");
+    let fitted = h.state().camera_raw.as_ref().unwrap().placed;
+    h.get_by_label("2\u{d7}").click();
+    steps(&mut h);
+    let placed = h.state().camera_raw.as_ref().unwrap().placed;
+    assert!((placed.width() - fitted.width() * 2.0).abs() < 1.0);
+    h.state_mut().camera_raw.as_mut().unwrap().painting = true;
+    steps(&mut h);
+    drag_preview(&mut h, (0.4, 0.5), (0.6, 0.5));
+    let points = h.state().camera_raw.as_ref().unwrap().brush.strokes[0].points.clone();
+    let (first, last) = (points[0], points[points.len() - 1]);
+    assert!((first.0 - 40.0).abs() < 0.5 && (last.0 - 60.0).abs() < 0.5 && (first.1 - 50.0).abs() < 0.5, "{points:?}");
+    h.get_by_label("Fit").click();
+    steps(&mut h);
+    assert_eq!(h.state().camera_raw.as_ref().unwrap().placed, fitted);
+}

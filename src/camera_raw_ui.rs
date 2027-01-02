@@ -34,6 +34,9 @@ pub(super) struct Workspace {
     pub(super) current: usize,
     /// Where the preview picture was drawn.
     pub(super) placed: Rect,
+    /// Magnification over the fitted size, and how far the picture is moved.
+    zoom: f32,
+    pan: Vec2,
     pub(super) brush: BrushMask,
     /// Dragging on the preview paints the brush mask.
     pub(super) painting: bool,
@@ -99,7 +102,7 @@ impl PhotoRustApp {
                 (source.width, source.height) = (shrink(layer.width), shrink(layer.height));
             }
         }
-        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, drag: None, before: false, shown: None, brush: BrushMask::default(), painting: false, erasing: false, brush_size: 10.0, stroking: false });
+        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, zoom: 1.0, pan: Vec2::ZERO, drag: None, before: false, shown: None, brush: BrushMask::default(), painting: false, erasing: false, brush_size: 10.0, stroking: false });
     }
 
     pub(super) fn render_camera_raw(&mut self, ctx: &egui::Context) {
@@ -135,10 +138,16 @@ impl PhotoRustApp {
             ui.horizontal_top(|ui| {
                 let (area, response) = ui.allocate_exact_size(Vec2::new((room.x - 340.0).max(100.0), height), Sense::click_and_drag());
                 let size = Vec2::new(picture.width as f32, picture.height as f32);
-                let zoom = (area.width() / size.x).min(area.height() / size.y);
-                let placed = Rect::from_center_size(area.center(), size * zoom);
+                let zoom = (area.width() / size.x).min(area.height() / size.y) * w.zoom;
+                // Scrolling over a zoomed picture moves it, but not past its edges.
+                if response.hovered() {
+                    w.pan += ui.input(|i| i.smooth_scroll_delta);
+                }
+                let spare = ((size * zoom - area.size()) / 2.0).max(Vec2::ZERO);
+                w.pan = w.pan.clamp(-spare, spare);
+                let placed = Rect::from_center_size(area.center() + w.pan, size * zoom);
                 ui.painter().rect_filled(area, 0.0, Color32::from_gray(30));
-                ui.painter().image(texture.id(), placed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+                ui.painter_at(area).image(texture.id(), placed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 w.placed = placed;
                 if w.painting {
                     w.paint(&response, placed);
@@ -147,7 +156,7 @@ impl PhotoRustApp {
                     place(ui, &response, placed, &mut w.drag, v);
                     outline(&ui.painter_at(area), placed, v);
                 }
-                let under = response.hover_pos().filter(|p| placed.contains(*p)).and_then(|p| {
+                let under = response.hover_pos().filter(|p| placed.contains(*p) && area.contains(*p)).and_then(|p| {
                     let p = (p - placed.min) / zoom;
                     super::extras_ui::readout(picture, picture.x + p.x as i32, picture.y + p.y as i32)
                 });
@@ -156,11 +165,19 @@ impl PhotoRustApp {
                     super::extras_ui::rgb_histogram(ui, &picture.pixels, Vec2::new(ui.available_width(), 120.0));
                     ui.label(under.map_or_else(|| "R \u{2013}  G \u{2013}  B \u{2013}".to_string(), |[r, g, b]| format!("R {r}  G {g}  B {b}")));
                     ui.checkbox(&mut w.before, "Show original");
+                    ui.horizontal(|ui| {
+                        ui.label("Zoom");
+                        for (name, level) in [("Fit", 1.0), ("2\u{d7}", 2.0), ("4\u{d7}", 4.0)] {
+                            ui.selectable_value(&mut w.zoom, level, name);
+                        }
+                    })
+                    .response
+                    .on_hover_text("Scroll over the picture to move it");
                     if selected {
                         ui.label("OK changes only the selection.");
                     }
                     ui.separator();
-                    egui::ScrollArea::vertical().max_height((height - 260.0).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height((height - 284.0).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
                         let mut basic = Filter::CameraRaw(w.basic);
                         super::filter_menu::adjustment_controls(ui, &mut basic);
                         if let Filter::CameraRaw(values) = basic {
