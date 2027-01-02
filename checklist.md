@@ -122,7 +122,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Camera Raw glow: style, range, spread, warmth, direction (147)
 - [ ] Camera Raw info panel and histogram readout (148) Update 0.43.0: RGB histogram done; info panel and readout missing.
 - [ ] Camera Raw floating histogram and scope menu (150, 151)
-- [ ] Crop tool flyout: Crop, Perspective Crop, Slice (152) Update 0.43.0: Crop and Perspective Crop done; Slice missing.
+- [x] Crop tool flyout: Crop, Perspective Crop, Slice (152) Update 0.43.0: Crop and Perspective Crop done; Slice missing. 0.45.0: Slice added; slices export as PNG and are kept until the app closes.
 - [x] Alpha channels: view, and save selection as channel (155)
 
 ## Batch 9: screens 156 to 196 (100 tricks video)
@@ -154,7 +154,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides, Print Size, dragging, locking and Move tool snapping to guides done; proof missing
 - [ ] Preferences: export and file handling (186, 191)
 - [ ] Image > Mode: bit depth and color mode (193)
-- [ ] PDF export, PDF presentation and batch Image Processor (157, 158, 162)
+- [x] PDF export, PDF presentation and batch Image Processor (157, 158, 162) 0.45.0: done in the File menu; presentation and processor take a folder.
 
 ## Out of scope (online or AI services)
 Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.

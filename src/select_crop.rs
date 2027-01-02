@@ -444,6 +444,8 @@ impl PhotoRustApp {
             self.apply_perspective();
         } else if self.tool == ToolKind::PerspectiveCrop && pressed(egui::Key::Escape) {
             self.perspective.clear();
+        } else if self.tool == ToolKind::Slice && pressed(egui::Key::Escape) {
+            self.engine.clear_slices();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Enter) {
             self.apply_crop();
         } else if self.tool == ToolKind::Crop && pressed(egui::Key::Escape) {

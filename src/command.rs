@@ -52,6 +52,14 @@ pub enum Command {
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    ExportPdf { path: PathBuf, #[serde(default)] overwrite: bool },
+    /// A page for every picture in the folder `from`.
+    PdfPresentation { from: PathBuf, path: PathBuf, #[serde(default)] overwrite: bool },
+    /// Converts every picture in `from` into `to`; existing files are kept.
+    ProcessImages { from: PathBuf, to: PathBuf, format: String, max_side: Option<u32> },
+    AddSlice { x0: i32, y0: i32, x1: i32, y1: i32 },
+    ClearSlices {},
+    ExportSlices { to: PathBuf },
     /// Keeps the selection, or the whole active layer, as the pattern.
     DefinePattern {},
     /// Fills the active layer with the pattern.
@@ -293,6 +301,26 @@ impl Session {
                 let size = (a.meta.width as usize, a.meta.height as usize);
                 let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
                 a.selection = Some(found.ok_or("No subject stands out in that box")?);
+            }
+            Command::ExportPdf { path, overwrite } => {
+                if !overwrite && path.exists() {
+                    return Err(format!("{} already exists", path.display()));
+                }
+                self.engine.export_pdf(&path).map_err(text)?;
+            }
+            Command::PdfPresentation { from, path, overwrite } => {
+                if !overwrite && path.exists() {
+                    return Err(format!("{} already exists", path.display()));
+                }
+                self.engine.pdf_presentation(&from, &path).map_err(text)?;
+            }
+            Command::ProcessImages { from, to, format, max_side } => {
+                self.engine.process_images(&from, &to, &format, max_side).map_err(text)?;
+            }
+            Command::AddSlice { x0, y0, x1, y1 } => self.engine.add_slice([x0, y0, x1, y1]).map_err(text)?,
+            Command::ClearSlices {} => self.engine.clear_slices(),
+            Command::ExportSlices { to } => {
+                self.engine.export_slices(&to).map_err(text)?;
             }
             Command::DefinePattern {} => self.engine.define_pattern().map_err(text)?,
             Command::FillPattern {} => self.engine.fill_pattern().map_err(text)?,

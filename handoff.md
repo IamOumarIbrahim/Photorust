@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.44.0. Define Pattern and pattern fill (src/pattern.rs; the pattern is kept until the app closes), B&W presets and Auto in the dialog, Adjust colors menu on the floating bar. New menus not checked on screen. Gradient dither not done: a new GradientFill field would stop saved projects loading.
+Latest: 0.45.0. PDF export, PDF presentation, Image Processor and slices (src/publish.rs, src/publish_ui.rs). The processor and presentation run on the UI thread, so large folders freeze the window. Folder and save dialogs not checked by hand.
+
+Before that: 0.44.0. Define Pattern and pattern fill (src/pattern.rs; the pattern is kept until the app closes), B&W presets and Auto in the dialog, Adjust colors menu on the floating bar. New menus not checked on screen. Gradient dither not done: a new GradientFill field would stop saved projects loading.
 
 Before that: 0.43.0. Brush Presets menu and Camera Raw histogram (src/extras_ui.rs), Color Lookup for .cube files (src/lut.rs), Perspective Crop in the Crop flyout (src/perspective.rs). Checked: presets button and histogram in offscreen renders; flyout tool, file dialog and corner dragging not by hand. The user wants bigger batches per turn.
 

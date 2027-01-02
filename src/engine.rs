@@ -266,6 +266,8 @@ pub struct RustEngine {
     pub running: bool,
     /// What Edit > Fill uses for Pattern.
     pub pattern: crate::pattern::Pattern,
+    /// Slice rectangles by document id; kept until the app closes.
+    pub slices: std::collections::HashMap<String, Vec<[i32; 4]>>,
 }
 
 /// What Fade works from: the active layer before and after the last edit.
@@ -287,6 +289,7 @@ impl RustEngine {
             slot: 0,
             running: true,
             pattern: Default::default(),
+            slices: Default::default(),
         }
     }
 

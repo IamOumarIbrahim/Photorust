@@ -73,6 +73,8 @@ mod pen_ui;
 mod timelapse_ui;
 #[path = "extras_ui.rs"]
 mod extras_ui;
+#[path = "publish_ui.rs"]
+mod publish_ui;
 use view_turn::Turned;
 
 const SNAP_PX: f32 = 8.0;
@@ -227,6 +229,11 @@ enum FileDialogKind {
     SaveAs,
     Timelapse,
     Lut,
+    Pdf,
+    Presentation,
+    Slices,
+    ProcessFrom,
+    ProcessTo,
 }
 
 #[derive(Debug)]
@@ -440,6 +447,7 @@ pub struct PhotoRustApp {
     export_progressive: bool,
     /// Corners marked with the Perspective Crop tool, in canvas pixels.
     perspective: Vec<(f32, f32)>,
+    processor: Option<publish_ui::Processor>,
     export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
@@ -606,6 +614,7 @@ impl PhotoRustApp {
             export_quality: 90,
             export_progressive: false,
             perspective: Vec::new(),
+            processor: None,
             export_extension: None,
             mask_edit: None,
             tone: Default::default(),
@@ -1216,6 +1225,7 @@ impl PhotoRustApp {
         let default_ext = match kind {
             FileDialogKind::SaveAs => "psd".to_string(),
             FileDialogKind::Timelapse => "mp4".to_string(),
+            FileDialogKind::Pdf => "pdf".to_string(),
             _ => self.export_extension.clone().unwrap_or_else(|| self.engine.config.default_export_format.clone()),
         };
         let project_name = self
@@ -1231,10 +1241,12 @@ impl PhotoRustApp {
             let path = match kind {
                 FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
                 FileDialogKind::Lut => run_lut_dialog(),
-                FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::Timelapse => {
+                FileDialogKind::Presentation | FileDialogKind::Slices | FileDialogKind::ProcessFrom | FileDialogKind::ProcessTo => run_folder_dialog(),
+                FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::Timelapse | FileDialogKind::Pdf => {
                     let title = match kind {
                         FileDialogKind::SaveAs => "Save As",
                         FileDialogKind::Timelapse => "Export Timelapse",
+                        FileDialogKind::Pdf => "Export as PDF",
                         _ => "Export Image",
                     };
                     let start = dirs::picture_dir()
@@ -1273,6 +1285,11 @@ impl PhotoRustApp {
                 FileDialogKind::Open => self.open_image_file(&path, ctx),
                 FileDialogKind::SaveAs => self.save_as(path),
                 FileDialogKind::Timelapse => self.export_timelapse_to(path),
+                FileDialogKind::Pdf => match self.engine.export_pdf(&path) {
+                    Ok(()) => self.set_status(format!("Saved {}", path.display()), false),
+                    Err(e) => self.set_status(e.to_string(), true),
+                },
+                FileDialogKind::Presentation | FileDialogKind::Slices | FileDialogKind::ProcessFrom | FileDialogKind::ProcessTo => self.folder_picked(res.kind, path),
                 FileDialogKind::Lut => match self.engine.color_lookup(&path) {
                     Ok(()) => self.force_full_upload = true,
                     Err(e) => self.set_status(e.to_string(), true),
@@ -1782,6 +1799,20 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.open_export_dialog();
                         }
+                        for (label, kind) in [
+                            ("Export as PDF...", FileDialogKind::Pdf),
+                            ("PDF Presentation (from folder)...", FileDialogKind::Presentation),
+                            ("Export Slices...", FileDialogKind::Slices),
+                        ] {
+                            if ui.button(label).clicked() {
+                                ui.close_menu();
+                                self.open_native_file_dialog(kind);
+                            }
+                        }
+                        if ui.button("Image Processor...").clicked() {
+                            ui.close_menu();
+                            self.processor = Some(Default::default());
+                        }
                         if ui.button("Export Image...").clicked() {
                             ui.close_menu();
                             self.export_extension = None;
@@ -2141,6 +2172,9 @@ impl PhotoRustApp {
                             );
                         }
                         ToolKind::Crop => self.crop_options(ui),
+                        ToolKind::Slice => {
+                            ui.label("Drag to add a slice. Esc removes all. File > Export Slices saves them.");
+                        }
                         ToolKind::PerspectiveCrop => {
                             ui.label("Click four corners clockwise from the top left, then press Enter. Esc clears.");
                         }
@@ -2260,7 +2294,7 @@ impl PhotoRustApp {
         const ROWS: [[RailItem; 2]; 10] = [
             [Tool(ToolKind::Move, "Move (V)"), Marquee],
             [Tool(ToolKind::Lasso, "Lasso (L): press L again for polygonal"), Group(&[ToolKind::MagicWand, ToolKind::QuickSelect, ToolKind::ObjectSelect])],
-            [Group(&[ToolKind::Crop, ToolKind::PerspectiveCrop]), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
+            [Group(&[ToolKind::Crop, ToolKind::PerspectiveCrop, ToolKind::Slice]), Tool(ToolKind::Eyedropper, "Eyedropper (I)")],
             [Group(&[ToolKind::Remove, ToolKind::Healing]), Tool(ToolKind::Brush, "Brush (B)")],
             [Tool(ToolKind::CloneStamp, "Clone Stamp (S)"), Tool(ToolKind::Eraser, "Eraser (E)")],
             [Group(&[ToolKind::Gradient, ToolKind::Fill]), Group(&[ToolKind::Smudge, ToolKind::Blur, ToolKind::Sharpen])],
@@ -2723,6 +2757,8 @@ impl PhotoRustApp {
             self.handle_free_transform(&response, &clipped_painter, &to_canvas, &to_screen);
         } else if self.tool == ToolKind::PerspectiveCrop {
             self.handle_perspective(&response, &clipped_painter, &to_canvas, &to_screen);
+        } else if self.tool == ToolKind::Slice {
+            self.handle_slice(&response, &clipped_painter, &to_canvas, &to_screen);
         } else if self.tool == ToolKind::Crop {
             self.handle_crop(&response, &clipped_painter, canvas_rect, (cw, ch));
         } else {
@@ -3338,7 +3374,7 @@ impl PhotoRustApp {
                     }
                 }
             }
-            ToolKind::Hand | ToolKind::RotateView | ToolKind::Crop | ToolKind::PerspectiveCrop => {}
+            ToolKind::Hand | ToolKind::RotateView | ToolKind::Crop | ToolKind::PerspectiveCrop | ToolKind::Slice => {}
             ToolKind::MarqueeRect | ToolKind::MarqueeEllipse | ToolKind::MarqueeRow | ToolKind::MarqueeColumn => {
                 self.handle_marquee(response, cw, ch, to_canvas);
             }
@@ -3755,6 +3791,7 @@ impl eframe::App for PhotoRustApp {
         self.render_filter_dialog(ctx);
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
+        self.render_processor(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);
         self.gradient_editor(ctx);
@@ -4065,6 +4102,10 @@ fn draw_tool_icon(painter: &egui::Painter, rect: Rect, tool: ToolKind, active: b
                 painter.circle_filled(c + Vec2::new(x, y), 1.2, col);
             }
         }
+        ToolKind::Slice => {
+            painter.line_segment([c + Vec2::new(-8.0, 8.0), c + Vec2::new(8.0, -8.0)], s);
+            painter.line_segment([c + Vec2::new(-8.0, 8.0), c + Vec2::new(0.0, 7.0)], s);
+        }
         ToolKind::Crop | ToolKind::PerspectiveCrop => {
             if tool == ToolKind::PerspectiveCrop {
                 painter.line_segment([c + Vec2::new(-9.0, 9.0), c + Vec2::new(9.0, -9.0)], s);
@@ -4225,6 +4266,19 @@ fn extract_partial_image(full_rgba: &[u8], full_w: usize, rect: DirtyRect) -> Co
     ColorImage::from_rgba_unmultiplied([pw, ph], &pixels)
 }
 
+fn run_folder_dialog() -> Option<PathBuf> {
+    let start = dirs::picture_dir().or_else(dirs::home_dir).unwrap_or_else(|| PathBuf::from("."));
+    let picked = Command::new("kdialog")
+        .arg("--getexistingdirectory")
+        .arg(&start)
+        .output()
+        .or_else(|_| Command::new("zenity").args(["--file-selection", "--directory"]).output())
+        .ok()
+        .filter(|out| out.status.success())?;
+    let path = String::from_utf8_lossy(&picked.stdout).trim().to_string();
+    (!path.is_empty()).then(|| PathBuf::from(path))
+}
+
 fn run_lut_dialog() -> Option<PathBuf> {
     let start = dirs::home_dir().unwrap_or_else(|| PathBuf::from("."));
     let picked = Command::new("kdialog")
@@ -4279,7 +4333,7 @@ fn run_save_dialog(start_path: &PathBuf, title: &str) -> Option<PathBuf> {
     if let Ok(out) = Command::new("kdialog")
         .arg("--getsavefilename")
         .arg(start_path)
-        .arg(if start_path.extension().is_some_and(|x| x == "mp4") { "MP4 Video (*.mp4)" } else { "Photoshop (*.psd);;PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)" })
+        .arg(if start_path.extension().is_some_and(|x| x == "pdf") { "PDF Document (*.pdf)" } else if start_path.extension().is_some_and(|x| x == "mp4") { "MP4 Video (*.mp4)" } else { "Photoshop (*.psd);;PNG Image (*.png);;JPEG Image (*.jpg *.jpeg);;WebP Image (*.webp);;TIFF Image (*.tif *.tiff);;BMP Image (*.bmp);;GIF Image (*.gif)" })
         .arg("--title")
         .arg(title)
         .output()

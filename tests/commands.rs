@@ -991,3 +991,66 @@ fn auto_black_and_white_keeps_each_color_at_its_own_brightness() {
     // Pure red has a brightness of 30 percent.
     assert!((74..=80).contains(&r), "{r}");
 }
+
+#[test]
+fn pdfs_are_written_from_the_document_and_from_a_folder() {
+    let dir = temp("pdf");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let one = dir.join("one.pdf");
+    ok(&mut s, json!({"cmd":"export_pdf","path":one}));
+    let text = String::from_utf8_lossy(&std::fs::read(&one).unwrap()).into_owned();
+    assert!(text.starts_with("%PDF-1.") && text.trim_end().ends_with("%%EOF"));
+    // 64 by 32 pixels at 72 per inch is 64 by 32 points.
+    assert!(text.contains("/Count 1") && text.contains("/MediaBox [0 0 64.00 32.00]"));
+    assert!(err(&mut s, json!({"cmd":"export_pdf","path":one})).contains("exists"));
+    let pictures = dir.join("pictures");
+    std::fs::create_dir(&pictures).unwrap();
+    for name in ["a.png", "b.png"] {
+        ok(&mut s, json!({"cmd":"export","path":pictures.join(name)}));
+    }
+    let two = dir.join("two.pdf");
+    ok(&mut s, json!({"cmd":"pdf_presentation","from":pictures,"path":two}));
+    assert!(String::from_utf8_lossy(&std::fs::read(&two).unwrap()).contains("/Count 2"));
+}
+
+#[test]
+fn the_image_processor_converts_and_shrinks_without_overwriting() {
+    let dir = temp("processor");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let (from, to) = (dir.join("from"), dir.join("to"));
+    std::fs::create_dir(&from).unwrap();
+    ok(&mut s, json!({"cmd":"export","path":from.join("a.png")}));
+    std::fs::write(from.join("notes.txt"), "not a picture").unwrap();
+    let run = json!({"cmd":"process_images","from":from,"to":to,"format":"jpg","max_side":16});
+    ok(&mut s, run.clone());
+    let made = image::open(to.join("a.jpg")).unwrap();
+    assert_eq!((made.width(), made.height()), (16, 8));
+    assert_eq!(std::fs::read_dir(&to).unwrap().count(), 1);
+    std::fs::write(to.join("a.jpg"), "keep me").unwrap();
+    ok(&mut s, run);
+    assert_eq!(std::fs::read_to_string(to.join("a.jpg")).unwrap(), "keep me");
+}
+
+#[test]
+fn slices_are_exported_as_separate_pictures() {
+    let dir = temp("slices");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 0, 0, 255]);
+    let out = dir.join("out");
+    let export = json!({"cmd":"export_slices","to":out});
+    assert!(err(&mut s, export.clone()).contains("no slices"));
+    ok(&mut s, json!({"cmd":"add_slice","x0":0,"y0":0,"x1":10,"y1":20}));
+    ok(&mut s, json!({"cmd":"add_slice","x0":60,"y0":30,"x1":200,"y1":200}));
+    ok(&mut s, export.clone());
+    let size = |n: &str| image::open(out.join(n)).unwrap().to_rgba8().dimensions();
+    let mut names: Vec<_> = std::fs::read_dir(&out).unwrap().map(|e| e.unwrap().file_name().into_string().unwrap()).collect();
+    names.sort();
+    assert_eq!(names.len(), 2);
+    assert_eq!(size(&names[0]), (10, 20));
+    assert_eq!(size(&names[1]), (4, 2), "trimmed to the canvas");
+    assert!(err(&mut s, export).contains("exists"));
+    ok(&mut s, json!({"cmd":"clear_slices"}));
+    assert!(err(&mut s, json!({"cmd":"export_slices","to":dir.join("none")})).contains("no slices"));
+}

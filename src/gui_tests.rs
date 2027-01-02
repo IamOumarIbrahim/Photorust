@@ -2336,3 +2336,13 @@ fn a_brush_preset_and_the_perspective_crop_tool_work() {
     let size = h.state().engine.active.as_ref().map(|a| (a.meta.width, a.meta.height)).unwrap();
     assert!(size.0.abs_diff(100) <= 1 && size.1.abs_diff(60) <= 1, "{size:?}");
 }
+
+#[test]
+fn dragging_with_the_slice_tool_adds_a_slice_and_escape_removes_it() {
+    let mut h = app("slice_tool");
+    h.state_mut().tool = ToolKind::Slice;
+    drag(&mut h, (20.0, 30.0), (80.0, 90.0));
+    assert_eq!(h.state().engine.slices(), &[[20, 30, 80, 90]]);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().engine.slices().is_empty());
+}
