@@ -93,13 +93,25 @@ pub(crate) fn controls(ui: &mut egui::Ui, filter: &mut Filter) -> bool {
         }
         Filter::MinimumShaped(tenths, round) => {
             let mut radius = *tenths as f32 / 10.0;
-            let r = ui.add(egui::Slider::new(&mut radius, 0.2..=20.0).fixed_decimals(1).suffix(" px").text("Radius"));
+            ui.horizontal(|ui| {
+                ui.label("Radius:");
+                seen(ui.add(egui::DragValue::new(&mut radius).range(0.2..=20.0).speed(0.1).fixed_decimals(1)));
+                ui.label("Pixels");
+            });
+            ui.spacing_mut().slider_width = 250.0;
+            seen(ui.add(egui::Slider::new(&mut radius, 0.2..=20.0).show_value(false)));
             *tenths = (radius * 10.0).round() as u32;
-            seen(r);
             ui.horizontal(|ui| {
                 ui.label("Preserve:");
-                seen(ui.selectable_value(round, false, "Squareness"));
-                seen(ui.selectable_value(round, true, "Roundness"));
+                let before = *round;
+                let mut changed = egui::ComboBox::from_id_salt("minimum_preserve").selected_text(if *round { "Roundness" } else { "Squareness" }).show_ui(ui, |ui| {
+                    ui.selectable_value(round, false, "Squareness");
+                    ui.selectable_value(round, true, "Roundness");
+                }).response;
+                if *round != before {
+                    changed.mark_changed();
+                }
+                seen(changed);
             });
         }
         Filter::GradientFill(from, to, style, angle, scale, reverse) => {

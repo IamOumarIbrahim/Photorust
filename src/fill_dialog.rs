@@ -36,27 +36,46 @@ impl PhotoRustApp {
         };
         let (mut ok, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         egui::Modal::new(egui::Id::new("fill_dialog")).show(ctx, |ui| {
-            ui.set_width(280.0);
+            ui.set_width(380.0);
             ui.vertical_centered(|ui| ui.strong("Fill"));
             ui.separator();
-            egui::ComboBox::from_label("Contents").selected_text(CONTENTS[d.contents]).show_ui(ui, |ui| {
-                for (i, name) in CONTENTS.iter().enumerate() {
-                    ui.selectable_value(&mut d.contents, i, *name);
-                }
-            });
-            if d.contents == 5 {
-                ui.label("Edit > Define Pattern sets the tile. Mode and opacity do not apply.");
-            }
-            egui::ComboBox::from_label("Mode").selected_text(d.mode.label()).show_ui(ui, |ui| {
-                for mode in BlendMode::ALL {
-                    ui.selectable_value(&mut d.mode, mode, mode.label());
-                }
-            });
-            ui.add(egui::Slider::new(&mut d.opacity, 0..=100).suffix("%").text("Opacity"));
-            ui.checkbox(&mut d.preserve, "Preserve Transparency");
-            ui.horizontal(|ui| {
-                ok |= ui.button("OK").clicked();
-                cancel |= ui.button("Cancel").clicked();
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    ui.set_width(270.0);
+                    ui.horizontal(|ui| {
+                        ui.label("Contents:");
+                        egui::ComboBox::from_id_salt("fill_contents").width(160.0).selected_text(CONTENTS[d.contents]).show_ui(ui, |ui| {
+                            for (i, name) in CONTENTS.iter().enumerate() {
+                                ui.selectable_value(&mut d.contents, i, *name);
+                            }
+                        });
+                    });
+                    if d.contents == 5 {
+                        ui.label("Edit > Define Pattern sets the tile. Mode and opacity do not apply.");
+                    }
+                    ui.add_space(8.0);
+                    ui.label("Blending");
+                    ui.group(|ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Mode:");
+                            egui::ComboBox::from_id_salt("fill_mode").width(160.0).selected_text(d.mode.label()).show_ui(ui, |ui| {
+                                for mode in BlendMode::ALL {
+                                    ui.selectable_value(&mut d.mode, mode, mode.label());
+                                }
+                            });
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Opacity:");
+                            ui.add(egui::DragValue::new(&mut d.opacity).range(0..=100).suffix("%"));
+                        });
+                        ui.checkbox(&mut d.preserve, "Preserve Transparency");
+                    });
+                });
+                ui.vertical(|ui| {
+                    let size = egui::vec2(86.0, 24.0);
+                    ok |= ui.add_sized(size, egui::Button::new("OK")).clicked();
+                    cancel |= ui.add_sized(size, egui::Button::new("Cancel")).clicked();
+                });
             });
         });
         if ok {

@@ -160,7 +160,8 @@ impl PhotoRustApp {
             ui.horizontal_top(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(270.0);
-                    if matches!(d.filter, Filter::GaussianBlur(_) | Filter::BoxBlur(_))
+                    if matches!(d.filter, Filter::GaussianBlur(_) | Filter::BoxBlur(_) | Filter::HighPass(_) | Filter::MinimumShaped(..))
+                        && !d.mask
                         && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
                     {
                         preview_box(ui, layer, &mut d.zoom);
@@ -496,6 +497,19 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
         }
         Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) => {
             super::adjust_controls::controls(ui, filter);
+        }
+        Filter::CameraRaw(_) => {
+            let mut fields: Vec<_> = filter.fields().into_iter().map(Some).collect();
+            let sections: [(&str, &[usize]); 3] = [("Light", &[2, 3, 4, 5, 6, 7]), ("Color", &[0, 1, 8, 9]), ("Detail", &[10, 11])];
+            for (title, rows) in sections {
+                egui::CollapsingHeader::new(title).default_open(true).show(ui, |ui| {
+                    for &row in rows {
+                        if let Some((name, value, low, high)) = fields[row].take() {
+                            ui.add(egui::Slider::new(value, low..=high).text(name));
+                        }
+                    }
+                });
+            }
         }
         other => {
             for (name, value, low, high) in other.fields() {

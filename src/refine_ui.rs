@@ -46,7 +46,8 @@ impl PhotoRustApp {
         let (mut ok, mut cancel) = ctx.input(|i| (i.key_pressed(egui::Key::Enter), i.key_pressed(egui::Key::Escape)));
         egui::Modal::new(egui::Id::new("refine")).show(ctx, |ui| {
             ui.set_width(PREVIEW as f32);
-            ui.heading(if d.color.is_some() { "Color Range" } else { "Select and Mask" });
+            ui.vertical_centered(|ui| ui.strong(if d.color.is_some() { "Color Range" } else { "Select and Mask" }));
+            ui.separator();
             let mut changed = d.texture.is_none();
             let texture = d.texture.clone();
             if let Some(texture) = texture {
@@ -59,15 +60,22 @@ impl PhotoRustApp {
                 });
                 changed |= ui.add(egui::Slider::new(&mut d.fuzziness, 0..=200).text("Fuzziness")).changed();
             } else {
+                ui.strong("Global Refinements");
                 changed |= ui.add(egui::Slider::new(&mut d.by.smooth, 0..=100).suffix(" px").text("Smooth")).changed();
                 changed |= ui.add(egui::Slider::new(&mut d.by.feather, 0..=250).suffix(" px").text("Feather")).changed();
                 changed |= ui.add(egui::Slider::new(&mut d.by.contrast, 0..=100).suffix("%").text("Contrast")).changed();
                 changed |= ui.add(egui::Slider::new(&mut d.by.shift, -50..=50).suffix(" px").text("Shift Edge")).changed();
             }
+            if d.color.is_none() {
+                ui.add_space(6.0);
+                ui.strong("Output Settings");
+            }
             ui.horizontal(|ui| {
-                ui.label("Output to");
-                ui.selectable_value(&mut d.to_mask, false, "Selection");
-                ui.selectable_value(&mut d.to_mask, true, "Layer Mask");
+                ui.label("Output To:");
+                egui::ComboBox::from_id_salt("refine_output").selected_text(if d.to_mask { "Layer Mask" } else { "Selection" }).show_ui(ui, |ui| {
+                    ui.selectable_value(&mut d.to_mask, false, "Selection");
+                    ui.selectable_value(&mut d.to_mask, true, "Layer Mask");
+                });
             });
             if changed {
                 let (w, h) = (d.picture.width(), d.picture.height());
@@ -89,9 +97,10 @@ impl PhotoRustApp {
                 ui.ctx().request_repaint();
             }
             ui.separator();
-            ui.horizontal(|ui| {
-                ok |= ui.button("OK").clicked();
-                cancel |= ui.button("Cancel").clicked();
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                let size = egui::vec2(86.0, 24.0);
+                ok |= ui.add_sized(size, egui::Button::new("OK")).clicked();
+                cancel |= ui.add_sized(size, egui::Button::new("Cancel")).clicked();
             });
         });
         if ok {

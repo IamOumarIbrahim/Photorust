@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.57.0. Filter > Camera Raw Range Mask (Filter::CameraRawRange), by luminance; no color range. Both mask dialogs checked in an offscreen render, not by hand.
+Latest: 0.58.0. Visual pass against docs/UI: Fill, Preferences (General and Export pages), Minimum, High Pass, Camera Raw sections and Select and Mask adjusted; checked in offscreen renders, not by hand. Only part of the references was compared.
+
+Before that: 0.57.0. Filter > Camera Raw Range Mask (Filter::CameraRawRange), by luminance; no color range. Both mask dialogs checked in an offscreen render, not by hand.
 
 Before that: 0.56.0. Filter > Camera Raw Mask (Filter::CameraRawMask): linear or radial mask with exposure, contrast, temperature, saturation. Applied to the pixels, not re-editable; points are set by sliders, not dragged. 
 
