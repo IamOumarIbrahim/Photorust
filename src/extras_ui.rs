@@ -109,7 +109,7 @@ pub(super) fn readout(layer: &crate::canvas::Layer, x: i32, y: i32) -> Option<[u
     (a > 0).then_some([r, g, b])
 }
 
-pub(super) fn rgb_histogram(ui: &mut egui::Ui, pixels: &[u8]) {
+pub(super) fn rgb_histogram(ui: &mut egui::Ui, pixels: &[u8], size: Vec2) {
     let mut bins = [[0u32; 256]; 3];
     // A large picture is sampled, to keep the dialog quick.
     let step = (pixels.len() / 4 / 100_000).max(1);
@@ -118,11 +118,11 @@ pub(super) fn rgb_histogram(ui: &mut egui::Ui, pixels: &[u8]) {
             bins[c][usize::from(p[c])] += 1;
         }
     }
-    let (r, _) = ui.allocate_exact_size(Vec2::new(256.0, 80.0), egui::Sense::hover());
+    let (r, _) = ui.allocate_exact_size(size, egui::Sense::hover());
     ui.painter().rect_filled(r, 0.0, Color32::from_gray(35));
     let top = bins.iter().flatten().copied().max().unwrap_or(1).max(1) as f32;
     for (channel, color) in bins.iter().zip([Color32::from_rgb(230, 80, 80), Color32::from_rgb(80, 200, 80), Color32::from_rgb(90, 130, 240)]) {
-        let points = channel.iter().enumerate().map(|(x, &n)| Pos2::new(r.left() + x as f32, r.bottom() - (n as f32 / top).sqrt() * r.height())).collect();
+        let points = channel.iter().enumerate().map(|(x, &n)| Pos2::new(r.left() + x as f32 / 255.0 * r.width(), r.bottom() - (n as f32 / top).sqrt() * r.height())).collect();
         ui.painter().add(egui::Shape::line(points, Stroke::new(1.0_f32, color)));
     }
 }

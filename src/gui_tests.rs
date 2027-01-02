@@ -2684,3 +2684,22 @@ fn painting_on_the_preview_adjusts_only_that_part() {
     assert!(layer.get_pixel(layer.width / 2, layer.height / 4)[0] > 140);
     assert_eq!(layer.get_pixel(layer.width / 2, layer.height * 3 / 4), [100, 80, 60, 255]);
 }
+
+#[test]
+fn a_recorded_brush_stroke_plays_back_the_same() {
+    let mut h = raw_workspace("raw_brush_replay");
+    h.state_mut().engine.start_action().unwrap();
+    let raw = h.state_mut().camera_raw.as_mut().unwrap();
+    raw.painting = true;
+    raw.brush.exposure = 100;
+    steps(&mut h);
+    drag_preview(&mut h, (0.2, 0.25), (0.8, 0.25));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    h.state_mut().engine.stop_action("paint").unwrap();
+    let pixels = |h: &App| h.state().engine.active.as_ref().unwrap().layers[0].pixels.clone();
+    let painted = pixels(&h);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_ne!(pixels(&h), painted);
+    h.state_mut().engine.play_action("paint").unwrap();
+    assert!(pixels(&h) == painted, "replay differs from the painted result");
+}

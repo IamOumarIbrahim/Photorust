@@ -415,10 +415,10 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
                 ui.selectable_value(motion, 1, "Motion");
             });
             for (name, value) in [("Glow", amount), ("Range", range), ("Spread", spread)] {
-                ui.add(egui::Slider::new(value, 0..=100).text(name));
+                raw_slider(ui, name, value, 0..=100);
             }
-            ui.add(egui::Slider::new(warmth, -100..=100).text("Warmth"));
-            ui.add_enabled(*motion == 1, egui::Slider::new(direction, -180..=180).suffix("°").text("Direction"));
+            raw_slider(ui, "Warmth", warmth, -100..=100);
+            ui.add_enabled_ui(*motion == 1, |ui| raw_slider(ui, "Direction", direction, -180..=180));
         }
         Filter::CameraRawMask(v) => {
             let shape = v[0];
@@ -440,7 +440,7 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             for (i, (name, value, low, high)) in edited.fields().into_iter().enumerate() {
                 // Shape and Invert have their own controls above.
                 if i != 0 && i != 6 {
-                    ui.add_enabled(i != 5 || radial, egui::Slider::new(value, low..=high).text(name));
+                    ui.add_enabled_ui(i != 5 || radial, |ui| raw_slider(ui, name, value, low..=high));
                 }
             }
             if let Filter::CameraRawMask(values) = edited {
@@ -454,7 +454,7 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             let mut edited = Filter::CameraRawRange(*v);
             for (i, (name, value, low, high)) in edited.fields().into_iter().enumerate() {
                 if i != 3 {
-                    ui.add(egui::Slider::new(value, low..=high).text(name));
+                    raw_slider(ui, name, value, low..=high);
                 }
             }
             if let Filter::CameraRawRange(values) = edited {
@@ -472,13 +472,13 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
         Filter::CameraRawMix(curve, mixer) => {
             ui.strong("Curve");
             for (name, value) in ["Shadows", "Darks", "Lights", "Highlights"].into_iter().zip(curve) {
-                ui.add(egui::Slider::new(value, -100..=100).text(name));
+                raw_slider(ui, name, value, -100..=100);
             }
             ui.strong("Color Mixer");
             for ((name, _), values) in crate::filters::MIXER.into_iter().zip(mixer) {
                 ui.collapsing(name, |ui| {
                     for (label, value) in ["Hue", "Saturation", "Luminance"].into_iter().zip(values) {
-                        ui.add(egui::Slider::new(value, -100..=100).text(label));
+                        raw_slider(ui, label, value, -100..=100);
                     }
                 });
             }
@@ -493,7 +493,7 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
                 egui::CollapsingHeader::new(title).default_open(true).show(ui, |ui| {
                     for &row in rows {
                         if let Some((name, value, low, high)) = fields[row].take() {
-                            ui.add(egui::Slider::new(value, low..=high).text(name));
+                            raw_slider(ui, name, value, low..=high);
                         }
                     }
                 });
@@ -505,6 +505,26 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             }
         }
     }
+}
+
+/// A Camera Raw row: the name, its value at the right, and a full-width slider below.
+pub(super) fn raw_slider(ui: &mut egui::Ui, name: &str, value: &mut i16, range: std::ops::RangeInclusive<i16>) {
+    // Values kept in hundredths are shown as decimals.
+    let (name, hundredths) = name.strip_suffix(" ×100").map_or((name, false), |short| (short, true));
+    ui.horizontal(|ui| {
+        ui.label(name);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let mut number = egui::DragValue::new(value).range(range.clone());
+            if hundredths {
+                number = number
+                    .custom_formatter(|v, _| format!("{:.2}", v / 100.0))
+                    .custom_parser(|text| text.parse::<f64>().ok().map(|v| v * 100.0));
+            }
+            ui.add(number);
+        });
+    });
+    ui.spacing_mut().slider_width = ui.available_width() - 10.0;
+    ui.add(egui::Slider::new(value, range).show_value(false));
 }
 
 /// A grid with the curve; each of the five points is dragged up or down.

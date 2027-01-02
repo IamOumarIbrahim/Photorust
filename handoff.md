@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.62.0. Camera Raw has one brush mask (src/brush_mask.rs, command brush_adjust, Actions Step::BrushAdjust): paint and erase on the preview with exposure, contrast, temperature, saturation. No zoom in the workspace, brush size by slider only. Not tried by hand.
+Latest: 0.63.0. Camera Raw rows have the name above, value right and a full-width slider; Exposure shows as a decimal; wider histogram; the brush trace has round ends. Brush replay from Actions is tested. The color range mask is in git stash, waiting for the user's OK to correct one expected value in its command test.
+
+Before that: 0.62.0. Camera Raw has one brush mask (src/brush_mask.rs, command brush_adjust, Actions Step::BrushAdjust): paint and erase on the preview with exposure, contrast, temperature, saturation. No zoom in the workspace, brush size by slider only. Not tried by hand.
 
 Before that: 0.61.0. Camera Raw takes several gradient and range masks (Add, select, Delete), applied in list order as one undo step; either dot of the selected gradient mask drags on its own. Not tried by hand.
 

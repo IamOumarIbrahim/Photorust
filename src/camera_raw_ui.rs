@@ -153,14 +153,14 @@ impl PhotoRustApp {
                 });
                 ui.vertical(|ui| {
                     ui.set_width(320.0);
-                    super::extras_ui::rgb_histogram(ui, &picture.pixels);
+                    super::extras_ui::rgb_histogram(ui, &picture.pixels, Vec2::new(ui.available_width(), 120.0));
                     ui.label(under.map_or_else(|| "R \u{2013}  G \u{2013}  B \u{2013}".to_string(), |[r, g, b]| format!("R {r}  G {g}  B {b}")));
                     ui.checkbox(&mut w.before, "Show original");
                     if selected {
                         ui.label("OK changes only the selection.");
                     }
                     ui.separator();
-                    egui::ScrollArea::vertical().max_height((height - 220.0).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
+                    egui::ScrollArea::vertical().max_height((height - 260.0).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
                         let mut basic = Filter::CameraRaw(w.basic);
                         super::filter_menu::adjustment_controls(ui, &mut basic);
                         if let Filter::CameraRaw(values) = basic {
@@ -202,10 +202,17 @@ impl PhotoRustApp {
                         ui.collapsing("Brush", |ui| {
                             ui.checkbox(&mut w.painting, "Paint on the picture");
                             ui.checkbox(&mut w.erasing, "Erase");
-                            ui.add(egui::Slider::new(&mut w.brush_size, 1.0..=100.0).suffix("%").text("Size"));
-                            ui.add(egui::Slider::new(&mut w.brush.exposure, -500..=500).text("Exposure ×100"));
+                            ui.horizontal(|ui| {
+                                ui.label("Size");
+                                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                                    ui.add(egui::DragValue::new(&mut w.brush_size).range(1.0..=100.0).max_decimals(0).suffix("%"));
+                                });
+                            });
+                            ui.spacing_mut().slider_width = ui.available_width() - 10.0;
+                            ui.add(egui::Slider::new(&mut w.brush_size, 1.0..=100.0).show_value(false));
+                            super::filter_menu::raw_slider(ui, "Exposure ×100", &mut w.brush.exposure, -500..=500);
                             for (name, value) in [("Contrast", &mut w.brush.contrast), ("Temperature", &mut w.brush.temperature), ("Saturation", &mut w.brush.saturation)] {
-                                ui.add(egui::Slider::new(value, -100..=100).text(name));
+                                super::filter_menu::raw_slider(ui, name, value, -100..=100);
                             }
                             if ui.button("Clear Brush").clicked() {
                                 w.brush.strokes.clear();
@@ -288,6 +295,13 @@ impl Workspace {
             if let [only] = points[..] {
                 painter.circle_filled(only, width / 2.0, color);
             } else {
+                // The line has square ends; add the brush's round ones.
+                let n = points.len();
+                for (end, next) in [(points[0], points[1]), (points[n - 1], points[n - 2])] {
+                    let away = (end - next).angle();
+                    let half = (0..=16).map(|i| end + Vec2::angled(away + (i as f32 / 16.0 - 0.5) * std::f32::consts::PI) * (width / 2.0));
+                    painter.add(egui::Shape::convex_polygon(half.collect(), color, egui::Stroke::NONE));
+                }
                 painter.add(egui::Shape::line(points, egui::Stroke::new(width, color)));
             }
         }
