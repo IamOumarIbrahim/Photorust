@@ -375,6 +375,8 @@ pub struct PhotoRustApp {
     show_timelapse: bool,
     show_actions: bool,
     keymap: keymap::Keymap,
+    /// Colors the user added, beside the fixed palette.
+    swatches: Vec<[u8; 3]>,
     /// Name typed for the action being recorded.
     action_name: String,
     timelapse_speed: f32,
@@ -591,6 +593,7 @@ impl PhotoRustApp {
             show_timelapse: false,
             show_actions: false,
             keymap: Default::default(),
+            swatches: Vec::new(),
             action_name: String::new(),
             timelapse_speed: 1.0,
             tiled: false,
@@ -686,6 +689,7 @@ impl PhotoRustApp {
             allow_close: false,
         };
         app.load_keymap();
+        app.load_swatches();
         app
     }
 
@@ -2630,36 +2634,76 @@ impl PhotoRustApp {
     }
 
     fn render_swatches_panel(&mut self, ui: &mut egui::Ui) {
-                let active_color = if self.editing_bg_swatch {
-                    &mut self.bg_color
-                } else {
-                    &mut self.fg_color
-                };
+        let current = if self.editing_bg_swatch { self.bg_color } else { self.fg_color };
+        if let Some([r, g, b]) = self.swatch_row(ui, 20.0, current) {
+            *(if self.editing_bg_swatch { &mut self.bg_color } else { &mut self.fg_color }) = [r, g, b, 255];
+        }
+    }
 
-                        ui.horizontal_wrapped(|ui| {
-                            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                            for &c in PALETTE {
-                                let color = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 255);
-                                let (rect, sw_resp) =
-                                    ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
-                                let sw_resp = sw_resp.on_hover_cursor(CursorIcon::PointingHand);
-                                ui.painter().rect_filled(rect, 2.0, color);
-                                let stroke_col = if *active_color == c {
-                                    Color32::from_rgb(56, 189, 248)
-                                } else {
-                                    Color32::from_gray(90)
-                                };
-                                ui.painter().rect_stroke(
-                                    rect,
-                                    2.0,
-                                    Stroke::new(1.5_f32, stroke_col),
-                                    egui::StrokeKind::Inside,
-                                );
-                                if sw_resp.clicked() {
-                                    *active_color = c;
-                                }
-                            }
-                        });
+    /// The palette and the user's own swatches. Gives back the one clicked;
+    /// a right click deletes one of the user's own.
+    fn swatch_row(&mut self, ui: &mut egui::Ui, side: f32, current: [u8; 4]) -> Option<[u8; 3]> {
+        let (mut picked, mut deleted) = (None, None);
+        let fixed = PALETTE.iter().map(|&[r, g, b, _]| (None, [r, g, b]));
+        let own = self.swatches.iter().enumerate().map(|(i, &rgb)| (Some(i), rgb));
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = Vec2::splat(4.0);
+            for (index, [r, g, b]) in fixed.chain(own) {
+                let (rect, swatch) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
+                let swatch = swatch.on_hover_cursor(CursorIcon::PointingHand);
+                ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
+                let edge = if current == [r, g, b, 255] { Color32::from_rgb(56, 189, 248) } else { Color32::from_gray(90) };
+                ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.5_f32, edge), egui::StrokeKind::Inside);
+                if swatch.clicked() {
+                    picked = Some([r, g, b]);
+                }
+                if let Some(i) = index {
+                    swatch.context_menu(|ui| {
+                        if ui.button("Delete Swatch").clicked() {
+                            deleted = Some(i);
+                            ui.close_menu();
+                        }
+                    });
+                }
+            }
+        });
+        if let Some(i) = deleted {
+            self.delete_swatch(i);
+        }
+        picked
+    }
+
+    fn swatches_file(&self) -> std::path::PathBuf {
+        self.engine.config_store.path().with_file_name("swatches.json")
+    }
+
+    fn load_swatches(&mut self) {
+        if let Ok(text) = std::fs::read_to_string(self.swatches_file())
+            && let Ok(saved) = serde_json::from_str(&text)
+        {
+            self.swatches = saved;
+        }
+    }
+
+    fn save_swatches(&mut self) {
+        let saved = serde_json::to_string(&self.swatches).map_err(std::io::Error::other).and_then(|text| std::fs::write(self.swatches_file(), text));
+        if let Err(e) = saved {
+            self.set_status(format!("Swatches were not saved: {e}"), true);
+        }
+    }
+
+    fn add_swatch(&mut self, rgb: [u8; 3]) {
+        if !self.swatches.contains(&rgb) {
+            self.swatches.push(rgb);
+            self.save_swatches();
+        }
+    }
+
+    fn delete_swatch(&mut self, index: usize) {
+        if index < self.swatches.len() {
+            self.swatches.remove(index);
+            self.save_swatches();
+        }
     }
 
     fn render_canvas_viewport(&mut self, ui: &mut egui::Ui) {

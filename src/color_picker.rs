@@ -80,7 +80,7 @@ impl PhotoRustApp {
                 ui.painter().rect_stroke(Rect::from_center_size(Pos2::new(strip.center().x, y), Vec2::new(28.0, 6.0)), 1.0, Stroke::new(1.5_f32, Color32::WHITE), StrokeKind::Middle);
 
                 ui.vertical(|ui| {
-                    ui.set_width(170.0);
+                    ui.set_width(200.0);
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
                             ui.label("New");
@@ -91,9 +91,12 @@ impl PhotoRustApp {
                             ui.label("Current");
                         });
                         ui.vertical(|ui| {
-                            let pill = |text: &str| egui::Button::new(text).corner_radius(12).min_size(Vec2::new(92.0, 24.0));
+                            let pill = |text: &str| egui::Button::new(text).corner_radius(12).min_size(Vec2::new(122.0, 24.0));
                             ok |= ui.add(pill("OK")).clicked();
                             cancel |= ui.add(pill("Cancel")).clicked();
+                            if ui.add(pill("Add to Swatches")).clicked() {
+                                self.add_swatch(c.hsv.to_srgb());
+                            }
                         });
                     });
                     ui.add_space(8.0);
@@ -130,16 +133,11 @@ impl PhotoRustApp {
                     ui.label(format!("C {c_}%  M {m}%  Y {y}%  K {k}%"));
                 });
             });
-            ui.horizontal_wrapped(|ui| {
+            ui.scope(|ui| {
                 ui.set_max_width(460.0);
-                ui.spacing_mut().item_spacing = Vec2::splat(3.0);
-                for &[r, g, b, _] in crate::gui::PALETTE {
-                    let (rect, swatch) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
-                    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
-                    ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(140)), StrokeKind::Inside);
-                    if swatch.clicked() {
-                        c.hsv = Hsva::from_srgb([r, g, b]);
-                    }
+                let [r, g, b] = c.hsv.to_srgb();
+                if let Some(rgb) = self.swatch_row(ui, 16.0, [r, g, b, 255]) {
+                    c.hsv = Hsva::from_srgb(rgb);
                 }
             });
             if c.hsv != before {

@@ -2703,3 +2703,24 @@ fn a_recorded_brush_stroke_plays_back_the_same() {
     h.state_mut().engine.play_action("paint").unwrap();
     assert!(pixels(&h) == painted, "replay differs from the painted result");
 }
+
+#[test]
+fn add_to_swatches_keeps_the_color_once_and_saves_it() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = app("swatches");
+    h.state_mut().fg_color = [10, 20, 30, 255];
+    h.state_mut().open_color_picker(false);
+    steps(&mut h);
+    for _ in 0..2 {
+        h.get_by_label("Add to Swatches").click();
+        steps(&mut h);
+    }
+    assert_eq!(h.state().swatches, [[10, 20, 30]]);
+    h.state_mut().swatches.clear();
+    h.state_mut().load_swatches();
+    assert_eq!(h.state().swatches, [[10, 20, 30]]);
+    h.state_mut().delete_swatch(0);
+    h.state_mut().swatches = vec![[1, 2, 3]];
+    h.state_mut().load_swatches();
+    assert!(h.state().swatches.is_empty(), "a deleted swatch stays deleted");
+}
