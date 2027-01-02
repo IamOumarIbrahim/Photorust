@@ -2537,8 +2537,8 @@ fn the_camera_raw_readout_gives_the_color_at_a_canvas_position() {
 fn raw_workspace(name: &str) -> App {
     let mut h = app(name);
     let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
-    for p in layer.pixels.chunks_exact_mut(4) {
-        p.copy_from_slice(&[100, 80, 60, 255]);
+    for p in layer.pixels.as_chunks_mut::<4>().0 {
+        *p = [100, 80, 60, 255];
     }
     h.state_mut().start_camera_raw();
     steps(&mut h);
