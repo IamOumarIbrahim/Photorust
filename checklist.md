@@ -156,15 +156,82 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Image > Mode: bit depth and color mode (193) 0.51.0: Image > Mode > Convert to Grayscale (a conversion, not a document mode). Bit depth and other modes missing.
 - [x] PDF export, PDF presentation and batch Image Processor (157, 158, 162) 0.45.0: done in the File menu; presentation and processor take a folder.
 
-## Out of scope (online or AI services)
-Generative fill, upscale, recompose, restyle, AI assistant, partner models, sharing.
-From screens 82 to 99: cloud processing choices (86, 87), Harmonize (88), partner-model AI Denoise and
-AI Sharpen (89, 90), stock image browser and Generate image (91, 93), generative reference image (96).
-From screens 100 to 126: reflection and people removal, AI edit status, Super Resolution, Select People
-(100, 101, 113, 114, 118), the 3D viewer, a separate app (119 to 121), Generative Workspace (124 to 126).
-From screens 127 to 155: reflection removal (149); subject, sky, background and landscape detection in Camera Raw.
+## Why a professional would not mistake it for Photoshop
+Audit of 2027-01-02 against docs/UI, offscreen renders and the code (not by ten people).
+Items already listed above are not repeated. A box is ticked only when a test passes for it.
+Photorust keeps its own name, logo and icons; the goal is the same layout and muscle memory.
 
-From screens 156 to 196: Neural Filters (159), Sky Replacement (187), pattern from image with online libraries (195).
+### Anyone, in the first minute
+- [x] Pasting makes a new layer
+- [ ] Ctrl+X cut, Copy Merged (Ctrl+Shift+C), Paste in Place, and Cut/Copy/Paste in the Edit menu
+- [ ] Alt+click with the brush samples a color (today any Alt drag resizes the brush)
+- [ ] Alt+right-drag alone resizes the brush
+- [ ] Arrow cursor over tools, panels and swatches (today a pointing hand, like a web page)
+- [ ] Tool groups also open by press-and-hold (today right-click only)
+- [ ] Options bar matches each tool: Move shows Auto-Select, Show Transform Controls and align buttons (02)
+- [ ] Brush options: compact value fields with pop-up sliders, not five long sliders in a row
+- [ ] Layers, Channels and Paths as one tab set that fills the right side (02); today many panels are stacked and Properties is cut off
+- [ ] Paths tab
+- [ ] Docked panels: collapse to icons with pop-out panels, drag to regroup
+- [ ] Color panel shows a color field and hue strip (today one swatch and a hex code)
+- [ ] Color Picker radio buttons for H, S, B, R, G, B, and Color Libraries
+- [ ] Menus open with Photoshop's contents in Photoshop's order, with separators, submenu arrows and right-aligned shortcuts (items below)
+- [ ] 50 undo steps by default (today 32)
+
+### Menus that are missing expected entries
+- [ ] File: Open Recent, Close All, Revert, Save a Copy, Place Embedded
+- [ ] Edit: Stroke, Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
+- [ ] Image: Duplicate, Crop, Trim, Reveal All, Auto Color
+- [ ] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
+- [ ] Select: Reselect, All Layers, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar, Transform Selection, Save and Load Selection
+- [ ] Filter: Last Filter, Motion, Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
+- [ ] Type: anti-aliasing, orientation, convert to shape, work path
+- [ ] Window: a show/hide entry for every panel, workspace presets, Reset Essentials
+- [ ] Help and search reach every command
+
+### Photographer and retoucher
+- [ ] Open camera raw files (DNG, CR3, NEF, ARW) through Camera Raw
+- [ ] Open HEIC, AVIF, SVG and JPEG XL
+- [ ] 16-bit editing from end to end
+- [ ] Color management: ICC profiles, embedded profile kept, proof colors
+- [ ] Documents larger than 8192 px a side (a 45 MP photo is 8256 px wide)
+- [ ] Patch tool, and Spot Healing and Healing that match texture and tone
+- [ ] Camera Raw preview at full resolution (today at most 1200 px), LUTs, vignette
+
+### Designer
+- [ ] Shape layers that stay editable, with fill, stroke and corner radius
+- [ ] Select several layers, move, align, distribute and link them
+- [ ] Artboards
+- [ ] Smart guides and measurements while dragging every kind of layer
+- [ ] Glyphs, paragraph and character styles, OpenType features
+- [ ] Layer styles: more than one of each effect
+
+### Illustrator and digital painter
+- [ ] Pen pressure and tilt from a tablet
+- [ ] Brush Settings panel: shape dynamics, scattering, texture, dual brush, transfer
+- [ ] Import ABR brush files; save brush presets
+- [ ] Mixer Brush, symmetry painting
+- [ ] Large brushes stay smooth on large documents (measure first)
+
+### Brought back from the exclusions (offline, no credits)
+Plain algorithms, no model download:
+- [ ] Content-Aware Fill (Edit > Fill and a workspace with a sampling area)
+- [ ] Content-Aware Move and Content-Aware Scale
+- [ ] Match Color (stands in for Harmonize)
+- [ ] Denoise and sharpen without a model (stands in for AI Denoise and AI Sharpen)
+
+Local models. Each needs a short proposal and your approval first (docs/PRODUCT_SCOPE_DECISIONS.md):
+size, license, speed on this GPU and CPU fallback.
+- [ ] Better Select Subject, Select Sky, background and People masks, also in Camera Raw
+- [ ] Sky Replacement with your own or bundled free skies
+- [ ] Super Resolution
+- [ ] Remove reflections and distracting people
+
+## Out of scope (needs an online service or paid credits)
+Generative Fill, Expand, Upscale, Recompose and restyle; AI assistant; partner models; cloud processing
+choices (86, 87); stock image browser; Generate Image and generative reference (91, 93, 96); AI edit
+status; Generative Workspace (124 to 126); pattern from online libraries (195); sharing.
+Parked, not online: the 3D viewer (119 to 121, a separate app) and Neural Filters (159).
 
 ## The "9 out of 10 cannot tell" gate
 Tests cannot show this. Only people can:

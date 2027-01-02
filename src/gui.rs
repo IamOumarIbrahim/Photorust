@@ -848,7 +848,7 @@ impl PhotoRustApp {
         }
     }
 
-    /// Pastes a clipboard image, or an image file copied in the file manager, onto the active layer.
+    /// Pastes a clipboard image, or an image file copied in the file manager, onto a new layer.
     fn paste_clipboard(&mut self) {
         let clip = match self.clipboard() {
             Ok(c) => c,
@@ -867,10 +867,10 @@ impl PhotoRustApp {
         let Some((w, h, rgba)) = image else {
             return self.set_status("Paste: no image on the clipboard", true);
         };
-        match self.engine.paste_onto_active(w, h, &rgba) {
+        match self.engine.paste_as_layer(w, h, &rgba) {
             Ok(()) => {
                 self.force_full_upload = true;
-                self.set_status(format!("Pasted {w}×{h} image onto the layer"), false);
+                self.set_status(format!("Pasted {w}×{h} image as a new layer"), false);
             }
             Err(e) => self.set_status(format!("Paste failed: {e}"), true),
         }

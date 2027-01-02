@@ -137,15 +137,18 @@ fn test_adjustments_hue_posterize_threshold_exact_values() {
 }
 
 #[test]
-fn test_paste_lands_on_active_layer_and_undoes() {
+fn test_paste_makes_a_new_layer_and_undoes() {
     let (root, mut eng) = engine("paste");
+    let before = eng.active.as_ref().unwrap().layers[0].pixels.clone();
     let big = [7, 8, 9, 255].repeat(100 * 10);
-    eng.paste_onto_active(100, 10, &big).unwrap();
+    eng.paste_as_layer(100, 10, &big).unwrap();
     let a = eng.active.as_ref().unwrap();
-    assert_eq!(a.layers.len(), 1);
-    assert_eq!(a.layers[0].content_bounds(), (-18.0, 27.0, 82.0, 37.0));
-    assert!(eng.paste_onto_active(2, 2, &[0; 3]).is_err());
+    assert_eq!((a.layers.len(), a.active_layer), (2, 1));
+    assert_eq!(a.layers[0].pixels, before, "the layer below is untouched");
+    assert_eq!(a.layers[1].name, "Layer 1");
+    assert_eq!(a.layers[1].content_bounds(), (-18.0, 27.0, 82.0, 37.0));
+    assert!(eng.paste_as_layer(2, 2, &[0; 3]).is_err());
     assert!(eng.undo());
-    assert_eq!(eng.active.as_ref().unwrap().layers[0].width, 64);
+    assert_eq!(eng.active.as_ref().unwrap().layers.len(), 1);
     std::fs::remove_dir_all(root).unwrap();
 }
