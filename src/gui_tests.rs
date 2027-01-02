@@ -2523,3 +2523,13 @@ fn a_dragged_marquee_is_recorded_in_an_action() {
     h.state_mut().engine.play_action("box").unwrap();
     assert_eq!(h.state().engine.active.as_ref().unwrap().selection, Some(dragged));
 }
+
+#[test]
+fn the_camera_raw_readout_gives_the_color_at_a_canvas_position() {
+    use super::extras_ui::readout;
+    let mut layer = crate::canvas::Layer::new_filled("a".into(), "a".into(), 4, 4, [10, 20, 30, 255]);
+    (layer.x, layer.y) = (2, 2);
+    assert_eq!(readout(&layer, 2, 2), Some([10, 20, 30]));
+    assert_eq!(readout(&layer, 1, 2), None);
+    assert_eq!(readout(&layer, 6, 2), None);
+}

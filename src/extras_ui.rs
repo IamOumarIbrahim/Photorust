@@ -99,6 +99,16 @@ impl PhotoRustApp {
 }
 
 /// Red, green and blue histograms drawn over one another.
+/// The layer's color at a canvas position, if it has a visible pixel there.
+pub(super) fn readout(layer: &crate::canvas::Layer, x: i32, y: i32) -> Option<[u8; 3]> {
+    let (x, y) = (u32::try_from(x - layer.x).ok()?, u32::try_from(y - layer.y).ok()?);
+    if x >= layer.width || y >= layer.height {
+        return None;
+    }
+    let [r, g, b, a] = layer.get_pixel(x, y);
+    (a > 0).then_some([r, g, b])
+}
+
 pub(super) fn rgb_histogram(ui: &mut egui::Ui, pixels: &[u8]) {
     let mut bins = [[0u32; 256]; 3];
     // A large picture is sampled, to keep the dialog quick.

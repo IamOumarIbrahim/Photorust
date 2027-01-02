@@ -63,6 +63,9 @@ pub enum Filter {
     /// Camera Raw's parametric curve (shadows, darks, lights, highlights) and
     /// color mixer (hue, saturation and luminance for eight colors), -100 to 100.
     CameraRawMix([i16; 4], [[i16; 3]; 8]),
+    /// Amount, range and spread (0 to 100), warmth (-100 to 100), direction in
+    /// degrees, and 0 for Bloom or 1 for Motion.
+    CameraRawGlow([i16; 6]),
 }
 
 /// Replaces the layer, whose corner is `at` on the canvas, with the gradient.
@@ -93,6 +96,59 @@ fn gradient_fill_over(layer: &mut Layer, at: (usize, usize), canvas: (usize, usi
         let color = gradient.sample(t);
         for c in 0..4 {
             p[c] = (color[c] + if c < 3 { nudge } else { 0.0 }).round().clamp(0.0, 255.0) as u8;
+        }
+    }
+}
+
+/// Light from the brightest parts, spread out and screened back over the picture.
+fn glow(layer: &mut Layer, [amount, range, spread, warmth, direction, motion]: [i16; 6]) {
+    if amount <= 0 {
+        return;
+    }
+    let threshold = 255.0 * (1.0 - f32::from(range) / 100.0);
+    let mut light = layer.clone();
+    for p in light.pixels.as_chunks_mut::<4>().0 {
+        let luma = 0.299 * f32::from(p[0]) + 0.587 * f32::from(p[1]) + 0.114 * f32::from(p[2]);
+        if luma < threshold {
+            p[..3].fill(0);
+        }
+        p[3] = 255;
+    }
+    let radius = (spread.max(2) / 2) as u32;
+    if motion == 0 {
+        for _ in 0..3 {
+            light.box_blur(radius);
+        }
+    } else {
+        // An average along the direction, twice as far as a bloom reaches.
+        let angle = f32::from(direction).to_radians();
+        let (dx, dy) = (angle.cos(), -angle.sin());
+        let (w, h) = (light.width as i32, light.height as i32);
+        let from = light.pixels.clone();
+        let reach = radius as i32 * 2;
+        for (i, p) in light.pixels.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            let (x, y) = (i as i32 % w, i as i32 / w);
+            let mut sum = [0u32; 3];
+            for step in -reach..=reach {
+                let sx = (x + (dx * step as f32).round() as i32).clamp(0, w - 1);
+                let sy = (y + (dy * step as f32).round() as i32).clamp(0, h - 1);
+                let at = (sy * w + sx) as usize * 4;
+                for c in 0..3 {
+                    sum[c] += u32::from(from[at + c]);
+                }
+            }
+            for c in 0..3 {
+                p[c] = (sum[c] / (reach as u32 * 2 + 1)) as u8;
+            }
+        }
+    }
+    let warm = f32::from(warmth) / 100.0 * 0.5;
+    let tint = [1.0 + warm.min(0.0), 1.0 - warm.abs() * 0.3, 1.0 - warm.max(0.0)];
+    let k = f32::from(amount) / 100.0;
+    for (p, l) in layer.pixels.as_chunks_mut::<4>().0.iter_mut().zip(light.pixels.as_chunks::<4>().0) {
+        for c in 0..3 {
+            let add = f32::from(l[c]) * tint[c] * k;
+            p[c] = (255.0 - (255.0 - f32::from(p[c])) * (255.0 - add) / 255.0).round().clamp(0.0, 255.0) as u8;
         }
     }
 }
@@ -192,6 +248,7 @@ impl Filter {
             Filter::Grain(..) => "Grain",
             Filter::CameraRaw(_) => "Camera Raw",
             Filter::CameraRawMix(..) => "Camera Raw Curve and Mixer",
+            Filter::CameraRawGlow(_) => "Camera Raw Glow",
         }
     }
 
@@ -206,7 +263,7 @@ impl Filter {
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..) | Filter::CameraRawGlow(_))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -546,6 +603,7 @@ impl Filter {
                 }
             }
             Filter::CameraRawMix(curve, mixer) => grade(layer, curve, mixer),
+            Filter::CameraRawGlow(v) => glow(layer, v),
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
                 for p in layer.pixels.chunks_exact_mut(4) {

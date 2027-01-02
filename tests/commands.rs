@@ -1386,3 +1386,41 @@ fn the_parametric_curve_lifts_its_own_tones() {
     assert_eq!(graded("curvedark", [96, 96, 96, 255], [0, 100, 0, 0], 0, [0; 3]), [144, 144, 144, 255]);
     assert_eq!(graded("curvehigh", [224, 224, 224, 255], [0, 100, 0, 0], 0, [0; 3]), [224, 224, 224, 255]);
 }
+
+/// A box of gray `level` at 10..20 x 5..25 on black, then the glow.
+fn glowing(name: &str, level: u8, glow: [i16; 6]) -> (std::path::PathBuf, Session) {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 255]);
+    let layer = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":20,"y1":25}));
+    ok(&mut s, json!({"cmd":"fill","layer":layer,"color":[level,level,level]}));
+    ok(&mut s, json!({"cmd":"deselect"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawGlow":glow}}));
+    (dir, s)
+}
+
+// amount, range, spread, warmth, direction, motion
+#[test]
+fn bloom_spreads_light_all_round_and_motion_only_along_its_direction() {
+    let (dir, mut s) = glowing("bloom", 255, [100, 10, 20, 0, 0, 0]);
+    assert!(pixel(&mut s, &dir, 23, 15)[0] > 0);
+    assert!(pixel(&mut s, &dir, 15, 2)[0] > 0);
+    assert_eq!(pixel(&mut s, &dir, 60, 15)[0], 0);
+    let (dir, mut s) = glowing("motion", 255, [100, 10, 20, 0, 0, 1]);
+    assert!(pixel(&mut s, &dir, 23, 15)[0] > 0);
+    assert_eq!(pixel(&mut s, &dir, 15, 2)[0], 0);
+}
+
+#[test]
+fn glow_takes_only_light_inside_its_range_and_can_be_warm() {
+    let (dir, mut s) = glowing("glowdim", 128, [100, 10, 20, 0, 0, 0]);
+    assert_eq!(pixel(&mut s, &dir, 23, 15)[0], 0);
+    let (dir, mut s) = glowing("glowwarm", 255, [100, 10, 20, 100, 0, 0]);
+    let p = pixel(&mut s, &dir, 23, 15);
+    assert!(p[0] > p[2], "{p:?}");
+    let (dir, mut s) = glowing("glowoff", 255, [0, 10, 20, 0, 0, 0]);
+    assert_eq!(pixel(&mut s, &dir, 23, 15)[0], 0);
+    let layer = ids(&mut s)[0].clone();
+    err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawGlow":[101,10,20,0,0,0]}}));
+}

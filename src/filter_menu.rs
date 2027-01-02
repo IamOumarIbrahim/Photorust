@@ -33,6 +33,7 @@ impl PhotoRustApp {
             use Filter::*;
             self.filter_item(ui, CameraRaw([0; 12]), "");
             self.filter_item(ui, CameraRawMix([0; 4], [[0; 3]; 8]), "");
+            self.filter_item(ui, CameraRawGlow([50, 30, 50, 0, 0, 0]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();
                 self.start_liquify();
@@ -166,6 +167,14 @@ impl PhotoRustApp {
                         && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
                     {
                         super::extras_ui::rgb_histogram(ui, &layer.pixels);
+                        // The color under the pointer, as it is in the preview.
+                        let at = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.canvas_rect.contains(*p) && self.view_angle == 0.0 && !self.view_flip);
+                        let under = at.and_then(|p| {
+                            let p = (p - self.canvas_rect.min) / self.zoom;
+                            super::extras_ui::readout(layer, p.x.floor() as i32, p.y.floor() as i32)
+                        });
+                        let color = under.map_or_else(|| "R \u{2013}  G \u{2013}  B \u{2013}".to_string(), |[r, g, b]| format!("R {r}  G {g}  B {b}"));
+                        ui.label(format!("{color}    {} x {} px", layer.width, layer.height));
                     }
                     if let Filter::BlackWhiteMix(mix) = &mut d.filter {
                         const PRESETS: [(&str, [i16; 6]); 7] = [
@@ -408,6 +417,18 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
         }
         Filter::Curves(points) => curve_editor(ui, points),
+        Filter::CameraRawGlow([amount, range, spread, warmth, direction, motion]) => {
+            ui.horizontal(|ui| {
+                ui.label("Style");
+                ui.selectable_value(motion, 0, "Bloom");
+                ui.selectable_value(motion, 1, "Motion");
+            });
+            for (name, value) in [("Glow", amount), ("Range", range), ("Spread", spread)] {
+                ui.add(egui::Slider::new(value, 0..=100).text(name));
+            }
+            ui.add(egui::Slider::new(warmth, -100..=100).text("Warmth"));
+            ui.add_enabled(*motion == 1, egui::Slider::new(direction, -180..=180).suffix("°").text("Direction"));
+        }
         Filter::CameraRawMix(curve, mixer) => {
             ui.strong("Curve");
             for (name, value) in ["Shadows", "Darks", "Lights", "Highlights"].into_iter().zip(curve) {

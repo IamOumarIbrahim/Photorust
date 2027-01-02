@@ -440,7 +440,6 @@ pub struct PhotoRustApp {
     // Async native file explorer dialog
     file_dialog_rx: Option<Receiver<FileDialogResult>>,
 
-    #[cfg(test)]
     canvas_rect: Rect,
 
     /// Size of the canvas area in the last frame, for Fit on Screen.
@@ -619,7 +618,6 @@ impl PhotoRustApp {
             editing_layer_name: None,
             shapes_menu_open: false,
             file_dialog_rx: None,
-            #[cfg(test)]
             canvas_rect: Rect::NOTHING,
 
             viewport_size: Vec2::ZERO,
@@ -2728,9 +2726,9 @@ impl PhotoRustApp {
         let display_size = Vec2::new(cw * self.zoom, ch * self.zoom);
         let canvas_rect = Rect::from_center_size(viewport_rect.center() + self.pan, display_size);
 
+        self.canvas_rect = canvas_rect;
         #[cfg(test)]
         {
-            self.canvas_rect = canvas_rect;
             self.ruler_origin = full_rect.min;
         }
 

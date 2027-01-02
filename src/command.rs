@@ -742,6 +742,9 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
         Filter::GradientFill(_, _, _, angle, scale, _) => (-180..=180).contains(&angle) && (10..=150).contains(&scale),
         Filter::PhotoFilterColor(_, density, _) => density <= 100,
         Filter::GradientRamp(ramp) => ramp.is_valid(),
+        Filter::CameraRawGlow([amount, range, spread, warmth, direction, motion]) => {
+            [amount, range, spread].iter().all(|v| (0..=100).contains(v)) && (-100..=100).contains(&warmth) && (-180..=180).contains(&direction) && (0..=1).contains(&motion)
+        }
         Filter::CameraRawMix(curve, mixer) => curve.iter().chain(mixer.iter().flatten()).all(|v| (-100..=100).contains(v)),
         _ => true,
     };
