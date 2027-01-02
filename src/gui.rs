@@ -382,6 +382,8 @@ pub struct PhotoRustApp {
     /// Where the on-canvas colour picker is open.
     hud_picker: Option<Pos2>,
     tiled_rows: bool,
+    /// Tiles in rows and columns, as near square as the count allows.
+    tiled_grid: bool,
     tile_textures: std::collections::HashMap<String, TextureHandle>,
     channel_thumbs: ((String, usize, usize), Vec<TextureHandle>),
 
@@ -571,6 +573,7 @@ impl PhotoRustApp {
             layer_angle: 0.0,
             hud_picker: None,
             tiled_rows: false,
+            tiled_grid: false,
             tile_textures: Default::default(),
             channel_thumbs: Default::default(),
             tool: ToolKind::Brush,
@@ -1027,6 +1030,20 @@ impl PhotoRustApp {
         self.force_full_upload = true;
     }
 
+    /// Window > Arrange > Match: gives the other documents this one's zoom and/or position.
+    fn match_views(&mut self, zoom: bool, location: bool) {
+        let fit = self.fit_zoom_for_default();
+        for (_, id) in self.engine.parked_tabs() {
+            let view = self.views.entry(id).or_insert((fit, Vec2::ZERO, 0.0));
+            if zoom {
+                view.0 = self.zoom;
+            }
+            if location {
+                view.1 = self.pan;
+            }
+        }
+    }
+
     fn switch_document(&mut self, tab: usize) {
         self.leave_document();
         self.tile_textures.clear();
@@ -1058,16 +1075,11 @@ impl PhotoRustApp {
             return;
         }
         let area = ui.available_rect_before_wrap();
-        let rows = self.tiled_rows;
+        let columns = if self.tiled_grid { (count as f32).sqrt().ceil() as usize } else if self.tiled_rows { 1 } else { count };
+        let step = Vec2::new(area.width() / columns as f32, area.height() / count.div_ceil(columns) as f32);
         let column = |tab: usize| {
-            let (size, step) = if rows {
-                let h = area.height() / count as f32;
-                (Vec2::new(area.width(), h - 4.0), Vec2::new(0.0, h))
-            } else {
-                let w = area.width() / count as f32;
-                (Vec2::new(w - 4.0, area.height()), Vec2::new(w, 0.0))
-            };
-            Rect::from_min_size(area.min + step * tab as f32, size)
+            let corner = area.min + Vec2::new(step.x * (tab % columns) as f32, step.y * (tab / columns) as f32);
+            Rect::from_min_size(corner, step - Vec2::splat(4.0))
         };
         let names = self.engine.document_names();
         if self.tile_textures.len() != count - 1 {

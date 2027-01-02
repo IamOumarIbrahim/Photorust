@@ -398,7 +398,7 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             ui.add(egui::Slider::new(lightness, -100..=100).text("Lightness"));
         }
         Filter::Curves(points) => curve_editor(ui, points),
-        Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) => {
+        Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) => {
             super::adjust_controls::controls(ui, filter);
         }
         other => {

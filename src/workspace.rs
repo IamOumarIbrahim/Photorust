@@ -239,14 +239,25 @@ impl PhotoRustApp {
             }
             ui.menu_button("Arrange", |ui| {
                 if ui.button("Tile All Vertically").clicked() {
-                    (self.tiled, self.tiled_rows) = (true, false);
+                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, false, false);
                     self.tile_textures.clear();
                     ui.close_menu();
                 }
                 if ui.button("Tile All Horizontally").clicked() {
-                    (self.tiled, self.tiled_rows) = (true, true);
+                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, true, false);
                     self.tile_textures.clear();
                     ui.close_menu();
+                }
+                if ui.button("Tile All in a Grid").clicked() {
+                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, false, true);
+                    self.tile_textures.clear();
+                    ui.close_menu();
+                }
+                for (label, zoom, location) in [("Match Zoom", true, false), ("Match Location", false, true), ("Match Zoom and Location", true, true)] {
+                    if ui.button(label).clicked() {
+                        self.match_views(zoom, location);
+                        ui.close_menu();
+                    }
                 }
                 if ui.button("Consolidate All to Tabs").clicked() {
                     self.tiled = false;

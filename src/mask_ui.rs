@@ -181,7 +181,7 @@ impl PhotoRustApp {
                     started = true;
                 }
             }
-            Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::GradientFill(..) => {
+            Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) | Filter::PhotoFilterColor(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) => {
                 started |= crate::gui::adjust_controls::controls(ui, &mut filter);
             }
             other => {

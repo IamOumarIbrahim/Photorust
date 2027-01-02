@@ -119,6 +119,58 @@ pub(crate) fn controls(ui: &mut egui::Ui, filter: &mut Filter) -> bool {
             seen(ui.add(egui::Slider::new(scale, 10..=150).suffix("%").text("Scale")));
             seen(ui.checkbox(reverse, "Reverse"));
             started |= *style != before;
+            if ui.button("Add stops and dither").clicked() {
+                tint_switched = Some(Filter::GradientRamp(crate::gradient::Ramp {
+                    style: *style,
+                    angle: *angle,
+                    scale: *scale,
+                    reverse: *reverse,
+                    ..crate::gradient::Ramp::two(*from, *to)
+                }));
+                started = true;
+            }
+        }
+        Filter::GradientRamp(ramp) => {
+            let mut remove = None;
+            let count = usize::from(ramp.count.min(8));
+            for (i, stop) in ramp.stops[..count].iter_mut().enumerate() {
+                ui.horizontal(|ui| {
+                    let mut color = [stop[1], stop[2], stop[3]];
+                    seen(ui.color_edit_button_srgb(&mut color));
+                    stop[1..4].copy_from_slice(&color);
+                    seen(ui.add(egui::DragValue::new(&mut stop[0]).range(0..=100).suffix("%").prefix("at ")));
+                    seen(ui.add(egui::DragValue::new(&mut stop[4]).range(0..=100).suffix("%").prefix("opacity ")));
+                    let r = ui.add_enabled(count > 2, egui::Button::new("\u{2715}")).on_hover_text("Remove stop");
+                    if r.clicked() {
+                        remove = Some(i);
+                        seen(r);
+                    }
+                });
+            }
+            if let Some(i) = remove {
+                ramp.stops.copy_within(i + 1.., i);
+                ramp.count -= 1;
+            }
+            let r = ui.add_enabled(count < 8, egui::Button::new("Add Stop"));
+            if r.clicked() {
+                seen(r);
+                let mut new = ramp.stops[count - 1];
+                new[0] = 50;
+                ramp.stops[count] = new;
+                ramp.count += 1;
+            }
+            let before = ramp.style;
+            let name = GradientStyle::ALL.iter().find(|s| s.0 == ramp.style).map_or("Linear", |s| s.1);
+            egui::ComboBox::from_label("Style").selected_text(name).show_ui(ui, |ui| {
+                for (value, name) in GradientStyle::ALL {
+                    ui.selectable_value(&mut ramp.style, value, name);
+                }
+            });
+            seen(ui.add(egui::Slider::new(&mut ramp.angle, -180..=180).suffix("°").text("Angle")));
+            seen(ui.add(egui::Slider::new(&mut ramp.scale, 10..=150).suffix("%").text("Scale")));
+            seen(ui.checkbox(&mut ramp.reverse, "Reverse"));
+            seen(ui.checkbox(&mut ramp.dither, "Dither"));
+            started |= ramp.style != before;
         }
         _ => {}
     }

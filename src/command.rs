@@ -712,6 +712,7 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
         Filter::MinimumShaped(tenths, _) => (2..=200).contains(&tenths),
         Filter::GradientFill(_, _, _, angle, scale, _) => (-180..=180).contains(&angle) && (10..=150).contains(&scale),
         Filter::PhotoFilterColor(_, density, _) => density <= 100,
+        Filter::GradientRamp(ramp) => ramp.is_valid(),
         _ => true,
     };
     if good { Ok(()) } else { Err(format!("{} has a value out of range", filter.label())) }

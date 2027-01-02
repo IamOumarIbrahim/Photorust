@@ -1208,8 +1208,9 @@ fn adjust_rect(
         let cover = mask.filter(|m| !m.disabled).map_or(255, |m| m.coverage(x as i32, y as i32));
         let k = opacity * f32::from(cover) / 255.0 * clip_cover(base, x as i32, y as i32);
         // A fill covers clear pixels too; an adjustment leaves the alpha alone.
-        if matches!(filter, crate::filters::Filter::GradientFill(..)) {
-            mix(&mut out[(y * w + x) * 4..][..4], &new[..], k);
+        if matches!(filter, crate::filters::Filter::GradientFill(..) | crate::filters::Filter::GradientRamp(_)) {
+            let cover = k * f32::from(new[3]) / 255.0;
+            mix(&mut out[(y * w + x) * 4..][..4], &[new[0], new[1], new[2], 255], cover);
             continue;
         }
         let old = &mut out[(y * w + x) * 4..][..3];

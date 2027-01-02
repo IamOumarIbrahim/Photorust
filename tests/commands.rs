@@ -1152,3 +1152,59 @@ fn a_saved_action_is_still_there_in_a_new_session() {
     ok(&mut s, json!({"cmd":"action_play","name":"kept"}));
     assert_eq!(pixel(&mut s, &dir, 1, 1), [245, 245, 245, 255]);
 }
+
+fn ramp(stops: &[[u8; 5]], dither: bool) -> serde_json::Value {
+    let mut all = [[0u8; 5]; 8];
+    all[..stops.len()].copy_from_slice(stops);
+    json!({"cmd":"add_adjustment","filter":{"GradientRamp":{"stops":all,"count":stops.len(),"style":"linear","angle":0,"scale":100,"reverse":false,"dither":dither}}})
+}
+
+#[test]
+fn a_gradient_ramp_blends_through_every_stop() {
+    let dir = temp("ramp");
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    ok(&mut s, ramp(&[[0, 0, 0, 0, 100], [50, 255, 0, 0, 100], [100, 255, 255, 255, 100]], false));
+    assert_eq!(pixel(&mut s, &dir, 0, 10), [4, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 15, 10), [124, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 47, 10), [255, 124, 124, 255]);
+}
+
+#[test]
+fn a_gradient_ramp_with_fading_opacity_lets_the_layer_below_show() {
+    let dir = temp("rampfade");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    ok(&mut s, ramp(&[[0, 0, 0, 0, 100], [100, 0, 0, 0, 0]], false));
+    assert_eq!(pixel(&mut s, &dir, 15, 10), [62, 62, 62, 255]);
+}
+
+#[test]
+fn gradient_dither_moves_a_value_by_one_level_at_most() {
+    let dir = temp("rampdither");
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    let stops = [[0, 0, 0, 0, 100], [100, 4, 4, 4, 100]];
+    let row = |s: &mut Session, dither: bool| {
+        ok(s, ramp(&stops, dither));
+        let seen: Vec<u8> = (0..64).map(|x| pixel(s, &dir, x, 10)[0]).collect();
+        ok(s, json!({"cmd":"undo"}));
+        seen
+    };
+    let (plain, dithered) = (row(&mut s, false), row(&mut s, true));
+    assert_ne!(plain, dithered);
+    assert!(plain.iter().zip(&dithered).all(|(a, b)| a.abs_diff(*b) <= 1));
+}
+
+#[test]
+fn a_gradient_ramp_with_bad_stops_is_refused() {
+    let dir = temp("rampbad");
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    let one = ramp(&[[0, 0, 0, 0, 100]], false);
+    let far = ramp(&[[0, 0, 0, 0, 100], [101, 0, 0, 0, 100]], false);
+    let loud = ramp(&[[0, 0, 0, 0, 101], [100, 0, 0, 0, 100]], false);
+    for bad in [one, far, loud] {
+        err(&mut s, bad);
+    }
+}

@@ -46,6 +46,43 @@ fn opaque() -> f32 {
     1.0
 }
 
+/// A gradient fill with up to eight stops; `count` of them are in use.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Ramp {
+    /// Place, red, green, blue and opacity; place and opacity in percent.
+    pub stops: [[u8; 5]; 8],
+    pub count: u8,
+    pub style: GradientStyle,
+    pub angle: i16,
+    pub scale: u16,
+    pub reverse: bool,
+    pub dither: bool,
+}
+
+impl Ramp {
+    pub fn two(from: [u8; 3], to: [u8; 3]) -> Self {
+        let mut stops = [[0; 5]; 8];
+        stops[0] = [0, from[0], from[1], from[2], 100];
+        stops[1] = [100, to[0], to[1], to[2], 100];
+        Self { stops, count: 2, style: GradientStyle::Linear, angle: 90, scale: 100, reverse: false, dither: false }
+    }
+
+    pub fn is_valid(&self) -> bool {
+        (2..=8).contains(&self.count)
+            && self.stops[..usize::from(self.count)].iter().all(|s| s[0] <= 100 && s[4] <= 100)
+            && (-180..=180).contains(&self.angle)
+            && (10..=150).contains(&self.scale)
+    }
+
+    pub fn gradient(&self) -> Gradient {
+        let stops = self.stops[..usize::from(self.count.min(8))]
+            .iter()
+            .map(|&[at, r, g, b, opacity]| Stop { at: f32::from(at) / 100.0, color: [r, g, b], opacity: f32::from(opacity) / 100.0 })
+            .collect();
+        Gradient { stops, smoothness: 0.0 }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gradient {
     pub stops: Vec<Stop>,

@@ -101,7 +101,7 @@ Where an item extends one above, it adds what the new screen shows.
 Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces 108.
 - [x] Gradient Map adjustment layer (127, 134)
 - [x] Gradient editor: stops, opacity, presets, smoothness (128)
-- [ ] Gradient fill layer: style, angle, scale, reverse, dither (129, 134) Done: style, angle, scale, reverse (Layer menu). Missing: dither, multi-stop gradients.
+- [x] Gradient fill layer: style, angle, scale, reverse, dither (129, 134) Done: style, angle, scale, reverse (Layer menu). Missing: dither, multi-stop gradients. 0.50.0: dither and up to eight stops with opacity.
 - [x] Gradient tool styles: linear, radial, angle, reflected, diamond (130, 131)
 - [ ] Filter Gallery (132)
 - [x] Clipping masks with Ctrl+Alt+G and the layer menu (133)
@@ -149,7 +149,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Search panel for tools and commands (184)
 - [x] Character panel menu: faux bold, italic, caps (182, verify)
 - [ ] Match Font, local fonts only (188)
-- [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing
+- [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing 0.50.0: grid layout and Match Zoom, Location and both done; 3-up stacked style layouts missing.
 - [x] Keyboard shortcuts editor (163, verify) 0.49.0: Edit > Keyboard Shortcuts for 28 tool and command keys; menu labels still show the built-in keys.
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides, Print Size, dragging, locking and Move tool snapping to guides done; proof missing
 - [ ] Preferences: export and file handling (186, 191)

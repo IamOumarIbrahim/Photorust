@@ -2416,3 +2416,32 @@ fn a_changed_shortcut_works_and_the_old_one_stops() {
     h.state_mut().load_keymap();
     assert_eq!(h.state().keymap.shortcut(brush), "K", "kept on disk");
 }
+
+#[test]
+fn three_tiled_documents_can_sit_in_a_grid() {
+    let mut h = app("grid");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.state_mut().create_project_from_picker(&ctx);
+    (h.state_mut().tiled, h.state_mut().tiled_grid) = (true, true);
+    steps(&mut h);
+    // Two columns and two rows: the third document is alone below the first.
+    let rect = h.state().canvas_rect;
+    let pos = Pos2::new(rect.center().x + rect.width(), rect.center().y - rect.height());
+    move_to(&mut h, pos);
+    button(&mut h, pos, true);
+    button(&mut h, pos, false);
+    steps(&mut h);
+    assert_eq!(h.state().engine.slot, 1);
+}
+
+#[test]
+fn match_zoom_and_location_carry_over_to_the_other_documents() {
+    let mut h = app("match");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    (h.state_mut().zoom, h.state_mut().pan) = (2.0, Vec2::new(30.0, 40.0));
+    h.state_mut().match_views(true, true);
+    h.state_mut().switch_document(0);
+    assert_eq!((h.state().zoom, h.state().pan), (2.0, Vec2::new(30.0, 40.0)));
+}

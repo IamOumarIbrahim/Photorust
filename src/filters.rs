@@ -43,6 +43,8 @@ pub enum Filter {
     MinimumShaped(u32, bool),
     /// A gradient fill: start, end, style, angle in degrees, scale in percent, reverse.
     GradientFill([u8; 3], [u8; 3], crate::gradient::GradientStyle, i16, u16, bool),
+    /// A gradient fill with several stops, opacity and dither.
+    GradientRamp(crate::gradient::Ramp),
     /// Density of a warming filter in percent; negative cools.
     PhotoFilter(i16),
     /// Temperature, tint, vibrance and saturation, -100 to 100.
@@ -58,6 +60,38 @@ pub enum Filter {
     /// blacks, vibrance and saturation, as in Vibrance and Light; then
     /// sharpening (0 to 150) and noise reduction (0 to 100).
     CameraRaw([i16; 12]),
+}
+
+/// Replaces the layer, whose corner is `at` on the canvas, with the gradient.
+fn gradient_fill_over(layer: &mut Layer, at: (usize, usize), canvas: (usize, usize), ramp: &crate::gradient::Ramp) {
+    use eframe::egui::{Pos2, Vec2};
+    let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
+    let radians = f32::from(ramp.angle).to_radians();
+    // 90 degrees runs from the bottom up.
+    let dir = Vec2::new(radians.cos(), -radians.sin());
+    let half = dir * ((cw * dir.x).abs() + (ch * dir.y).abs()) / 2.0 * f32::from(ramp.scale) / 100.0;
+    let centre = Pos2::new(cw / 2.0, ch / 2.0);
+    let start = if ramp.style == crate::gradient::GradientStyle::Linear { centre - half } else { centre };
+    let gradient = ramp.gradient();
+    let w = layer.width as usize;
+    for (i, p) in layer.pixels.chunks_exact_mut(4).enumerate() {
+        let (x, y) = (at.0 + i % w, at.1 + i / w);
+        let mut t = ramp.style.position(start, centre + half, Pos2::new(x as f32 + 0.5, y as f32 + 0.5));
+        if ramp.reverse {
+            t = 1.0 - t;
+        }
+        // Dither: up to half a level either way, the same for a given pixel every time.
+        let nudge = if ramp.dither {
+            let hash = (x as u32).wrapping_mul(0x9E37_79B1) ^ (y as u32).wrapping_mul(0x85EB_CA77);
+            (hash.wrapping_mul(0xC2B2_AE3D) >> 24) as f32 / 256.0 - 0.5
+        } else {
+            0.0
+        };
+        let color = gradient.sample(t);
+        for c in 0..4 {
+            p[c] = (color[c] + if c < 3 { nudge } else { 0.0 }).round().clamp(0.0, 255.0) as u8;
+        }
+    }
 }
 
 /// `color` moved to the lightness `light` (0 to 255), as the Color blend mode does.
@@ -100,7 +134,7 @@ impl Filter {
             Filter::Exposure(_) => "Exposure",
             Filter::ColorBalance(..) => "Color Balance",
             Filter::BlackWhite | Filter::BlackWhiteMix(_) | Filter::BlackWhiteTint(..) => "Black & White",
-            Filter::GradientFill(..) => "Gradient Fill",
+            Filter::GradientFill(..) | Filter::GradientRamp(_) => "Gradient Fill",
             Filter::PhotoFilter(_) | Filter::PhotoFilterColor(..) => "Photo Filter",
             Filter::Vibrance(..) => "Color and Vibrance",
             Filter::Light(..) => "Light",
@@ -117,11 +151,11 @@ impl Filter {
     pub const MINIMUM: Filter = Filter::MinimumShaped(10, true);
 
     pub fn gradient_fill(from: [u8; 3], to: [u8; 3]) -> Filter {
-        Filter::GradientFill(from, to, crate::gradient::GradientStyle::Linear, 90, 100, false)
+        Filter::GradientRamp(crate::gradient::Ramp::two(from, to))
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::PhotoFilterColor(..))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -248,26 +282,10 @@ impl Filter {
                 });
             }
             Filter::GradientFill(from, to, style, angle, scale, reverse) => {
-                use eframe::egui::{Pos2, Vec2};
-                let (cw, ch) = (canvas.0 as f32, canvas.1 as f32);
-                let radians = f32::from(angle).to_radians();
-                // 90 degrees runs from the bottom up.
-                let dir = Vec2::new(radians.cos(), -radians.sin());
-                let half = dir * ((cw * dir.x).abs() + (ch * dir.y).abs()) / 2.0 * f32::from(scale) / 100.0;
-                let centre = Pos2::new(cw / 2.0, ch / 2.0);
-                let start = if style == crate::gradient::GradientStyle::Linear { centre - half } else { centre };
-                for (i, p) in layer.pixels.chunks_exact_mut(4).enumerate() {
-                    let point = Pos2::new((at.0 + i % w) as f32 + 0.5, (at.1 + i / w) as f32 + 0.5);
-                    let mut t = style.position(start, centre + half, point);
-                    if reverse {
-                        t = 1.0 - t;
-                    }
-                    for c in 0..3 {
-                        p[c] = (f32::from(from[c]) + (f32::from(to[c]) - f32::from(from[c])) * t).round() as u8;
-                    }
-                    p[3] = 255;
-                }
+                let plain = crate::gradient::Ramp { style, angle, scale, reverse, ..crate::gradient::Ramp::two(from, to) };
+                gradient_fill_over(layer, at, canvas, &plain);
             }
+            Filter::GradientRamp(ramp) => gradient_fill_over(layer, at, canvas, &ramp),
             Filter::Median(r) => {
                 let src = layer.pixels.clone();
                 let r = r as usize;
