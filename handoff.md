@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.68.0. Camera Raw has a Grain section, applied last (Filter::Grain). Open on that checklist line: LUTs and vignette.
+Latest: 0.69.0. Double click on a centred Camera Raw slider or its name resets it. checklist.md has a new section listing what would stop a Photoshop professional from believing it is Photoshop.
+
+Before that: 0.68.0. Camera Raw has a Grain section, applied last (Filter::Grain). Open on that checklist line: LUTs and vignette.
 
 Before that: 0.67.0. Camera Raw color range mask (Filter::CameraRawColor), picked by clicking the preview. The user approved changing its half-strength check to between 100 and 200. Double-click slider reset is still in git stash awaiting approval to change its test input.
 

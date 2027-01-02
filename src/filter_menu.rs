@@ -530,8 +530,11 @@ pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
 pub(super) fn raw_slider(ui: &mut egui::Ui, name: &str, value: &mut i16, range: std::ops::RangeInclusive<i16>) {
     // Values kept in hundredths are shown as decimals.
     let (name, hundredths) = name.strip_suffix(" ×100").map_or((name, false), |short| (short, true));
+    // Sliders centred on zero go back to it on a double click.
+    let centred = *range.start() < 0;
+    let mut reset = false;
     ui.horizontal(|ui| {
-        ui.label(name);
+        reset = ui.add(egui::Label::new(name).sense(egui::Sense::click())).double_clicked();
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             let mut number = egui::DragValue::new(value).range(range.clone());
             if hundredths {
@@ -543,7 +546,10 @@ pub(super) fn raw_slider(ui: &mut egui::Ui, name: &str, value: &mut i16, range: 
         });
     });
     ui.spacing_mut().slider_width = ui.available_width() - 10.0;
-    ui.add(egui::Slider::new(value, range).show_value(false));
+    reset |= ui.add(egui::Slider::new(value, range).show_value(false)).double_clicked();
+    if reset && centred {
+        *value = 0;
+    }
 }
 
 /// A grid with the curve; each of the five points is dragged up or down.

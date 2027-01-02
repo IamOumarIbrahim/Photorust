@@ -2770,3 +2770,22 @@ fn camera_raw_applies_grain_and_undoes_it_with_one_step() {
     key(&mut h, Key::Z, Modifiers::COMMAND);
     assert!(pixels(&h) == before);
 }
+
+#[test]
+fn double_clicking_a_camera_raw_name_resets_that_slider_only() {
+    use egui_kittest::kittest::Queryable;
+    let mut h = raw_workspace("raw_reset");
+    let raw = h.state_mut().camera_raw.as_mut().unwrap();
+    (raw.basic[2], raw.basic[3]) = (100, 40);
+    steps(&mut h);
+    // Real pointer events: the accessibility click never counts as a double click.
+    let b = h.get_by_label("Contrast").raw_bounds().expect("the name is on screen");
+    let pos = Pos2::new(((b.x0 + b.x1) / 2.0) as f32, ((b.y0 + b.y1) / 2.0) as f32);
+    move_to(&mut h, pos);
+    for pressed in [true, false, true, false] {
+        h.input_mut().events.push(Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+    }
+    steps(&mut h);
+    let basic = h.state().camera_raw.as_ref().unwrap().basic;
+    assert_eq!((basic[2], basic[3]), (100, 0));
+}
