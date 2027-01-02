@@ -75,6 +75,8 @@ mod timelapse_ui;
 mod extras_ui;
 #[path = "liquify_ui.rs"]
 mod liquify_ui;
+#[path = "actions_ui.rs"]
+mod actions_ui;
 #[path = "publish_ui.rs"]
 mod publish_ui;
 use view_turn::Turned;
@@ -365,6 +367,9 @@ pub struct PhotoRustApp {
     warp: Option<warp_ui::Warping>,
     pen_drag: Option<pen_ui::PenDrag>,
     show_timelapse: bool,
+    show_actions: bool,
+    /// Name typed for the action being recorded.
+    action_name: String,
     timelapse_speed: f32,
     /// Window > Arrange: open documents side by side.
     tiled: bool,
@@ -554,6 +559,8 @@ impl PhotoRustApp {
             warp: None,
             pen_drag: None,
             show_timelapse: false,
+            show_actions: false,
+            action_name: String::new(),
             timelapse_speed: 1.0,
             tiled: false,
             font_search: Default::default(),
@@ -3800,6 +3807,7 @@ impl eframe::App for PhotoRustApp {
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
         self.render_processor(ctx);
+        self.render_actions(ctx);
         self.render_liquify(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);

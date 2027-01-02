@@ -1112,3 +1112,27 @@ fn puppet_warp_moves_what_is_under_a_pin_and_holds_the_other_pins() {
     assert_eq!(pixel(&mut s, &dir, 4, 4)[3], 0, "nothing comes in from outside");
     assert!(err(&mut s, puppet(json!([]))).contains("pin"));
 }
+
+#[test]
+fn a_recorded_action_repeats_its_steps_on_another_document() {
+    let dir = temp("actions");
+    let mut s = session(&dir);
+    let invert = |layer: &str, kind: &str| json!({"cmd":kind,"layer":layer,"filter":"Invert"});
+    doc_on(&mut s, [50, 50, 50, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"action_record"}));
+    assert!(err(&mut s, json!({"cmd":"action_record"})).contains("already"));
+    ok(&mut s, invert(&bg, "apply_filter"));
+    // An adjustment layer also adds a layer inside; that is still one step.
+    ok(&mut s, json!({"cmd":"add_adjustment","filter":"Invert"}));
+    ok(&mut s, json!({"cmd":"action_stop","name":"twice"}));
+    ok(&mut s, invert(&bg, "apply_filter"));
+    doc_on(&mut s, [10, 10, 10, 255]);
+    ok(&mut s, json!({"cmd":"action_play","name":"twice"}));
+    assert_eq!(ids(&mut s).len(), 2, "one adjustment layer and nothing else");
+    // Inverted by the filter, then shown inverted again by the adjustment.
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [10, 10, 10, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [245, 245, 245, 255]);
+    assert!(err(&mut s, json!({"cmd":"action_play","name":"missing"})).contains("no action"));
+}

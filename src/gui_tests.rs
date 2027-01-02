@@ -2383,3 +2383,18 @@ fn puppet_warp_pins_are_dragged_on_the_canvas_and_applied_with_enter() {
     let after = bounds(&h);
     assert!((after.0 - before.0 - 30.0).abs() <= 2.0 && (after.1 - before.1).abs() <= 2.0, "{before:?} {after:?}");
 }
+
+#[test]
+fn a_filter_applied_from_its_dialog_is_recorded_in_an_action() {
+    let mut h = app("actions_ui");
+    h.state_mut().engine.start_action().unwrap();
+    h.state_mut().start_filter(crate::filters::Filter::Vibrance(50, 0, 0, 0));
+    h.run();
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    h.state_mut().engine.stop_action("warm").unwrap();
+    h.state_mut().show_actions = true;
+    h.run();
+    let saved = &h.state().engine.actions.saved;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].1.len(), 1, "{:?}", saved[0].1);
+}

@@ -233,6 +233,10 @@ impl PhotoRustApp {
             if ui.checkbox(&mut self.show_timelapse, "Timelapse").clicked() {
                 ui.close_menu();
             }
+            if ui.button("Actions").clicked() {
+                self.show_actions = true;
+                ui.close_menu();
+            }
             ui.menu_button("Arrange", |ui| {
                 if ui.button("Tile All Vertically").clicked() {
                     (self.tiled, self.tiled_rows) = (true, false);

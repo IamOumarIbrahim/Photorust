@@ -266,6 +266,7 @@ pub struct RustEngine {
     pub running: bool,
     /// What Edit > Fill uses for Pattern.
     pub pattern: crate::pattern::Pattern,
+    pub actions: crate::actions::Actions,
     /// Slice rectangles by document id; kept until the app closes.
     pub slices: std::collections::HashMap<String, Vec<[i32; 4]>>,
 }
@@ -289,6 +290,7 @@ impl RustEngine {
             slot: 0,
             running: true,
             pattern: Default::default(),
+            actions: Default::default(),
             slices: Default::default(),
         }
     }
@@ -1105,7 +1107,7 @@ impl RustEngine {
     }
 
     /// Cuts the canvas down to `x0..x1`, `y0..y1`. Layers keep their pixels and shift with it.
-    pub fn crop(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) -> Result<()> {
+    pub(crate) fn crop_now(&mut self, x0: i32, y0: i32, x1: i32, y1: i32) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
         let (x0, y0) = (x0.max(0), y0.max(0));
         let (x1, y1) = (x1.min(active.meta.width as i32), y1.min(active.meta.height as i32));
@@ -1126,7 +1128,7 @@ impl RustEngine {
     }
 
     /// Resamples the whole document to `width` x `height`.
-    pub fn resize_image(&mut self, width: u32, height: u32) -> Result<()> {
+    pub(crate) fn resize_image_now(&mut self, width: u32, height: u32) -> Result<()> {
         let (old_w, old_h) = self.check_new_size(width, height)?;
         if (width, height) == (old_w, old_h) {
             return Ok(());
@@ -1146,7 +1148,7 @@ impl RustEngine {
 
     /// Changes the canvas without scaling. `anchor` is the part that stays put:
     /// 0, 1 or 2 across and down. New Background area takes `fill`.
-    pub fn resize_canvas(&mut self, width: u32, height: u32, anchor: (u8, u8), fill: [u8; 4]) -> Result<()> {
+    pub(crate) fn resize_canvas_now(&mut self, width: u32, height: u32, anchor: (u8, u8), fill: [u8; 4]) -> Result<()> {
         let (old_w, old_h) = self.check_new_size(width, height)?;
         if (width, height) == (old_w, old_h) {
             return Ok(());
@@ -1286,12 +1288,12 @@ impl RustEngine {
     }
 
     /// Replaces the visible layers with one layer that looks the same on the canvas.
-    pub fn merge_visible(&mut self) -> Result<()> {
+    pub(crate) fn merge_visible_now(&mut self) -> Result<()> {
         self.merge(false)
     }
 
     /// Merges the active layer into the one below it.
-    pub fn merge_down(&mut self) -> Result<()> {
+    pub(crate) fn merge_down_now(&mut self) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
         let top = active.active_layer;
         let (Some(below), Some(upper)) = (top.checked_sub(1).and_then(|i| active.layers.get(i)), active.layers.get(top))
@@ -1323,7 +1325,7 @@ impl RustEngine {
     }
 
     /// Merges everything into one background layer; hidden layers are discarded.
-    pub fn flatten(&mut self) -> Result<()> {
+    pub(crate) fn flatten_now(&mut self) -> Result<()> {
         self.merge(true)
     }
 
@@ -1351,7 +1353,7 @@ impl RustEngine {
         Ok(())
     }
 
-    pub fn add_layer(&mut self, name: Option<String>) -> Result<usize> {
+    pub(crate) fn add_layer_now(&mut self, name: Option<String>) -> Result<usize> {
         self.push_undo_snapshot("New Layer");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let id = active.next_layer_id();
@@ -1366,7 +1368,7 @@ impl RustEngine {
         Ok(insert_at)
     }
 
-    pub fn duplicate_active_layer(&mut self) -> Result<usize> {
+    pub(crate) fn duplicate_active_layer_now(&mut self) -> Result<usize> {
         self.push_undo_snapshot("Duplicate Layer");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let src = active
@@ -1489,7 +1491,7 @@ impl RustEngine {
         Ok(())
     }
 
-    pub fn apply_filter(&mut self, filter: crate::filters::Filter) -> Result<()> {
+    pub(crate) fn apply_filter_now(&mut self, filter: crate::filters::Filter) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Filter");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
@@ -1523,7 +1525,7 @@ impl RustEngine {
     }
 
     /// Turns the whole image. The selection is dropped.
-    pub fn rotate_canvas(&mut self, turn: crate::filters::Turn) -> Result<()> {
+    pub(crate) fn rotate_canvas_now(&mut self, turn: crate::filters::Turn) -> Result<()> {
         let active = self.active.as_ref().ok_or(PhotoRustError::NoActiveProject)?;
         if active.layers.iter().any(|l| l.pixels_locked()) {
             return Err(PhotoRustError::LayerLocked);
@@ -1631,7 +1633,7 @@ impl RustEngine {
         }
     }
 
-    pub fn flip_active_layer_horizontal(&mut self) -> Result<()> {
+    pub(crate) fn flip_active_layer_horizontal_now(&mut self) -> Result<()> {
         self.ensure_unlocked()?;
         self.push_undo_snapshot("Flip Horizontal");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
@@ -1642,7 +1644,7 @@ impl RustEngine {
         Ok(())
     }
 
-    pub fn flip_active_layer_vertical(&mut self) -> Result<()> {
+    pub(crate) fn flip_active_layer_vertical_now(&mut self) -> Result<()> {
         self.ensure_unlocked()?;
         self.push_undo_snapshot("Flip Vertical");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
@@ -1665,7 +1667,7 @@ impl RustEngine {
         Ok(())
     }
 
-    pub fn fill_active_layer(&mut self, color: [u8; 4]) -> Result<()> {
+    pub(crate) fn fill_active_layer_now(&mut self, color: [u8; 4]) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Fill");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
@@ -1679,7 +1681,7 @@ impl RustEngine {
     }
 
     /// Edit > Fill: the color over the selection with a blend mode and opacity.
-    pub fn fill_with(&mut self, color: [u8; 3], opacity: f32, mode: crate::style::BlendMode, preserve: bool) -> Result<()> {
+    pub(crate) fn fill_with_now(&mut self, color: [u8; 3], opacity: f32, mode: crate::style::BlendMode, preserve: bool) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Fill");
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;

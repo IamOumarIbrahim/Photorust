@@ -66,7 +66,7 @@ impl RustEngine {
     }
 
     /// Repeats the pattern over the active layer, from the canvas corner.
-    pub fn fill_pattern(&mut self) -> Result<()> {
+    pub(crate) fn fill_pattern_now(&mut self) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Pattern Fill");
         let tile = &self.pattern;

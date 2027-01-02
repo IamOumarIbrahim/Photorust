@@ -57,6 +57,10 @@ pub enum Command {
     /// Bends the active layer so that what is under each pin's first point
     /// moves to its second.
     PuppetWarp { pins: Vec<crate::puppet::Pin> },
+    /// Starts recording an action.
+    ActionRecord {},
+    ActionStop { name: String },
+    ActionPlay { name: String },
     ExportPdf { path: PathBuf, #[serde(default)] overwrite: bool },
     /// A page for every picture in the folder `from`.
     PdfPresentation { from: PathBuf, path: PathBuf, #[serde(default)] overwrite: bool },
@@ -317,6 +321,9 @@ impl Session {
                 self.engine.liquify(&strokes).map_err(text)?;
             }
             Command::PuppetWarp { pins } => self.engine.puppet_warp(&pins).map_err(text)?,
+            Command::ActionRecord {} => self.engine.start_action().map_err(text)?,
+            Command::ActionStop { name } => self.engine.stop_action(&name).map_err(text)?,
+            Command::ActionPlay { name } => self.engine.play_action(&name).map_err(text)?,
             Command::ExportPdf { path, overwrite } => {
                 if !overwrite && path.exists() {
                     return Err(format!("{} already exists", path.display()));

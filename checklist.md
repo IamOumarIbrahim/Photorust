@@ -143,7 +143,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing. 0.44.0: Define Pattern and Pattern in Edit > Fill done; pattern fill layer and script patterns missing.
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
-- [ ] Actions panel: record and play (190)
+- [x] Actions panel: record and play (190) 0.48.0: Window > Actions records filters, adjustments, fills, sizes, crop and layer commands; painting, moves and selections are not recorded, and actions are lost on quit.
 - [x] Layer Style submenu and Drop Shadow settings (183, 194, verify): six effects, one of each
 - [x] Layers panel options: thumbnail size and contents (192)
 - [x] Search panel for tools and commands (184)

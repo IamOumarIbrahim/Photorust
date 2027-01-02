@@ -1,3 +1,4 @@
+pub mod actions;
 pub mod brush;
 pub mod liquify;
 pub mod lut;

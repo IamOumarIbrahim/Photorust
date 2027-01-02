@@ -113,7 +113,7 @@ impl RustEngine {
     }
 
     /// Adds an adjustment layer above the active one, with a mask from the selection.
-    pub fn add_adjustment_layer(&mut self, filter: Filter) -> Result<()> {
+    pub(crate) fn add_adjustment_layer_now(&mut self, filter: Filter) -> Result<()> {
         self.add_layer(Some(filter.label().to_string()))?;
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         let (w, h) = (active.meta.width, active.meta.height);
