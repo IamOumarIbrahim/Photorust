@@ -2853,3 +2853,19 @@ fn the_modify_dialog_expands_on_enter_and_ctrl_shift_d_reselects() {
     key(&mut h, Key::D, Modifiers::COMMAND | Modifiers::SHIFT);
     assert_eq!(selection(&h), Some((47, 47, 103, 103)));
 }
+
+#[test]
+fn ctrl_shift_b_runs_auto_color() {
+    let mut h = app("auto_color_key");
+    let a = h.state_mut().engine.active.as_mut().unwrap();
+    // A blue cast in two tones.
+    for (i, p) in a.layers[0].pixels.chunks_exact_mut(4).enumerate() {
+        p.copy_from_slice(if i % 200 < 100 { &[50, 50, 90, 255] } else { &[200, 200, 240, 255] });
+    }
+    a.mark_dirty();
+    key(&mut h, Key::B, Modifiers::COMMAND | Modifiers::SHIFT);
+    for x in [20, 150] {
+        let c = px(&mut h, x, 100);
+        assert!(c[0].abs_diff(c[2]) <= 2, "{c:?}");
+    }
+}

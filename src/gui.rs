@@ -1632,6 +1632,7 @@ impl PhotoRustApp {
             (egui::Key::U, false, crate::filters::Filter::HueSaturation(0, 0, 0)),
             (egui::Key::U, true, crate::filters::Filter::Desaturate),
             (egui::Key::L, true, crate::filters::Filter::AutoTone),
+            (egui::Key::B, true, crate::filters::Filter::AutoColor),
         ];
         for (key, needs_shift, filter) in direct {
             if ctrl && shift == needs_shift && pressed(key) {

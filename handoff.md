@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.72.0. Select Modify, Grow, Similar and Reselect; Edit Stroke; Image Crop, Trim, Reveal All and Auto Color; Motion Blur
+Latest: 0.72.1. Ctrl+Shift+B runs Auto Color
+
+Before that: 0.72.0. Select Modify, Grow, Similar and Reselect; Edit Stroke; Image Crop, Trim, Reveal All and Auto Color; Motion Blur
 
 Before that: 0.71.0. Cut, Copy Merged, Paste in Place, Alt+click color sampling, arrow cursor, 50 undo steps
 
