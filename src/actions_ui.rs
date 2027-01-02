@@ -61,6 +61,9 @@ impl PhotoRustApp {
         }
         if let Some(i) = delete {
             self.engine.actions.saved.remove(i);
+            if let Err(e) = self.engine.save_actions() {
+                self.set_status(e.to_string(), true);
+            }
         }
     }
 }

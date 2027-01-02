@@ -4,7 +4,7 @@ use crate::error::{PhotoRustError, Result};
 use crate::filters::{Filter, Turn};
 use crate::style::BlendMode;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Step {
     Filter(Filter),
     Adjustment(Filter),
@@ -46,7 +46,7 @@ impl Step {
     }
 }
 
-/// Kept until the app closes.
+/// Saved to actions.json beside the settings.
 #[derive(Default)]
 pub struct Actions {
     pub saved: Vec<(String, Vec<Step>)>,
@@ -86,6 +86,25 @@ impl RustEngine {
         }
         self.actions.saved.retain(|(n, _)| n != name);
         self.actions.saved.push((name.to_string(), steps));
+        self.save_actions()
+    }
+
+    fn actions_file(&self) -> std::path::PathBuf {
+        self.config_store.path().with_file_name("actions.json")
+    }
+
+    /// A missing or unreadable file means no saved actions.
+    pub(crate) fn load_actions(&mut self) {
+        if let Ok(text) = std::fs::read_to_string(self.actions_file())
+            && let Ok(saved) = serde_json::from_str(&text)
+        {
+            self.actions.saved = saved;
+        }
+    }
+
+    pub fn save_actions(&self) -> Result<()> {
+        let text = serde_json::to_string_pretty(&self.actions.saved).map_err(std::io::Error::other)?;
+        std::fs::write(self.actions_file(), text)?;
         Ok(())
     }
 

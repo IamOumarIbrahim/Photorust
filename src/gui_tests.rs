@@ -2398,3 +2398,21 @@ fn a_filter_applied_from_its_dialog_is_recorded_in_an_action() {
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0].1.len(), 1, "{:?}", saved[0].1);
 }
+
+#[test]
+fn a_changed_shortcut_works_and_the_old_one_stops() {
+    let mut h = app("keymap_ui");
+    let brush = crate::gui::keymap::COMMANDS.iter().position(|c| c.0 == "Brush Tool").unwrap();
+    assert!(h.state_mut().keymap.assign(brush, "V").unwrap_err().contains("Move Tool"));
+    // Press the new key the way the editor asks for it.
+    h.state_mut().keymap.waiting = Some(brush);
+    key(&mut h, Key::K, Modifiers::NONE);
+    assert_eq!(h.state().keymap.shortcut(brush), "K");
+    h.state_mut().tool = ToolKind::Move;
+    key(&mut h, Key::B, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Move, "the old key does nothing");
+    key(&mut h, Key::K, Modifiers::NONE);
+    assert_eq!(h.state().tool, ToolKind::Brush);
+    h.state_mut().load_keymap();
+    assert_eq!(h.state().keymap.shortcut(brush), "K", "kept on disk");
+}

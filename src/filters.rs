@@ -566,7 +566,7 @@ fn each_rgb(layer: &mut Layer, mut f: impl FnMut(usize, usize, f32) -> f32) {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Turn {
     Clockwise,
     CounterClockwise,

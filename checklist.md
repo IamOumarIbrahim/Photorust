@@ -143,14 +143,14 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Edit > Fill dialog, pattern fill layer and script patterns (169 to 171) Update 0.27.0: Fill dialog done; pattern fill and script patterns missing. 0.44.0: Define Pattern and Pattern in Edit > Fill done; pattern fill layer and script patterns missing.
 - [x] Pattern Preview (174)
 - [x] History snapshots (165; extends History panel)
-- [x] Actions panel: record and play (190) 0.48.0: Window > Actions records filters, adjustments, fills, sizes, crop and layer commands; painting, moves and selections are not recorded, and actions are lost on quit.
+- [x] Actions panel: record and play (190) 0.48.0: Window > Actions records filters, adjustments, fills, sizes, crop and layer commands; painting, moves and selections are not recorded, actions are saved since 0.49.0.
 - [x] Layer Style submenu and Drop Shadow settings (183, 194, verify): six effects, one of each
 - [x] Layers panel options: thumbnail size and contents (192)
 - [x] Search panel for tools and commands (184)
 - [x] Character panel menu: faux bold, italic, caps (182, verify)
 - [ ] Match Font, local fonts only (188)
 - [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing
-- [ ] Keyboard shortcuts editor (163, verify)
+- [x] Keyboard shortcuts editor (163, verify) 0.49.0: Edit > Keyboard Shortcuts for 28 tool and command keys; menu labels still show the built-in keys.
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides, Print Size, dragging, locking and Move tool snapping to guides done; proof missing
 - [ ] Preferences: export and file handling (186, 191)
 - [ ] Image > Mode: bit depth and color mode (193)

@@ -281,7 +281,7 @@ pub struct FadeSource {
 impl RustEngine {
     pub fn new(projects: ProjectsStore, config_store: ConfigStore) -> Self {
         let config = config_store.read_config().unwrap_or_default();
-        Self {
+        let mut engine = Self {
             projects,
             config_store,
             config,
@@ -292,7 +292,9 @@ impl RustEngine {
             pattern: Default::default(),
             actions: Default::default(),
             slices: Default::default(),
-        }
+        };
+        engine.load_actions();
+        engine
     }
 
     pub fn with_defaults() -> Self {

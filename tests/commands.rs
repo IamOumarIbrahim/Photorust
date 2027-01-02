@@ -1136,3 +1136,19 @@ fn a_recorded_action_repeats_its_steps_on_another_document() {
     assert_eq!(pixel(&mut s, &dir, 1, 1), [245, 245, 245, 255]);
     assert!(err(&mut s, json!({"cmd":"action_play","name":"missing"})).contains("no action"));
 }
+
+#[test]
+fn a_saved_action_is_still_there_in_a_new_session() {
+    let dir = temp("actions_saved");
+    let mut s = session(&dir);
+    doc_on(&mut s, [50, 50, 50, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"action_record"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"Invert"}));
+    ok(&mut s, json!({"cmd":"action_stop","name":"kept"}));
+    drop(s);
+    let mut s = session(&dir);
+    doc_on(&mut s, [10, 10, 10, 255]);
+    ok(&mut s, json!({"cmd":"action_play","name":"kept"}));
+    assert_eq!(pixel(&mut s, &dir, 1, 1), [245, 245, 245, 255]);
+}

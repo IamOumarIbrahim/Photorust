@@ -75,6 +75,8 @@ mod timelapse_ui;
 mod extras_ui;
 #[path = "liquify_ui.rs"]
 mod liquify_ui;
+#[path = "keymap.rs"]
+mod keymap;
 #[path = "actions_ui.rs"]
 mod actions_ui;
 #[path = "publish_ui.rs"]
@@ -368,6 +370,7 @@ pub struct PhotoRustApp {
     pen_drag: Option<pen_ui::PenDrag>,
     show_timelapse: bool,
     show_actions: bool,
+    keymap: keymap::Keymap,
     /// Name typed for the action being recorded.
     action_name: String,
     timelapse_speed: f32,
@@ -521,7 +524,7 @@ impl PhotoRustApp {
         let default_bg = engine.config.default_background;
         let default_zoom = layout.default_zoom.clamp(0.1, 16.0);
 
-        Self {
+        let mut app = Self {
             engine,
             screen: Screen::Projects,
             layout,
@@ -560,6 +563,7 @@ impl PhotoRustApp {
             pen_drag: None,
             show_timelapse: false,
             show_actions: false,
+            keymap: Default::default(),
             action_name: String::new(),
             timelapse_speed: 1.0,
             tiled: false,
@@ -650,7 +654,9 @@ impl PhotoRustApp {
             folded_effects: Default::default(),
             copied_style: None,
             allow_close: false,
-        }
+        };
+        app.load_keymap();
+        app
     }
 
     fn set_status(&mut self, msg: impl Into<String>, is_error: bool) {
@@ -1871,6 +1877,10 @@ impl PhotoRustApp {
                             self.start_fade();
                         }
                         ui.separator();
+                        if ui.button("Keyboard Shortcuts\u{2026}").clicked() {
+                            self.keymap.open = true;
+                            ui.close_menu();
+                        }
                         if ui.button("Define Pattern").clicked() {
                             match self.engine.define_pattern() {
                                 Ok(()) => self.set_status("Pattern defined; use Edit > Fill", false),
@@ -3752,6 +3762,7 @@ impl PhotoRustApp {
 
 impl eframe::App for PhotoRustApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.apply_keymap(ctx);
         if ctx.input(|i| i.viewport().close_requested()) && !self.allow_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
             self.close_style_editor(false);
@@ -3808,6 +3819,7 @@ impl eframe::App for PhotoRustApp {
         self.render_fill_dialog(ctx);
         self.render_processor(ctx);
         self.render_actions(ctx);
+        self.render_keymap(ctx);
         self.render_liquify(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);
