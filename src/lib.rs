@@ -5,6 +5,7 @@ pub mod lut;
 pub mod pattern;
 pub mod publish;
 pub mod puppet;
+pub mod refine;
 pub mod perspective;
 pub mod warp;
 pub mod timelapse;

@@ -479,6 +479,15 @@ impl PhotoRustApp {
                 self.invert_selection();
                 ui.close_menu();
             }
+            ui.separator();
+            if ui.button("Color Range...").clicked() {
+                self.open_refine(true, false);
+                ui.close_menu();
+            }
+            if ui.button("Select and Mask...").clicked() {
+                self.open_refine(false, false);
+                ui.close_menu();
+            }
         });
     }
 

@@ -144,6 +144,14 @@ impl PhotoRustApp {
             }
             self.force_full_upload = true;
         }
+        ui.horizontal(|ui| {
+            if ui.button("Select and Mask...").clicked() {
+                self.open_refine(false, true);
+            }
+            if ui.button("Color Range...").clicked() {
+                self.open_refine(true, true);
+            }
+        });
         ui.separator();
     }
 

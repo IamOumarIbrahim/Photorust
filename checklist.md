@@ -72,11 +72,11 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Adjustment layer menu at the foot of Layers: Brightness/Contrast, Levels, Curves, Exposure, Hue/Saturation, Color Balance, Black & White, Photo Filter (82)
 - [x] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
 - [x] Layer mask properties: density, feather, Invert (97)
-- [ ] Layer mask: Select and Mask and Color Range buttons (97)
+- [x] Layer mask: Select and Mask and Color Range buttons (97) 0.52.0: both buttons in Properties, both also in the Select menu.
 - [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84) Update 0.42.0: Quick Selection tool done; Enhance Edge and Sample All Layers missing.
 - [x] Select Subject button in the selection options bar (84)
 - [ ] Select Subject progress window with Cancel (85)
-- [ ] Select and Mask workspace (84, 97)
+- [ ] Select and Mask workspace (84, 97) 0.52.0: dialog with smooth, feather, contrast, shift edge, preview and output to selection or mask. Edge detection, refine brush and view modes missing.
 - [ ] New Document: preset tabs, resolution, color mode, bit depth, orientation, color profile (92)
 - [x] Transform right-click menu: rotate 180 and 90 degrees, flip horizontal and vertical (94)
 - [x] Crop ratio list: Original, 1:1, 4:5, 5:7, 2:3, 16:9 and print sizes (95)

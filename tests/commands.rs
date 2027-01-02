@@ -1234,3 +1234,77 @@ fn convert_to_grayscale_is_refused_with_an_adjustment_layer() {
     err(&mut s, json!({"cmd":"grayscale"}));
     assert_eq!(pixel(&mut s, &dir, 3, 3), before);
 }
+
+/// A red layer on a clear 64x32 canvas with the box 10..20 x 5..25 selected.
+fn red_selected(name: &str) -> (std::path::PathBuf, Session) {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    let top = add(&mut s);
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[255,0,0]}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":20,"y1":25}));
+    (dir, s)
+}
+
+fn refine(smooth: u32, feather: u32, contrast: u32, shift: i32) -> Value {
+    json!({"cmd":"select_and_mask","smooth":smooth,"feather":feather,"contrast":contrast,"shift":shift,"to_mask":true})
+}
+
+#[test]
+fn select_and_mask_shifts_the_edge_by_whole_pixels() {
+    let (dir, mut s) = red_selected("shift");
+    ok(&mut s, refine(0, 0, 0, 2));
+    assert_eq!((pixel(&mut s, &dir, 8, 10)[3], pixel(&mut s, &dir, 7, 10)[3]), (255, 0));
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":20,"y1":25}));
+    ok(&mut s, refine(0, 0, 0, -2));
+    assert_eq!((pixel(&mut s, &dir, 12, 10)[3], pixel(&mut s, &dir, 11, 10)[3]), (255, 0));
+}
+
+#[test]
+fn select_and_mask_feathers_and_full_contrast_hardens_again() {
+    let (dir, mut s) = red_selected("feather");
+    ok(&mut s, refine(0, 4, 0, 0));
+    let edge = pixel(&mut s, &dir, 10, 15)[3];
+    assert!(edge > 0 && edge < 255, "{edge}");
+    // The same mask is the source now that the selection was used up.
+    ok(&mut s, refine(0, 0, 100, 0));
+    for x in 5..25 {
+        assert!(matches!(pixel(&mut s, &dir, x, 15)[3], 0 | 255));
+    }
+}
+
+#[test]
+fn select_and_mask_smooth_rounds_a_corner() {
+    let (dir, mut s) = red_selected("smooth");
+    ok(&mut s, refine(3, 0, 0, 0));
+    assert_eq!((pixel(&mut s, &dir, 10, 5)[3], pixel(&mut s, &dir, 15, 15)[3]), (0, 255));
+}
+
+#[test]
+fn select_and_mask_refuses_bad_values_and_nothing_to_refine() {
+    let (_, mut s) = red_selected("refinebad");
+    err(&mut s, refine(0, 0, 101, 0));
+    err(&mut s, refine(0, 0, 0, 51));
+    let dir = temp("refinenone");
+    let mut s = session(&dir);
+    doc_on(&mut s, [0, 0, 0, 0]);
+    err(&mut s, refine(0, 0, 0, 0));
+}
+
+#[test]
+fn color_range_masks_everything_but_the_chosen_color() {
+    let dir = temp("range");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let top = add(&mut s);
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,255,0]}));
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":20,"y1":25}));
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[255,0,0]}));
+    err(&mut s, json!({"cmd":"color_range","color":[0,0,255],"fuzziness":10,"to_mask":true}));
+    err(&mut s, json!({"cmd":"color_range","color":[255,0,0],"fuzziness":201,"to_mask":true}));
+    ok(&mut s, json!({"cmd":"color_range","color":[255,0,0],"fuzziness":40,"to_mask":true}));
+    assert_eq!(pixel(&mut s, &dir, 15, 10), [255, 0, 0, 255]);
+    // The green is hidden, so the white below shows.
+    assert_eq!(pixel(&mut s, &dir, 30, 10), [255, 255, 255, 255]);
+}

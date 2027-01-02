@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.51.0. Preferences has export location and the Export As format list; Image > Mode > Convert to Grayscale (command grayscale). Not checked on screen.
+Latest: 0.52.0. Select and Mask and Color Range (src/refine.rs, src/refine_ui.rs; commands select_and_mask, color_range). Window not checked on screen; neither is recorded by Actions.
+
+Before that: 0.51.0. Preferences has export location and the Export As format list; Image > Mode > Convert to Grayscale (command grayscale). Not checked on screen.
 
 Before that: 0.50.0. Gradient fill layers have up to 8 stops, opacity and dither (Filter::GradientRamp; the old GradientFill still loads). Window > Arrange has a grid and Match Zoom/Location. Neither was checked on screen.
 

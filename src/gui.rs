@@ -55,6 +55,8 @@ mod shortcuts;
 mod image_size;
 #[path = "mask_ui.rs"]
 mod mask_ui;
+#[path = "refine_ui.rs"]
+mod refine_ui;
 #[path = "tone_tools.rs"]
 mod tone_tools;
 use crate::gradient::GradientStyle;
@@ -455,6 +457,7 @@ pub struct PhotoRustApp {
     tab_used: bool,
     size_dialog: Option<image_size::SizeDialog>,
     export_dialog: Option<export_as::ExportDialog>,
+    refine: Option<refine_ui::RefineDialog>,
     export_quality: u8,
     export_progressive: bool,
     /// Corners marked with the Perspective Crop tool, in canvas pixels.
@@ -628,6 +631,7 @@ impl PhotoRustApp {
             tab_used: false,
             size_dialog: None,
             export_dialog: None,
+            refine: None,
             export_quality: 90,
             export_progressive: false,
             perspective: Vec::new(),
@@ -3838,6 +3842,7 @@ impl eframe::App for PhotoRustApp {
         self.render_actions(ctx);
         self.render_keymap(ctx);
         self.render_liquify(ctx);
+        self.render_refine(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);
         self.gradient_editor(ctx);

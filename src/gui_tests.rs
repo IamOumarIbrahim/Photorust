@@ -2467,3 +2467,25 @@ fn export_starts_in_the_last_folder_only_when_asked_and_it_exists() {
     config.last_export_folder = "/no/such/folder".into();
     assert_eq!(start_folder(&config, fallback.clone()), fallback);
 }
+
+#[test]
+fn select_and_mask_applies_on_enter_and_escape_leaves_things_alone() {
+    let mut h = app("refine");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    steps(&mut h);
+    let picked = crate::canvas::Selection::shape(10, 10, 50, 50, false);
+    h.state_mut().engine.active.as_mut().unwrap().selection = Some(picked.clone());
+    h.state_mut().open_refine(false, true);
+    steps(&mut h);
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().refine.is_none());
+    assert!(h.state().engine.active.as_ref().unwrap().current_layer().unwrap().mask.is_none());
+    h.state_mut().engine.active.as_mut().unwrap().selection = Some(picked);
+    h.state_mut().open_refine(false, true);
+    steps(&mut h);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let layer = h.state().engine.active.as_ref().unwrap().current_layer().unwrap();
+    let mask = layer.mask.as_ref().unwrap();
+    assert_eq!((mask.coverage(20, 20), mask.coverage(60, 60)), (255, 0));
+}

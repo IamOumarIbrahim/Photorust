@@ -166,6 +166,10 @@ pub enum Command {
     LevelsMask { black: u8, gamma: u16, white: u8 },
     /// Masks the active layer, showing the selection or else everything.
     AddMask {},
+    /// Refines the selection, or else the layer's mask.
+    SelectAndMask { smooth: u32, feather: u32, contrast: u32, shift: i32, to_mask: bool },
+    /// Selects or masks by how close the active layer's pixels are to a color.
+    ColorRange { color: [u8; 3], fuzziness: u32, to_mask: bool },
     /// A filter on the active layer's mask.
     FilterMask { filter: Filter },
     /// Turns the active layer clockwise.
@@ -474,6 +478,19 @@ impl Session {
                 }
             }
             Command::AddMask {} => self.engine.add_mask().map_err(text)?,
+            Command::SelectAndMask { smooth, feather, contrast, shift, to_mask } => {
+                let by = crate::refine::Refine { smooth, feather, contrast, shift };
+                if !by.is_valid() {
+                    return Err("Select and Mask has a value out of range".to_string());
+                }
+                self.engine.select_and_mask(by, to_mask).map_err(text)?;
+            }
+            Command::ColorRange { color, fuzziness, to_mask } => {
+                if fuzziness > 200 {
+                    return Err("Fuzziness goes from 0 to 200".to_string());
+                }
+                self.engine.select_color_range(color, fuzziness, to_mask).map_err(text)?;
+            }
             Command::FilterMask { filter } => {
                 check_filter(filter)?;
                 if !self.engine.filter_mask(filter) {
