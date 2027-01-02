@@ -11,6 +11,8 @@ const PREVIEW: u32 = 1200;
 /// How near a press must be to a dot to take hold of it, in screen points.
 const GRAB: f32 = 12.0;
 const GLOW_OFF: [i16; 6] = [0, 30, 50, 0, 0, 0];
+/// Amount, size and roughness.
+const GRAIN_OFF: [i16; 3] = [0, 25, 50];
 /// New masks: placed, but with every adjustment at zero.
 pub(super) const GRADIENT: Filter = Filter::CameraRawMask([0, 50, 0, 50, 100, 50, 0, 0, 0, 0, 0]);
 /// Starts on mid gray until a color is picked from the picture.
@@ -30,6 +32,7 @@ pub(super) struct Workspace {
     pub(super) curve: [i16; 4],
     pub(super) mixer: [[i16; 3]; 8],
     pub(super) glow: [i16; 6],
+    pub(super) grain: [i16; 3],
     /// Gradient and range masks, each with its own adjustments, applied in order.
     pub(super) masks: Vec<Filter>,
     /// The mask being edited.
@@ -82,6 +85,11 @@ impl Workspace {
         if self.glow[0] > 0 {
             out.push(Edit::Filter(Filter::CameraRawGlow(self.glow)));
         }
+        // Last, so that nothing else smooths or brightens the grain.
+        let [amount, size, roughness] = self.grain;
+        if amount > 0 {
+            out.push(Edit::Filter(Filter::Grain(amount, size, roughness)));
+        }
         out
     }
 }
@@ -104,7 +112,7 @@ impl PhotoRustApp {
                 (source.width, source.height) = (shrink(layer.width), shrink(layer.height));
             }
         }
-        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, zoom: 1.0, pan: Vec2::ZERO, drag: None, before: false, shown: None, brush: BrushMask::default(), painting: false, erasing: false, brush_size: 10.0, stroking: false });
+        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, grain: GRAIN_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, zoom: 1.0, pan: Vec2::ZERO, drag: None, before: false, shown: None, brush: BrushMask::default(), painting: false, erasing: false, brush_size: 10.0, stroking: false });
     }
 
     pub(super) fn render_camera_raw(&mut self, ctx: &egui::Context) {
@@ -251,6 +259,11 @@ impl PhotoRustApp {
                             }
                             if ui.button("Clear Brush").clicked() {
                                 w.brush.strokes.clear();
+                            }
+                        });
+                        ui.collapsing("Grain", |ui| {
+                            for (name, value) in ["Amount", "Size", "Roughness"].into_iter().zip(&mut w.grain) {
+                                super::filter_menu::raw_slider(ui, name, value, 0..=100);
                             }
                         });
                         ui.collapsing("Glow", |ui| {

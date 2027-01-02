@@ -65,7 +65,7 @@ A box is ticked only when a test passes for it.
 - [x] Blend mode list matches screen 74
 - [x] Quick compare: View > Quick Compare, left/right, top/bottom and single view against the picture as opened
 - [x] Timelapse: start, pause, resume and MP4 export at 0.5x to 4x (timelapse_start, timelapse_pause, export_timelapse commands); no export preview or "Created with" mark, frames are not saved with the document
-- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing. 0.54.0: parametric curve and color mixer added as a second dialog, Filter > Camera Raw Curve and Mixer. 0.59.0: full-window workspace holding light, color, detail, curve, mixer and glow.
+- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing. 0.54.0: parametric curve and color mixer added as a second dialog, Filter > Camera Raw Curve and Mixer. 0.59.0: full-window workspace holding light, color, detail, curve, mixer and glow. 0.68.0: grain added to the workspace; LUTs and vignette missing.
 
 ## Batch 6: screens 82 to 99 (2026 video)
 Where an item extends one above, it adds what the new screen shows.
@@ -118,7 +118,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] White balance picker in Color and vibrance (143, replaces 83)
 - [x] Layer groups: Pass Through blend mode and group opacity (144)
 - [x] Customize the save format list (145; extends Save format options) 0.51.0: Preferences chooses which formats Export As lists.
-- [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154) 0.56.0: linear and radial (Filter > Camera Raw Mask). 0.57.0: luminance range (Camera Raw Range Mask). Objects, brush and color range missing. 0.60.0: both are in the Camera Raw workspace, one mask at a time, dragged on the preview. 0.61.0: several masks, movable dots. 0.62.0: brush mask (paint and erase).
+- [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154) 0.56.0: linear and radial (Filter > Camera Raw Mask). 0.57.0: luminance range (Camera Raw Range Mask). Objects, brush and color range missing. 0.60.0: both are in the Camera Raw workspace, one mask at a time, dragged on the preview. 0.61.0: several masks, movable dots. 0.62.0: brush mask (paint and erase). 0.67.0: color range mask; only objects is missing from this line.
 - [x] Camera Raw glow: style, range, spread, warmth, direction (147) 0.55.0: Filter > Camera Raw Glow, Bloom and Motion; a separate dialog, no Softness slider.
 - [ ] Camera Raw info panel and histogram readout (148) Update 0.43.0: RGB histogram done; info panel and readout missing. 0.55.0: RGB readout under the pointer and pixel size done; no camera data panel.
 - [ ] Camera Raw floating histogram and scope menu (150, 151)

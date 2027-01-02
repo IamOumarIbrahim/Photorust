@@ -2755,3 +2755,18 @@ fn clicking_the_preview_picks_the_color_of_a_color_mask() {
     let Filter::CameraRawColor(v) = raw_mask(&h) else { panic!("not a color mask") };
     assert_eq!(v[..3], [100, 80, 60]);
 }
+
+#[test]
+fn camera_raw_applies_grain_and_undoes_it_with_one_step() {
+    let mut h = raw_workspace("raw_grain");
+    h.state_mut().camera_raw.as_mut().unwrap().grain[0] = 60;
+    steps(&mut h);
+    let mut expected = h.state().engine.active.as_ref().unwrap().layers[0].clone();
+    let before = expected.pixels.clone();
+    crate::filters::Filter::Grain(60, 25, 50).apply(&mut expected);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let pixels = |h: &App| h.state().engine.active.as_ref().unwrap().layers[0].pixels.clone();
+    assert!(expected.pixels != before && pixels(&h) == expected.pixels);
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert!(pixels(&h) == before);
+}
