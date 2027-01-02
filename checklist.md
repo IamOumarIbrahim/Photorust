@@ -87,7 +87,7 @@ Where an item extends one above, it adds what the new screen shows.
 ## Batch 7: screens 100 to 126 (2025 videos)
 - [ ] Save format options: JPEG quality and progressive (105); JPEG XL and AVIF (102, 104); format list (103) Update 0.42.0: JPEG quality and progressive done in Export As. 0.51.0: format list done; AVIF and JPEG XL missing.
 - [x] Documents tiled side by side (106)
-- [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw)
+- [ ] Camera Raw masks: subject, sky, background, brush, linear and radial gradient (107 to 109; extends Camera Raw) 0.56.0: linear and radial gradient masks (Filter > Camera Raw Mask); subject, sky, background and brush missing.
 - [x] Character panel: leading, kerning, tracking, scale, baseline, style buttons (110, verify)
 - [x] Filter > Blur submenu and Gaussian Blur dialog with preview box and radius (111, 112, verify)
 - [x] Floating bar menu: hide, reset position, pin (115)

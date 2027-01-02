@@ -34,6 +34,7 @@ impl PhotoRustApp {
             self.filter_item(ui, CameraRaw([0; 12]), "");
             self.filter_item(ui, CameraRawMix([0; 4], [[0; 3]; 8]), "");
             self.filter_item(ui, CameraRawGlow([50, 30, 50, 0, 0, 0]), "");
+            self.filter_item(ui, CameraRawMask([0, 50, 0, 50, 100, 50, 0, -50, 0, 0, 0]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();
                 self.start_liquify();
@@ -428,6 +429,33 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             }
             ui.add(egui::Slider::new(warmth, -100..=100).text("Warmth"));
             ui.add_enabled(*motion == 1, egui::Slider::new(direction, -180..=180).suffix("°").text("Direction"));
+        }
+        Filter::CameraRawMask(v) => {
+            let shape = v[0];
+            ui.horizontal(|ui| {
+                ui.label("Mask");
+                ui.selectable_value(&mut v[0], 0, "Linear");
+                ui.selectable_value(&mut v[0], 1, "Radial");
+            });
+            if v[0] != shape {
+                // Points that suit the new shape: top to bottom, or a middle ellipse.
+                let points = if v[0] == 0 { [50, 0, 50, 100] } else { [25, 25, 75, 75] };
+                v[1..5].copy_from_slice(&points);
+            }
+            let mut inverted = v[6] == 1;
+            ui.checkbox(&mut inverted, "Invert");
+            v[6] = i16::from(inverted);
+            let radial = v[0] == 1;
+            let mut edited = Filter::CameraRawMask(*v);
+            for (i, (name, value, low, high)) in edited.fields().into_iter().enumerate() {
+                // Shape and Invert have their own controls above.
+                if i != 0 && i != 6 {
+                    ui.add_enabled(i != 5 || radial, egui::Slider::new(value, low..=high).text(name));
+                }
+            }
+            if let Filter::CameraRawMask(values) = edited {
+                *v = values;
+            }
         }
         Filter::CameraRawMix(curve, mixer) => {
             ui.strong("Curve");

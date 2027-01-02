@@ -1424,3 +1424,43 @@ fn glow_takes_only_light_inside_its_range_and_can_be_warm() {
     let layer = ids(&mut s)[0].clone();
     err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawGlow":[101,10,20,0,0,0]}}));
 }
+
+// shape, x0, y0, x1, y1, feather, invert, exposure, contrast, temperature, saturation
+fn masked(name: &str, mask: [i16; 11]) -> (std::path::PathBuf, Session) {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let layer = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawMask":mask}}));
+    (dir, s)
+}
+
+#[test]
+fn a_linear_mask_is_full_before_its_start_and_gone_after_its_end() {
+    let (dir, mut s) = masked("masklin", [0, 25, 50, 75, 50, 0, 0, 100, 0, 0, 0]);
+    let full = pixel(&mut s, &dir, 2, 16)[0];
+    assert!(full > 140, "{full}");
+    assert_eq!(pixel(&mut s, &dir, 14, 2)[0], full);
+    let middle = pixel(&mut s, &dir, 32, 16)[0];
+    assert!(middle > 100 && middle < full, "{middle}");
+    assert_eq!(pixel(&mut s, &dir, 60, 16), [100, 100, 100, 255]);
+}
+
+#[test]
+fn a_radial_mask_changes_its_inside_or_when_inverted_its_outside() {
+    let (dir, mut s) = masked("maskrad", [1, 25, 25, 75, 75, 0, 0, 100, 0, 0, 0]);
+    assert!(pixel(&mut s, &dir, 32, 16)[0] > 140);
+    assert_eq!(pixel(&mut s, &dir, 2, 2)[0], 100);
+    let (dir, mut s) = masked("maskradout", [1, 25, 25, 75, 75, 0, 1, 100, 0, 0, 0]);
+    assert_eq!(pixel(&mut s, &dir, 32, 16)[0], 100);
+    assert!(pixel(&mut s, &dir, 2, 2)[0] > 140);
+}
+
+#[test]
+fn a_mask_with_no_size_or_a_value_out_of_range_is_refused() {
+    let (_dir, mut s) = masked("maskbad", [0, 0, 0, 100, 0, 0, 0, 0, 0, 0, 0]);
+    let layer = ids(&mut s)[0].clone();
+    for bad in [[0, 50, 50, 50, 50, 0, 0, 100, 0, 0, 0], [1, 25, 25, 25, 75, 0, 0, 100, 0, 0, 0], [2, 0, 0, 100, 100, 0, 0, 0, 0, 0, 0], [0, 0, 0, 101, 0, 0, 0, 0, 0, 0, 0]] {
+        err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawMask":bad}}));
+    }
+}

@@ -66,6 +66,10 @@ pub enum Filter {
     /// Amount, range and spread (0 to 100), warmth (-100 to 100), direction in
     /// degrees, and 0 for Bloom or 1 for Motion.
     CameraRawGlow([i16; 6]),
+    /// A local adjustment. Shape (0 linear, 1 radial), two points in percent of
+    /// the layer, feather, invert, then exposure, contrast, temperature and
+    /// saturation.
+    CameraRawMask([i16; 11]),
 }
 
 /// Replaces the layer, whose corner is `at` on the canvas, with the gradient.
@@ -249,6 +253,7 @@ impl Filter {
             Filter::CameraRaw(_) => "Camera Raw",
             Filter::CameraRawMix(..) => "Camera Raw Curve and Mixer",
             Filter::CameraRawGlow(_) => "Camera Raw Glow",
+            Filter::CameraRawMask(_) => "Camera Raw Mask",
         }
     }
 
@@ -263,7 +268,7 @@ impl Filter {
     }
 
     pub fn has_dialog(self) -> bool {
-        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..) | Filter::CameraRawGlow(_))
+        self.setting().is_some() || !self.clone().fields().is_empty() || matches!(self, Filter::Levels(..) | Filter::LevelsOut(..) | Filter::Curves(_) | Filter::HueSaturation(..) | Filter::MinimumShaped(..) | Filter::GradientFill(..) | Filter::GradientRamp(_) | Filter::PhotoFilterColor(..) | Filter::CameraRawMix(..) | Filter::CameraRawGlow(_) | Filter::CameraRawMask(_))
     }
 
     /// The sliders of the adjustments that are plain numbers: name, value, lowest, highest.
@@ -286,6 +291,10 @@ impl Filter {
                     _ => (-100, 100),
                 };
                 names.into_iter().zip(v.iter_mut()).enumerate().map(|(i, (n, v))| (n, v, range(i).0, range(i).1)).collect()
+            }
+            Filter::CameraRawMask(v) => {
+                let names = [("Shape", 0, 1), ("Start X %", 0, 100), ("Start Y %", 0, 100), ("End X %", 0, 100), ("End Y %", 0, 100), ("Feather", 0, 100), ("Invert", 0, 1), ("Exposure ×100", -500, 500), ("Contrast", -100, 100), ("Temperature", -100, 100), ("Saturation", -100, 100)];
+                names.into_iter().zip(v.iter_mut()).map(|((n, low, high), v)| (n, v, low, high)).collect()
             }
             Filter::BlackWhiteMix(m) | Filter::BlackWhiteTint(m, _) => ["Reds", "Yellows", "Greens", "Cyans", "Blues", "Magentas"].into_iter().zip(m.iter_mut()).map(|(n, v)| (n, v, -200, 300)).collect(),
             _ => Vec::new(),
@@ -604,6 +613,7 @@ impl Filter {
             }
             Filter::CameraRawMix(curve, mixer) => grade(layer, curve, mixer),
             Filter::CameraRawGlow(v) => glow(layer, v),
+            Filter::CameraRawMask(v) => local(layer, v),
             Filter::Invert => each_rgb(layer, |_, _, v| 255.0 - v),
             Filter::Desaturate => {
                 for p in layer.pixels.chunks_exact_mut(4) {
@@ -635,6 +645,32 @@ impl Filter {
             }
         }
     }
+}
+
+/// Blends the adjusted layer over itself by the strength of a gradient mask.
+fn local(layer: &mut Layer, [shape, x0, y0, x1, y1, feather, invert, exposure, contrast, temperature, saturation]: [i16; 11]) {
+    let mut changed = layer.clone();
+    Filter::Vibrance(temperature, 0, 0, saturation).apply(&mut changed);
+    Filter::Light(exposure, contrast, 0, 0, 0, 0).apply(&mut changed);
+    let w = layer.width as usize;
+    let size = (layer.width as f32, layer.height as f32);
+    let (ax, ay) = (f32::from(x0) / 100.0 * size.0, f32::from(y0) / 100.0 * size.1);
+    let (bx, by) = (f32::from(x1) / 100.0 * size.0, f32::from(y1) / 100.0 * size.1);
+    let soft = f32::from(feather) / 100.0;
+    each_rgb(layer, |i, c, v| {
+        let (x, y) = ((i % w) as f32 + 0.5, (i / w) as f32 + 0.5);
+        let strength = if shape == 0 {
+            let (dx, dy) = (bx - ax, by - ay);
+            1.0 - (((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0)
+        } else {
+            // An ellipse that fills the box between the two points.
+            let (rx, ry) = ((bx - ax) / 2.0, (by - ay) / 2.0);
+            let r = ((x - ax - rx) / rx).hypot((y - ay - ry) / ry);
+            if r >= 1.0 { 0.0 } else { ((1.0 - r) / soft.max(f32::EPSILON)).min(1.0) }
+        };
+        let strength = if invert == 1 { 1.0 - strength } else { strength };
+        v + (f32::from(changed.pixels[i * 4 + c]) - v) * strength
+    });
 }
 
 /// The inputs that the five curve points sit on.

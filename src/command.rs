@@ -745,6 +745,10 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
         Filter::CameraRawGlow([amount, range, spread, warmth, direction, motion]) => {
             [amount, range, spread].iter().all(|v| (0..=100).contains(v)) && (-100..=100).contains(&warmth) && (-180..=180).contains(&direction) && (0..=1).contains(&motion)
         }
+        Filter::CameraRawMask([shape, x0, y0, x1, y1, ..]) => {
+            // A linear mask needs two points; an ellipse needs width and height.
+            if shape == 0 { (x0, y0) != (x1, y1) } else { x0 != x1 && y0 != y1 }
+        }
         Filter::CameraRawMix(curve, mixer) => curve.iter().chain(mixer.iter().flatten()).all(|v| (-100..=100).contains(v)),
         _ => true,
     };
