@@ -508,6 +508,24 @@ pub struct PhotoRustApp {
     allow_close: bool,
 }
 
+/// The colors of the Swatches panel and the color picker.
+pub(super) const PALETTE: &[[u8; 4]] = &[
+    [0, 0, 0, 255],
+    [64, 64, 64, 255],
+    [128, 128, 128, 255],
+    [192, 192, 192, 255],
+    [255, 255, 255, 255],
+    [239, 68, 68, 255],
+    [249, 115, 22, 255],
+    [234, 179, 8, 255],
+    [34, 197, 94, 255],
+    [20, 184, 166, 255],
+    [59, 130, 246, 255],
+    [99, 102, 241, 255],
+    [168, 85, 247, 255],
+    [236, 72, 153, 255],
+];
+
 impl PhotoRustApp {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         let engine = RustEngine::with_defaults();
@@ -2381,7 +2399,7 @@ impl PhotoRustApp {
         ui.add_space(12.0);
         self.rail_swatches(ui);
         ui.add_space(8.0);
-        if ui.button("Add image").on_hover_text("Add an image from this device as a layer").clicked() {
+        if ui.add(egui::Button::new(RichText::new("Add image").size(10.5)).wrap_mode(egui::TextWrapMode::Extend)).on_hover_text("Add an image from this device as a layer").clicked() {
             self.open_native_file_dialog(FileDialogKind::Import);
         }
     }
@@ -2618,25 +2636,9 @@ impl PhotoRustApp {
                     &mut self.fg_color
                 };
 
-                        let palette: &[[u8; 4]] = &[
-                            [0, 0, 0, 255],
-                            [64, 64, 64, 255],
-                            [128, 128, 128, 255],
-                            [192, 192, 192, 255],
-                            [255, 255, 255, 255],
-                            [239, 68, 68, 255],
-                            [249, 115, 22, 255],
-                            [234, 179, 8, 255],
-                            [34, 197, 94, 255],
-                            [20, 184, 166, 255],
-                            [59, 130, 246, 255],
-                            [99, 102, 241, 255],
-                            [168, 85, 247, 255],
-                            [236, 72, 153, 255],
-                        ];
                         ui.horizontal_wrapped(|ui| {
                             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
-                            for &c in palette {
+                            for &c in PALETTE {
                                 let color = Color32::from_rgba_unmultiplied(c[0], c[1], c[2], 255);
                                 let (rect, sw_resp) =
                                     ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());

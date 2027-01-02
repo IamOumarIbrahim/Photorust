@@ -34,6 +34,14 @@ fn gradient(p: &egui::Painter, r: Rect, nx: u32, ny: u32, at: impl Fn(f32, f32) 
     p.add(mesh);
 }
 
+/// Cyan, magenta, yellow and black in percent.
+fn cmyk(rgb: [u8; 3]) -> [u8; 4] {
+    let [r, g, b] = rgb.map(|v| f32::from(v) / 255.0);
+    let light = r.max(g).max(b);
+    let ink = |v: f32| if light == 0.0 { 0.0 } else { (light - v) / light };
+    [ink(r), ink(g), ink(b), 1.0 - light].map(|v| (v * 100.0).round() as u8)
+}
+
 impl PhotoRustApp {
     pub(super) fn open_color_picker(&mut self, background: bool) {
         let current = if background { self.bg_color } else { self.fg_color };
@@ -75,12 +83,12 @@ impl PhotoRustApp {
                     ui.set_width(170.0);
                     ui.horizontal(|ui| {
                         ui.vertical(|ui| {
-                            ui.label("new");
+                            ui.label("New");
                             let (sw, _) = ui.allocate_exact_size(Vec2::new(60.0, 64.0), Sense::hover());
                             let (top, bottom) = sw.split_top_bottom_at_fraction(0.5);
                             ui.painter().rect_filled(top, 0.0, rgb(c.hsv));
                             ui.painter().rect_filled(bottom, 0.0, Color32::from_rgb(c.current[0], c.current[1], c.current[2]));
-                            ui.label("current");
+                            ui.label("Current");
                         });
                         ui.vertical(|ui| {
                             let pill = |text: &str| egui::Button::new(text).corner_radius(12).min_size(Vec2::new(92.0, 24.0));
@@ -117,7 +125,22 @@ impl PhotoRustApp {
                         }
                         ui.end_row();
                     });
+                    // A plain conversion, without a printer profile.
+                    let [c_, m, y, k] = cmyk(c.hsv.to_srgb());
+                    ui.label(format!("C {c_}%  M {m}%  Y {y}%  K {k}%"));
                 });
+            });
+            ui.horizontal_wrapped(|ui| {
+                ui.set_max_width(460.0);
+                ui.spacing_mut().item_spacing = Vec2::splat(3.0);
+                for &[r, g, b, _] in crate::gui::PALETTE {
+                    let (rect, swatch) = ui.allocate_exact_size(Vec2::splat(16.0), Sense::click());
+                    ui.painter().rect_filled(rect, 0.0, Color32::from_rgb(r, g, b));
+                    ui.painter().rect_stroke(rect, 0.0, Stroke::new(1.0_f32, Color32::from_gray(140)), StrokeKind::Inside);
+                    if swatch.clicked() {
+                        c.hsv = Hsva::from_srgb([r, g, b]);
+                    }
+                }
             });
             if c.hsv != before {
                 let [r, g, b] = c.hsv.to_srgb();
@@ -133,5 +156,18 @@ impl PhotoRustApp {
         } else if !cancel {
             self.color_picker = Some(c);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::cmyk;
+
+    #[test]
+    fn test_cmyk_of_black_white_and_primaries_is_exact() {
+        assert_eq!(cmyk([0, 0, 0]), [0, 0, 0, 100]);
+        assert_eq!(cmyk([255, 255, 255]), [0, 0, 0, 0]);
+        assert_eq!(cmyk([255, 0, 0]), [0, 100, 100, 0]);
+        assert_eq!(cmyk([0, 0, 128]), [100, 100, 0, 50]);
     }
 }

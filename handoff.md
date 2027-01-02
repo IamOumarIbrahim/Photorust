@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.63.0. Camera Raw rows have the name above, value right and a full-width slider; Exposure shows as a decimal; wider histogram; the brush trace has round ends. Brush replay from Actions is tested. The color range mask is in git stash, waiting for the user's OK to correct one expected value in its command test.
+Latest: 0.64.0. Color picker has CMYK readout (plain conversion), a swatch row and New/Current labels; Layers Panel Options is a menu icon; Add image no longer wraps. Gaussian Blur, Levels, picker and main window compared with refs 112, 173, 03, 02. Missing: Levels presets and eyedroppers, Add to Swatches, HSB radio modes. Color range mask still in git stash awaiting the test OK.
+
+Before that: 0.63.0. Camera Raw rows have the name above, value right and a full-width slider; Exposure shows as a decimal; wider histogram; the brush trace has round ends. Brush replay from Actions is tested. The color range mask is in git stash, waiting for the user's OK to correct one expected value in its command test.
 
 Before that: 0.62.0. Camera Raw has one brush mask (src/brush_mask.rs, command brush_adjust, Actions Step::BrushAdjust): paint and erase on the preview with exposure, contrast, temperature, saturation. No zoom in the workspace, brush size by slider only. Not tried by hand.
 

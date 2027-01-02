@@ -327,7 +327,7 @@ impl PhotoRustApp {
 
     fn panel_options(&mut self, ui: &mut egui::Ui) {
         let before = (self.layout.thumbnail_size, self.layout.thumbnail_layer_bounds);
-        ui.menu_button("Panel Options", |ui| {
+        let menu = ui.menu_button("     ", |ui| {
             ui.label("Thumbnail Size");
             for (name, size) in [("None", 0), ("Small", 24), ("Medium", 36), ("Large", 56)] {
                 ui.radio_value(&mut self.layout.thumbnail_size, size, name);
@@ -337,6 +337,14 @@ impl PhotoRustApp {
             ui.radio_value(&mut self.layout.thumbnail_layer_bounds, true, "Layer Bounds");
             ui.radio_value(&mut self.layout.thumbnail_layer_bounds, false, "Entire Document");
         });
+        // Drawn as lines, because the font has no menu glyph.
+        let (middle, ink) = (menu.response.rect.center(), ui.visuals().text_color());
+        for dy in [-4.0, 0.0, 4.0] {
+            ui.painter().hline(middle.x - 6.0..=middle.x + 6.0, middle.y + dy, egui::Stroke::new(1.5_f32, ink));
+        }
+        // Named for screen readers and tests.
+        menu.response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, "Panel Options"));
+        menu.response.on_hover_text("Panel Options");
         if before != (self.layout.thumbnail_size, self.layout.thumbnail_layer_bounds) {
             self.thumbs.clear();
             if let Err(e) = self.engine.config_store.save_layout_config(&self.layout) {
