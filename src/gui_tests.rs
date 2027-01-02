@@ -2669,3 +2669,18 @@ fn camera_raw_masks_are_added_deleted_and_all_applied() {
     }
     assert_eq!(first_pixel(&h), expected.get_pixel(0, 0));
 }
+
+#[test]
+fn painting_on_the_preview_adjusts_only_that_part() {
+    let mut h = raw_workspace("raw_brush");
+    let raw = h.state_mut().camera_raw.as_mut().unwrap();
+    raw.painting = true;
+    raw.brush.exposure = 100;
+    steps(&mut h);
+    drag_preview(&mut h, (0.2, 0.25), (0.8, 0.25));
+    assert_eq!(h.state().camera_raw.as_ref().unwrap().brush.strokes.len(), 1);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let layer = &h.state().engine.active.as_ref().unwrap().layers[0];
+    assert!(layer.get_pixel(layer.width / 2, layer.height / 4)[0] > 140);
+    assert_eq!(layer.get_pixel(layer.width / 2, layer.height * 3 / 4), [100, 80, 60, 255]);
+}

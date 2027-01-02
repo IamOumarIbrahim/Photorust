@@ -657,7 +657,7 @@ impl Filter {
 }
 
 /// Blends the adjusted layer over itself. `strength` gets the pixel's index.
-fn blend_adjusted(layer: &mut Layer, [exposure, contrast, temperature, saturation]: [i16; 4], strength: impl Fn(usize, &[u8]) -> f32) {
+pub(crate) fn blend_adjusted(layer: &mut Layer, [exposure, contrast, temperature, saturation]: [i16; 4], strength: impl Fn(usize, &[u8]) -> f32) {
     let original = layer.pixels.clone();
     let mut changed = layer.clone();
     Filter::Vibrance(temperature, 0, 0, saturation).apply(&mut changed);

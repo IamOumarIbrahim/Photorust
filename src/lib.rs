@@ -1,5 +1,6 @@
 pub mod actions;
 pub mod brush;
+pub mod brush_mask;
 pub mod liquify;
 pub mod lut;
 pub mod pattern;

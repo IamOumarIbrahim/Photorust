@@ -1496,3 +1496,39 @@ fn a_range_mask_with_its_ends_crossed_is_refused() {
     let layer = ids(&mut s)[0].clone();
     err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawRange":[60,30,0,0,100,0,0,0]}}));
 }
+
+/// Paints on mid gray (64 by 32). Points and size are percent of the layer.
+fn brushed(name: &str, strokes: Value) -> (std::path::PathBuf, Session) {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let layer = ids(&mut s)[0].clone();
+    let mask = json!({"strokes":strokes,"exposure":100,"contrast":0,"temperature":0,"saturation":0});
+    ok(&mut s, json!({"cmd":"brush_adjust","layer":layer,"mask":mask}));
+    (dir, s)
+}
+
+#[test]
+fn a_brush_mask_changes_only_what_was_painted_and_erasing_takes_it_back() {
+    let paint = json!({"points":[[25,50],[75,50]],"size":25,"erase":false});
+    let (dir, mut s) = brushed("brushon", json!([paint]));
+    assert!(pixel(&mut s, &dir, 32, 16)[0] > 140);
+    assert_eq!(pixel(&mut s, &dir, 32, 2), [100, 100, 100, 255]);
+    let (dir, mut s) = brushed("brusherase", json!([paint, {"points":[[50,50]],"size":25,"erase":true}]));
+    assert_eq!(pixel(&mut s, &dir, 32, 16), [100, 100, 100, 255]);
+    assert!(pixel(&mut s, &dir, 18, 16)[0] > 140);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 18, 16)[0], 100);
+}
+
+#[test]
+fn a_brush_mask_with_no_stroke_or_a_value_out_of_range_is_refused() {
+    let dir = temp("brushbad");
+    let mut s = session(&dir);
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let layer = ids(&mut s)[0].clone();
+    let good = json!({"points":[[50,50]],"size":10,"erase":false});
+    for (strokes, exposure) in [(json!([]), 0), (json!([{"points":[],"size":10,"erase":false}]), 0), (json!([{"points":[[50,50]],"size":0,"erase":false}]), 0), (json!([{"points":[[50,101]],"size":10,"erase":false}]), 0), (json!([good]), 501)] {
+        err(&mut s, json!({"cmd":"brush_adjust","layer":layer,"mask":{"strokes":strokes,"exposure":exposure,"contrast":0,"temperature":0,"saturation":0}}));
+    }
+}

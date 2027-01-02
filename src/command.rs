@@ -55,6 +55,8 @@ pub enum Command {
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool, #[serde(default)] sample_all: bool, #[serde(default)] enhance_edge: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// A painted Camera Raw mask with its adjustments.
+    BrushAdjust { layer: String, mask: crate::brush_mask::BrushMask },
     /// Liquify brush strokes on the active layer.
     Liquify { strokes: Vec<crate::liquify::Stroke> },
     /// Bends the active layer so that what is under each pin's first point
@@ -324,6 +326,13 @@ impl Session {
                 let size = (a.meta.width as usize, a.meta.height as usize);
                 let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
                 a.selection = Some(found.ok_or("No subject stands out in that box")?);
+            }
+            Command::BrushAdjust { layer, mask } => {
+                if !mask.is_valid() {
+                    return Err("The brush mask needs a stroke and values in range".to_string());
+                }
+                self.select(&layer)?;
+                self.engine.brush_adjust(&mask).map_err(text)?;
             }
             Command::Liquify { strokes } => {
                 if strokes.iter().all(|s| s.points.is_empty()) {

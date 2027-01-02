@@ -2,6 +2,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Sense, Vec2};
 
 use super::PhotoRustApp;
+use crate::brush_mask::{BrushMask, Stroke};
 use crate::canvas::Layer;
 use crate::filters::Filter;
 
@@ -13,6 +14,12 @@ const GLOW_OFF: [i16; 6] = [0, 30, 50, 0, 0, 0];
 /// New masks: placed, but with every adjustment at zero.
 pub(super) const GRADIENT: Filter = Filter::CameraRawMask([0, 50, 0, 50, 100, 50, 0, 0, 0, 0, 0]);
 const RANGE: Filter = Filter::CameraRawRange([70, 100, 20, 0, 0, 0, 0, 0]);
+
+#[derive(Clone, PartialEq)]
+enum Edit {
+    Filter(Filter),
+    Brush(BrushMask),
+}
 
 pub(super) struct Workspace {
     /// The layer, shrunk for the preview.
@@ -27,16 +34,23 @@ pub(super) struct Workspace {
     pub(super) current: usize,
     /// Where the preview picture was drawn.
     pub(super) placed: Rect,
+    pub(super) brush: BrushMask,
+    /// Dragging on the preview paints the brush mask.
+    pub(super) painting: bool,
+    erasing: bool,
+    brush_size: f32,
+    /// A stroke is being drawn.
+    stroking: bool,
     /// The fixed end of a drag on the preview, and whether the start is moving.
     drag: Option<(Pos2, bool)>,
     /// Show the layer as it was.
     before: bool,
-    shown: Option<(Vec<Filter>, Layer, egui::TextureHandle)>,
+    shown: Option<(Vec<Edit>, Layer, egui::TextureHandle)>,
 }
 
 impl Workspace {
     /// The edits that change something, in the order they are applied.
-    fn filters(&self) -> Vec<Filter> {
+    fn edits(&self) -> Vec<Edit> {
         let mut out = Vec::new();
         if self.basic != [0; 12] {
             out.push(Filter::CameraRaw(self.basic));
@@ -56,8 +70,12 @@ impl Workspace {
                 _ => {}
             }
         }
+        let mut out: Vec<Edit> = out.into_iter().map(Edit::Filter).collect();
+        if self.brush.changes() {
+            out.push(Edit::Brush(self.brush.clone()));
+        }
         if self.glow[0] > 0 {
-            out.push(Filter::CameraRawGlow(self.glow));
+            out.push(Edit::Filter(Filter::CameraRawGlow(self.glow)));
         }
         out
     }
@@ -81,7 +99,7 @@ impl PhotoRustApp {
                 (source.width, source.height) = (shrink(layer.width), shrink(layer.height));
             }
         }
-        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, drag: None, before: false, shown: None });
+        self.camera_raw = Some(Workspace { source, basic: [0; 12], curve: [0; 4], mixer: [[0; 3]; 8], glow: GLOW_OFF, masks: Vec::new(), current: 0, placed: Rect::NOTHING, drag: None, before: false, shown: None, brush: BrushMask::default(), painting: false, erasing: false, brush_size: 10.0, stroking: false });
     }
 
     pub(super) fn render_camera_raw(&mut self, ctx: &egui::Context) {
@@ -96,18 +114,23 @@ impl PhotoRustApp {
             ui.vertical_centered(|ui| ui.strong("Camera Raw"));
             ui.separator();
             // Worked out again once the slider is let go, to keep dragging smooth.
-            let wanted = if w.before { Vec::new() } else { w.filters() };
+            let wanted = if w.before { Vec::new() } else { w.edits() };
             if w.shown.as_ref().is_none_or(|(made, ..)| *made != wanted && !ctx.input(|i| i.pointer.any_down())) {
                 let mut picture = w.source.clone();
-                for filter in &wanted {
-                    filter.apply(&mut picture);
+                for edit in &wanted {
+                    match edit {
+                        Edit::Filter(filter) => filter.apply(&mut picture),
+                        Edit::Brush(mask) => mask.apply(&mut picture),
+                    }
                 }
                 let image = egui::ColorImage::from_rgba_unmultiplied([picture.width as usize, picture.height as usize], &picture.pixels);
                 let texture = ui.ctx().load_texture("camera-raw", image, egui::TextureOptions::LINEAR);
                 w.shown = Some((wanted, picture, texture));
                 ui.ctx().request_repaint();
             }
-            let Some((_, picture, texture)) = &w.shown else { return };
+            // Held aside while the controls change the workspace.
+            let Some(shown) = w.shown.take() else { return };
+            let (_, picture, texture) = &shown;
             let height = (room.y - 60.0).max(200.0);
             ui.horizontal_top(|ui| {
                 let (area, response) = ui.allocate_exact_size(Vec2::new((room.x - 340.0).max(100.0), height), Sense::click_and_drag());
@@ -117,7 +140,10 @@ impl PhotoRustApp {
                 ui.painter().rect_filled(area, 0.0, Color32::from_gray(30));
                 ui.painter().image(texture.id(), placed, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
                 w.placed = placed;
-                if let Some(Filter::CameraRawMask(v)) = w.masks.get_mut(w.current) {
+                if w.painting {
+                    w.paint(&response, placed);
+                    w.show_strokes(&ui.painter_at(area), placed);
+                } else if let Some(Filter::CameraRawMask(v)) = w.masks.get_mut(w.current) {
                     place(ui, &response, placed, &mut w.drag, v);
                     outline(&ui.painter_at(area), placed, v);
                 }
@@ -173,6 +199,18 @@ impl PhotoRustApp {
                                 }
                             }
                         });
+                        ui.collapsing("Brush", |ui| {
+                            ui.checkbox(&mut w.painting, "Paint on the picture");
+                            ui.checkbox(&mut w.erasing, "Erase");
+                            ui.add(egui::Slider::new(&mut w.brush_size, 1.0..=100.0).suffix("%").text("Size"));
+                            ui.add(egui::Slider::new(&mut w.brush.exposure, -500..=500).text("Exposure ×100"));
+                            for (name, value) in [("Contrast", &mut w.brush.contrast), ("Temperature", &mut w.brush.temperature), ("Saturation", &mut w.brush.saturation)] {
+                                ui.add(egui::Slider::new(value, -100..=100).text(name));
+                            }
+                            if ui.button("Clear Brush").clicked() {
+                                w.brush.strokes.clear();
+                            }
+                        });
                         ui.collapsing("Glow", |ui| {
                             let mut glow = Filter::CameraRawGlow(w.glow);
                             super::filter_menu::adjustment_controls(ui, &mut glow);
@@ -188,27 +226,71 @@ impl PhotoRustApp {
                     });
                 });
             });
+            w.shown = Some(shown);
         });
         if ok {
-            self.apply_camera_raw(&w.filters());
+            self.apply_camera_raw(&w.edits());
         } else if !cancel {
             self.camera_raw = Some(w);
         }
     }
 
     /// Each edit is recorded by Actions on its own; together they are one undo step.
-    fn apply_camera_raw(&mut self, filters: &[Filter]) {
-        if filters.is_empty() {
+    fn apply_camera_raw(&mut self, edits: &[Edit]) {
+        if edits.is_empty() {
             return;
         }
         self.engine.begin_task();
-        let done = filters.iter().try_for_each(|&f| self.engine.apply_filter(f));
+        let done = edits.iter().try_for_each(|edit| match edit {
+            Edit::Filter(f) => self.engine.apply_filter(*f),
+            Edit::Brush(mask) => self.engine.brush_adjust(mask),
+        });
         self.engine.end_task("Camera Raw");
         match done {
             Ok(()) => self.set_status("Camera Raw applied", false),
             Err(e) => self.set_status(e.to_string(), true),
         }
         self.force_full_upload = true;
+    }
+}
+
+impl Workspace {
+    /// Adds the pointer's path to the brush mask while the button is down.
+    fn paint(&mut self, response: &egui::Response, placed: Rect) {
+        if !response.is_pointer_button_down_on() && !response.drag_stopped() {
+            self.stroking = false;
+            return;
+        }
+        let Some(at) = response.interact_pointer_pos() else { return };
+        let p = (at - placed.min) / placed.size() * 100.0;
+        let point = (p.x.clamp(0.0, 100.0), p.y.clamp(0.0, 100.0));
+        if !self.stroking {
+            if !placed.contains(at) {
+                return;
+            }
+            self.brush.strokes.push(Stroke { points: Vec::new(), size: self.brush_size, erase: self.erasing });
+            self.stroking = true;
+        }
+        if let Some(stroke) = self.brush.strokes.last_mut()
+            && stroke.points.last() != Some(&point)
+        {
+            stroke.points.push(point);
+        }
+        self.stroking = response.is_pointer_button_down_on();
+    }
+
+    /// A faint red trace of what was painted; erasing strokes are gray.
+    fn show_strokes(&self, painter: &egui::Painter, placed: Rect) {
+        for stroke in &self.brush.strokes {
+            let width = stroke.size / 100.0 * placed.width().max(placed.height());
+            let color = if stroke.erase { Color32::from_rgba_unmultiplied(128, 128, 128, 70) } else { Color32::from_rgba_unmultiplied(255, 40, 40, 70) };
+            let points: Vec<Pos2> = stroke.points.iter().map(|p| placed.min + placed.size() * Vec2::new(p.0, p.1) / 100.0).collect();
+            if let [only] = points[..] {
+                painter.circle_filled(only, width / 2.0, color);
+            } else {
+                painter.add(egui::Shape::line(points, egui::Stroke::new(width, color)));
+            }
+        }
     }
 }
 

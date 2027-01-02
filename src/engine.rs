@@ -1527,6 +1527,18 @@ impl RustEngine {
         Ok(())
     }
 
+    pub(crate) fn brush_adjust_now(&mut self, mask: &crate::brush_mask::BrushMask) -> Result<()> {
+        self.ensure_paintable()?;
+        self.push_undo_snapshot("Camera Raw Brush");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(layer) = active.current_layer_mut() {
+            mask.apply(layer);
+            active.clip_to_selection(None);
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
     /// Shows `filter` on layer `idx`, starting from `original` and without an undo step.
     /// `None` puts the original back.
     pub fn preview_filter(&mut self, idx: usize, original: &[u8], filter: Option<crate::filters::Filter>) {

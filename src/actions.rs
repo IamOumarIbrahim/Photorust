@@ -7,6 +7,7 @@ use crate::style::BlendMode;
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub enum Step {
     Filter(Filter),
+    BrushAdjust(crate::brush_mask::BrushMask),
     Adjustment(Filter),
     ImageSize(u32, u32),
     CanvasSize(u32, u32, (u8, u8), [u8; 4]),
@@ -36,6 +37,7 @@ impl Step {
     pub fn label(&self) -> String {
         match self {
             Step::Filter(f) => f.label().to_string(),
+            Step::BrushAdjust(_) => "Camera Raw Brush".to_string(),
             Step::Adjustment(f) => format!("New {} layer", f.label()),
             Step::ImageSize(w, h) => format!("Image Size {w} x {h}"),
             Step::CanvasSize(w, h, ..) => format!("Canvas Size {w} x {h}"),
@@ -131,6 +133,7 @@ impl RustEngine {
         for step in steps {
             match step {
                 Step::Filter(f) => self.apply_filter(f),
+                Step::BrushAdjust(mask) => self.brush_adjust(&mask),
                 Step::Adjustment(f) => self.add_adjustment_layer(f),
                 Step::ImageSize(w, h) => self.resize_image(w, h),
                 Step::CanvasSize(w, h, anchor, fill) => self.resize_canvas(w, h, anchor, fill),
@@ -163,6 +166,10 @@ impl RustEngine {
 impl RustEngine {
     pub fn apply_filter(&mut self, filter: Filter) -> Result<()> {
         self.recorded(Step::Filter(filter), |e| e.apply_filter_now(filter))
+    }
+
+    pub fn brush_adjust(&mut self, mask: &crate::brush_mask::BrushMask) -> Result<()> {
+        self.recorded(Step::BrushAdjust(mask.clone()), |e| e.brush_adjust_now(mask))
     }
 
     pub fn add_adjustment_layer(&mut self, filter: Filter) -> Result<()> {
