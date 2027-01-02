@@ -31,6 +31,14 @@ impl PhotoRustApp {
     pub(super) fn filter_menu(&mut self, ui: &mut egui::Ui) {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
+            let last = self.engine.last_filter;
+            let name = last.map_or("Last Filter".to_string(), |f| f.label().to_string());
+            if ui.add_enabled(last.is_some(), egui::Button::new(name).shortcut_text("Ctrl+Alt+F")).clicked() {
+                ui.close_menu();
+                let done = self.engine.last_filter_again();
+                self.report(done);
+            }
+            ui.separator();
             self.filter_item(ui, CameraRaw([0; 12]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();

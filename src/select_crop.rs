@@ -490,6 +490,7 @@ impl PhotoRustApp {
                 ui.close_menu();
             }
             self.refine_menu_items(ui);
+            self.channel_menu_items(ui);
             ui.separator();
             if ui.button("Color Range...").clicked() {
                 self.open_refine(true, false);

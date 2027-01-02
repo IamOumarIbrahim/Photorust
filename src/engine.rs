@@ -257,6 +257,8 @@ impl ActiveProject {
 }
 
 pub struct RustEngine {
+    /// What Filter > Last Filter repeats.
+    pub last_filter: Option<crate::filters::Filter>,
     pub projects: ProjectsStore,
     pub config_store: ConfigStore,
     pub config: EngineConfig,
@@ -284,6 +286,7 @@ impl RustEngine {
     pub fn new(projects: ProjectsStore, config_store: ConfigStore) -> Self {
         let config = config_store.read_config().unwrap_or_default();
         let mut engine = Self {
+            last_filter: None,
             projects,
             config_store,
             config,
@@ -1522,6 +1525,9 @@ impl RustEngine {
     pub(crate) fn apply_filter_now(&mut self, filter: crate::filters::Filter) -> Result<()> {
         self.ensure_paintable()?;
         self.push_undo_snapshot("Filter");
+        if filter.in_filter_menu() {
+            self.last_filter = Some(filter);
+        }
         let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
         if let Some(layer) = active.current_layer_mut() {
             filter.apply(layer);

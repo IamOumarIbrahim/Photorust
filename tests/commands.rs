@@ -1698,3 +1698,46 @@ fn motion_blur_smears_along_its_angle_and_auto_color_removes_a_cast() {
         assert!(p[0].abs_diff(p[2]) <= 2, "{p:?}");
     }
 }
+
+#[test]
+fn content_aware_fill_rebuilds_a_large_hole_from_the_pattern_around_it() {
+    let dir = temp("caf");
+    let mut s = session(&dir);
+    ok(&mut s, json!({"cmd":"create","name":"c","width":200,"height":160,"background":[40,90,160,255]}));
+    let bg = ids(&mut s)[0].clone();
+    // Level stripes, 8 px each.
+    for top in (0..160).step_by(16) {
+        select(&mut s, [0, top, 200, top + 8]);
+        ok(&mut s, json!({"cmd":"fill","layer":bg,"color":[220,200,40]}));
+    }
+    // A red blot wider than the Remove tool reaches.
+    red_area(&mut s, &bg, [40, 30, 150, 130]);
+    select(&mut s, [40, 30, 150, 130]);
+    ok(&mut s, json!({"cmd":"content_aware_fill"}));
+    for y in [33, 41, 79, 87, 121] {
+        let want = if y % 16 < 8 { [220, 200, 40, 255] } else { [40, 90, 160, 255] };
+        assert_eq!(pixel(&mut s, &dir, 95, y), want, "row {y}");
+    }
+    assert_eq!(selected(&mut s), Some([40, 30, 150, 130]));
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 95, 79), [255, 0, 0, 255]);
+    ok(&mut s, json!({"cmd":"select_all"}));
+    assert!(err(&mut s, json!({"cmd":"content_aware_fill"})).contains("outside"));
+}
+
+#[test]
+fn last_filter_runs_the_same_filter_again() {
+    let dir = temp("lastfilter");
+    let mut s = session(&dir);
+    new_doc(&mut s);
+    let bg = ids(&mut s)[0].clone();
+    assert!(err(&mut s, json!({"cmd":"last_filter"})).contains("filter"));
+    red_area(&mut s, &bg, [4, 4, 20, 20]);
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":{"BoxBlur":2}}));
+    // An adjustment in between is not a Filter menu filter.
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"Invert"}));
+    ok(&mut s, json!({"cmd":"apply_filter","layer":bg,"filter":"Invert"}));
+    let once = pixel(&mut s, &dir, 2, 12);
+    ok(&mut s, json!({"cmd":"last_filter"}));
+    assert_ne!(pixel(&mut s, &dir, 2, 12), once);
+}

@@ -1625,6 +1625,11 @@ impl PhotoRustApp {
                 return;
             }
         }
+        if ctrl && alt && pressed(egui::Key::F) {
+            let done = self.engine.last_filter_again();
+            self.report(done);
+            return;
+        }
         let direct = [
             (egui::Key::I, false, crate::filters::Filter::Invert),
             (egui::Key::L, false, crate::filters::Filter::Levels(0, 100, 255)),
@@ -1998,6 +2003,12 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.start_fill();
                         }
+                        let selected = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+                        if ui.add_enabled(selected, egui::Button::new("Content-Aware Fill")).clicked() {
+                            ui.close_menu();
+                            let done = self.engine.content_aware_fill();
+                            self.report(done);
+                        }
                         if ui.button("Stroke\u{2026}").clicked() {
                             ui.close_menu();
                             self.start_amount(None);
@@ -2074,6 +2085,8 @@ impl PhotoRustApp {
                             ui.close_menu();
                         }
                         ui.menu_button("Layer Style", |ui| self.layer_style_menu(ui));
+                        self.layer_menu_items(ui);
+                        ui.separator();
                         if ui.button("New Layer").clicked() {
                             ui.close_menu();
                             if self.engine.add_layer(None).is_ok() {

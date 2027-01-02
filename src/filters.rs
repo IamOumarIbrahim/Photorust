@@ -231,6 +231,12 @@ fn with_lightness(color: [u8; 3], light: f32) -> [u8; 3] {
 }
 
 impl Filter {
+    /// Listed in the Filter menu, so Last Filter repeats it.
+    pub fn in_filter_menu(self) -> bool {
+        use Filter::*;
+        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Filter::GaussianBlur(_) => "Gaussian Blur",

@@ -55,6 +55,92 @@ impl PhotoRustApp {
         }
     }
 
+    /// Layer menu entries for masks, adjustment layers, grouping, order and merging.
+    pub(super) fn layer_menu_items(&mut self, ui: &mut egui::Ui) {
+        let mask = self.engine.active.as_ref().and_then(|a| a.current_layer()).is_some_and(|l| l.mask.is_some());
+        let mut done = None;
+        ui.menu_button("New Adjustment Layer", |ui| {
+            use crate::filters::Filter;
+            for f in [Filter::Levels(0, 100, 255), Filter::Curves(crate::filters::CURVE_INPUTS), Filter::HueSaturation(0, 0, 0), Filter::BrightnessContrast(0, 0), Filter::Exposure(0), Filter::ColorBalance(0, 0, 0), Filter::BLACK_WHITE, Filter::PHOTO_FILTER, Filter::Vibrance(0, 0, 0, 0), Filter::Invert] {
+                if ui.button(f.label()).clicked() {
+                    done = Some(self.engine.add_adjustment_layer(f).map(|_| ()));
+                }
+            }
+        });
+        ui.menu_button("Layer Mask", |ui| {
+            if ui.add_enabled(!mask, egui::Button::new("Reveal All")).clicked() {
+                // With nothing selected the new mask shows everything.
+                done = Some(self.engine.deselect().and_then(|()| self.engine.add_mask()));
+            }
+            let some = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+            if ui.add_enabled(!mask && some, egui::Button::new("Reveal Selection")).clicked() {
+                done = Some(self.engine.add_mask());
+            }
+            if ui.add_enabled(mask, egui::Button::new("Delete")).clicked() {
+                done = Some(self.engine.delete_mask());
+            }
+            if ui.add_enabled(mask, egui::Button::new("Invert")).clicked() {
+                done = Some(self.engine.invert_mask());
+            }
+            if ui.add_enabled(mask, egui::Button::new("Enable/Disable")).clicked() {
+                done = Some(self.engine.toggle_mask());
+            }
+        });
+        ui.separator();
+        if ui.button("Group Layers\tCtrl+G").clicked() {
+            done = Some(self.engine.group_active_layer());
+        }
+        if ui.button("Ungroup Layers\tCtrl+Shift+G").clicked() {
+            done = Some(self.engine.ungroup());
+        }
+        if ui.button("Create/Release Clipping Mask\tCtrl+Alt+G").clicked() {
+            done = Some(self.engine.toggle_clipping());
+        }
+        ui.menu_button("Arrange", |ui| {
+            for (label, up, all) in [("Bring to Front", true, true), ("Bring Forward", true, false), ("Send Backward", false, false), ("Send to Back", false, true)] {
+                if ui.button(label).clicked() {
+                    self.arrange_layer(up, all);
+                    ui.close_menu();
+                }
+            }
+        });
+        ui.separator();
+        if ui.button("Merge Down\tCtrl+E").clicked() {
+            done = Some(self.engine.merge_down());
+        }
+        if ui.button("Merge Visible\tCtrl+Shift+E").clicked() {
+            done = Some(self.engine.merge_visible());
+        }
+        if ui.button("Flatten Image").clicked() {
+            done = Some(self.engine.flatten());
+        }
+        if let Some(done) = done {
+            ui.close_menu();
+            self.report(done);
+        }
+    }
+
+    /// Save and Load Selection in the Select menu.
+    pub(super) fn channel_menu_items(&mut self, ui: &mut egui::Ui) {
+        let some = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());
+        if ui.add_enabled(some, egui::Button::new("Save Selection")).clicked() {
+            ui.close_menu();
+            let done = self.engine.save_selection(None).map(|_| ());
+            self.report(done);
+        }
+        let names: Vec<String> = self.engine.active.as_ref().map(|a| a.channels.iter().map(|c| c.name.clone()).collect()).unwrap_or_default();
+        ui.add_enabled_ui(!names.is_empty(), |ui| {
+            ui.menu_button("Load Selection", |ui| {
+                for name in &names {
+                    if ui.button(name).clicked() {
+                        ui.close_menu();
+                        self.engine.load_selection(name);
+                    }
+                }
+            });
+        });
+    }
+
     /// Crop, Trim and Reveal All in the Image menu.
     pub(super) fn canvas_menu_items(&mut self, ui: &mut egui::Ui) {
         let some = self.engine.active.as_ref().is_some_and(|a| a.selection.is_some());

@@ -56,6 +56,9 @@ pub enum Command {
     GrowSelection { #[serde(default)] similar: bool },
     StrokeSelection { width: u32, color: [u8; 3] },
     CropToSelection {},
+    /// Rebuilds the selection on the active layer from the rest of it.
+    ContentAwareFill {},
+    LastFilter {},
     Trim {},
     RevealAll {},
     Deselect {},
@@ -394,6 +397,8 @@ impl Session {
             Command::ModifySelection { how, by } => self.engine.modify_selection(how, by).map_err(text)?,
             Command::GrowSelection { similar } => self.engine.grow_selection(similar).map_err(text)?,
             Command::StrokeSelection { width, color } => self.engine.stroke_selection(width, color).map_err(text)?,
+            Command::ContentAwareFill {} => self.engine.content_aware_fill().map_err(text)?,
+            Command::LastFilter {} => self.engine.last_filter_again().map_err(text)?,
             Command::CropToSelection {} => self.engine.crop_to_selection().map_err(text)?,
             Command::Trim {} => self.engine.trim().map_err(text)?,
             Command::RevealAll {} => self.engine.reveal_all().map_err(text)?,

@@ -2869,3 +2869,84 @@ fn ctrl_shift_b_runs_auto_color() {
         assert!(c[0].abs_diff(c[2]) <= 2, "{c:?}");
     }
 }
+
+/// Opens `menu`, hovers `submenu` if given, and clicks the entry painted as `entry`.
+fn pick(h: &mut App, menu: &str, submenu: Option<&str>, entry: &str) {
+    use egui_kittest::kittest::Queryable;
+    // The menu is drawn over the panels, so its text comes last.
+    let menu_text = |h: &App, text: &str| {
+        h.output().shapes.iter().rev().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == text => Some(t.visual_bounding_rect().center()),
+            _ => None,
+        })
+    };
+    h.get_by_label(menu).click();
+    steps(h);
+    if let Some(sub) = submenu {
+        let row = menu_text(h, sub).expect("the submenu row");
+        move_to(h, row);
+        steps(h);
+    }
+    let item = menu_text(h, entry).unwrap_or_else(|| panic!("no menu entry {entry}"));
+    move_to(h, item);
+    button(h, item, true);
+    button(h, item, false);
+    steps(h);
+}
+
+#[test]
+fn the_layer_menu_groups_masks_and_flattens() {
+    let mut h = app("layer_menu");
+    let layers = |h: &App| h.state().engine.active.as_ref().unwrap().layers.len();
+    h.state_mut().engine.add_layer(None).unwrap();
+    pick(&mut h, "Layer", Some("Layer Mask"), "Reveal All");
+    assert!(h.state().engine.active.as_ref().unwrap().current_layer().unwrap().mask.is_some());
+    pick(&mut h, "Layer", Some("Layer Mask"), "Delete");
+    assert!(h.state().engine.active.as_ref().unwrap().current_layer().unwrap().mask.is_none());
+    pick(&mut h, "Layer", Some("New Adjustment Layer"), "Invert");
+    assert_eq!(layers(&h), 3);
+    assert_eq!(px(&mut h, 10, 10), BLACK);
+    pick(&mut h, "Layer", None, "Flatten Image");
+    assert_eq!(layers(&h), 1);
+}
+
+#[test]
+fn the_window_menu_hides_and_shows_a_panel() {
+    let mut h = app("window_menu");
+    let open = |h: &App| h.state().dock.find_tab(&crate::gui::workspace::Panel::History).is_some();
+    assert!(open(&h));
+    pick(&mut h, "Window", None, "History");
+    assert!(!open(&h));
+    pick(&mut h, "Window", None, "History");
+    assert!(open(&h));
+}
+
+#[test]
+fn the_select_menu_saves_and_loads_a_selection() {
+    let mut h = app("save_sel");
+    h.state_mut().engine.select_shape(10, 10, 40, 40, false).unwrap();
+    pick(&mut h, "Select", None, "Save Selection");
+    h.state_mut().engine.deselect().unwrap();
+    pick(&mut h, "Select", Some("Load Selection"), "Alpha 1");
+    assert_eq!(selection(&h), Some((10, 10, 40, 40)));
+}
+
+#[test]
+fn the_layer_menu_arranges_groups_and_merges() {
+    let mut h = app("layer_arrange");
+    let names = |h: &App| h.state().engine.active.as_ref().unwrap().layers.iter().map(|l| l.name.clone()).collect::<Vec<_>>();
+    h.state_mut().engine.add_layer(Some("top".into())).unwrap();
+    let before = names(&h);
+    pick(&mut h, "Layer", Some("Arrange"), "Send to Back");
+    assert_eq!(names(&h), [before[1].clone(), before[0].clone()]);
+    pick(&mut h, "Layer", Some("Arrange"), "Bring to Front");
+    assert_eq!(names(&h), before);
+    pick(&mut h, "Layer", None, "Merge Down\tCtrl+E");
+    assert_eq!(names(&h).len(), 1);
+    h.state_mut().engine.add_layer(None).unwrap();
+    let grouped = |h: &App| h.state().engine.active.as_ref().unwrap().current_layer().unwrap().group;
+    pick(&mut h, "Layer", None, "Group Layers\tCtrl+G");
+    assert!(grouped(&h));
+    pick(&mut h, "Layer", None, "Ungroup Layers\tCtrl+Shift+G");
+    assert!(!grouped(&h));
+}

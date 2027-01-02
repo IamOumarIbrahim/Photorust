@@ -205,6 +205,37 @@ impl RustEngine {
         done
     }
 
+    /// Rebuilds what is selected on the active layer from the rest of it.
+    pub fn content_aware_fill(&mut self) -> Result<()> {
+        let (w, h) = self.canvas()?;
+        let (_, mask) = self.selected()?;
+        let mut layer = self.active.as_ref().and_then(|a| a.current_layer()).ok_or(PhotoRustError::NoActiveProject)?.clone();
+        if layer.locked && !layer.background || layer.text.is_some() {
+            return Err(PhotoRustError::NothingToFill);
+        }
+        let hole: Vec<bool> = (0..layer.width as usize * layer.height as usize)
+            .map(|i| {
+                let (x, y) = (layer.x + (i % layer.width as usize) as i32, layer.y + (i / layer.width as usize) as i32);
+                x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < h && mask[y as usize * w + x as usize] >= 128
+            })
+            .collect();
+        if !crate::content_fill::fill(&mut layer, &hole) {
+            return Err(PhotoRustError::NothingToFill);
+        }
+        self.push_undo_snapshot("Content-Aware Fill");
+        let active = self.active.as_mut().ok_or(PhotoRustError::NoActiveProject)?;
+        if let Some(target) = active.current_layer_mut() {
+            target.pixels = layer.pixels;
+            active.mark_dirty();
+        }
+        Ok(())
+    }
+
+    pub fn last_filter_again(&mut self) -> Result<()> {
+        let filter = self.last_filter.ok_or(PhotoRustError::NoLastFilter)?;
+        self.apply_filter(filter)
+    }
+
     pub fn crop_to_selection(&mut self) -> Result<()> {
         let (w, h) = self.canvas()?;
         let (_, mask) = self.selected()?;

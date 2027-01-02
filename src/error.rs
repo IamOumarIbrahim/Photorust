@@ -42,6 +42,10 @@ pub enum PhotoRustError {
     NothingToFade,
     #[error("Enter a value from 1 to {0}")]
     BadAmount(u32),
+    #[error("Nothing outside the selection to fill from, or the layer cannot be painted")]
+    NothingToFill,
+    #[error("No filter has been used yet")]
+    NoLastFilter,
     #[error("Make a selection first")]
     NoSelection,
     #[error("A channel with that name exists")]

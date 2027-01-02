@@ -184,13 +184,16 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [ ] Edit: Transform submenu (Scale, Skew, Distort, Perspective), Toggle Last State (Ctrl+Alt+Z)
 - [x] Image: Crop, Trim, Reveal All, Auto Color (Trim has no options dialog)
 - [ ] Image: Duplicate
-- [ ] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
+- [x] Layer: New Adjustment Layer, Layer Mask, Group, Arrange, Merge and Flatten entries (today six basic entries plus style)
 - [x] Select: Reselect, Modify (Expand, Contract, Feather, Border, Smooth), Grow, Similar
-- [ ] Select: All Layers, Transform Selection, Save and Load Selection in the menu
+- [x] Select: Save and Load Selection in the menu
+- [ ] Select: All Layers, Transform Selection
 - [x] Filter: Motion Blur
-- [ ] Filter: Last Filter, Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
+- [x] Filter: Last Filter (Ctrl+Alt+F)
+- [ ] Filter: Radial and Surface Blur, Lens Blur, Smart Sharpen, Dust and Scratches, Reduce Noise, Distort, Render, Lens Correction
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
-- [ ] Window: a show/hide entry for every panel, workspace presets, Reset Essentials
+- [x] Window: a show/hide entry for every panel
+- [ ] Window: workspace presets, Reset Essentials
 - [ ] Help and search reach every command
 
 ### Photographer and retoucher
@@ -219,7 +222,8 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 
 ### Brought back from the exclusions (offline, no credits)
 Plain algorithms, no model download:
-- [ ] Content-Aware Fill (Edit > Fill and a workspace with a sampling area)
+- [x] Content-Aware Fill: Edit > Content-Aware Fill on the selection
+- [ ] Content-Aware Fill inside the Edit > Fill dialog, and a workspace with a sampling area
 - [ ] Content-Aware Move and Content-Aware Scale
 - [ ] Match Color (stands in for Harmonize)
 - [ ] Denoise and sharpen without a model (stands in for AI Denoise and AI Sharpen)

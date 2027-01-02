@@ -130,7 +130,7 @@ impl PhotoRustApp {
         }
     }
 
-    fn arrange_layer(&mut self, up: bool, all_the_way: bool) {
+    pub(super) fn arrange_layer(&mut self, up: bool, all_the_way: bool) {
         let Some(active) = &self.engine.active else { return };
         let (from, top) = (active.active_layer, active.layers.len() - 1);
         let floor = usize::from(active.layers[0].background);

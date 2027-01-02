@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.72.1. Ctrl+Shift+B runs Auto Color
+Latest: 0.73.0. Edit > Content-Aware Fill (src/content_fill.rs, command content_aware_fill), Layer menu entries, Window panel toggles, Save/Load Selection, Last Filter. Menus and the fill were not checked by eye or by hand; the fill runs on the UI thread.
+
+Before that: 0.72.1. Ctrl+Shift+B runs Auto Color
 
 Before that: 0.72.0. Select Modify, Grow, Similar and Reselect; Edit Stroke; Image Crop, Trim, Reveal All and Auto Color; Motion Blur
 
