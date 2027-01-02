@@ -2533,3 +2533,45 @@ fn the_camera_raw_readout_gives_the_color_at_a_canvas_position() {
     assert_eq!(readout(&layer, 1, 2), None);
     assert_eq!(readout(&layer, 6, 2), None);
 }
+
+fn raw_workspace(name: &str) -> App {
+    let mut h = app(name);
+    let layer = &mut h.state_mut().engine.active.as_mut().unwrap().layers[0];
+    for p in layer.pixels.chunks_exact_mut(4) {
+        p.copy_from_slice(&[100, 80, 60, 255]);
+    }
+    h.state_mut().start_camera_raw();
+    steps(&mut h);
+    h
+}
+
+fn first_pixel(h: &App) -> [u8; 4] {
+    h.state().engine.active.as_ref().unwrap().layers[0].get_pixel(0, 0)
+}
+
+#[test]
+fn camera_raw_applies_every_section_as_one_undo_step() {
+    let mut h = raw_workspace("raw_apply");
+    let raw = h.state_mut().camera_raw.as_mut().expect("the workspace is open");
+    raw.basic[2] = 100;
+    raw.curve = [0, 100, 0, 0];
+    steps(&mut h);
+    assert_eq!(first_pixel(&h), [100, 80, 60, 255], "the preview leaves the layer alone");
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    assert!(h.state().camera_raw.is_none());
+    let mut expected = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 255]);
+    crate::filters::Filter::CameraRaw([0, 0, 100, 0, 0, 0, 0, 0, 0, 0, 0, 0]).apply(&mut expected);
+    crate::filters::Filter::CameraRawMix([0, 100, 0, 0], [[0; 3]; 8]).apply(&mut expected);
+    assert_eq!(first_pixel(&h), expected.get_pixel(0, 0));
+    key(&mut h, Key::Z, Modifiers::COMMAND);
+    assert_eq!(first_pixel(&h), [100, 80, 60, 255]);
+}
+
+#[test]
+fn camera_raw_escape_changes_nothing() {
+    let mut h = raw_workspace("raw_escape");
+    h.state_mut().camera_raw.as_mut().unwrap().basic[2] = 100;
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().camera_raw.is_none());
+    assert_eq!(first_pixel(&h), [100, 80, 60, 255]);
+}

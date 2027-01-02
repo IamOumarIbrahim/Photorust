@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.58.0. Visual pass against docs/UI: Fill, Preferences (General and Export pages), Minimum, High Pass, Camera Raw sections and Select and Mask adjusted; checked in offscreen renders, not by hand. Only part of the references was compared.
+Latest: 0.59.0. Camera Raw is a full-window workspace (src/camera_raw_ui.rs): light, color, detail, curve, mixer and glow, one undo step. Masks are still separate Filter menu dialogs. The preview is at most 1200 px and ignores the selection. Checked in an offscreen render, not by hand.
+
+Before that: 0.58.0. Visual pass against docs/UI: Fill, Preferences (General and Export pages), Minimum, High Pass, Camera Raw sections and Select and Mask adjusted; checked in offscreen renders, not by hand. Only part of the references was compared.
 
 Before that: 0.57.0. Filter > Camera Raw Range Mask (Filter::CameraRawRange), by luminance; no color range. Both mask dialogs checked in an offscreen render, not by hand.
 

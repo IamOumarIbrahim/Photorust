@@ -77,6 +77,8 @@ mod timelapse_ui;
 mod extras_ui;
 #[path = "liquify_ui.rs"]
 mod liquify_ui;
+#[path = "camera_raw_ui.rs"]
+mod camera_raw_ui;
 #[path = "keymap.rs"]
 mod keymap;
 #[path = "actions_ui.rs"]
@@ -465,6 +467,7 @@ pub struct PhotoRustApp {
     perspective: Vec<(f32, f32)>,
     processor: Option<publish_ui::Processor>,
     liquify: Option<liquify_ui::Workspace>,
+    camera_raw: Option<camera_raw_ui::Workspace>,
     export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
@@ -638,6 +641,7 @@ impl PhotoRustApp {
             perspective: Vec::new(),
             processor: None,
             liquify: None,
+            camera_raw: None,
             export_extension: None,
             mask_edit: None,
             tone: Default::default(),
@@ -3852,6 +3856,7 @@ impl eframe::App for PhotoRustApp {
         self.render_actions(ctx);
         self.render_keymap(ctx);
         self.render_liquify(ctx);
+        self.render_camera_raw(ctx);
         self.render_refine(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);

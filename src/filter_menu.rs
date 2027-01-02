@@ -32,8 +32,6 @@ impl PhotoRustApp {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
             self.filter_item(ui, CameraRaw([0; 12]), "");
-            self.filter_item(ui, CameraRawMix([0; 4], [[0; 3]; 8]), "");
-            self.filter_item(ui, CameraRawGlow([50, 30, 50, 0, 0, 0]), "");
             self.filter_item(ui, CameraRawMask([0, 50, 0, 50, 100, 50, 0, -50, 0, 0, 0]), "");
             self.filter_item(ui, CameraRawRange([70, 100, 20, 0, -50, 0, 0, 0]), "");
             if ui.button("Liquify\u{2026}").clicked() {
@@ -117,6 +115,11 @@ impl PhotoRustApp {
 
     /// Runs a filter at once, or opens its dialog when it has a setting.
     pub(super) fn start_filter(&mut self, filter: Filter) {
+        // Camera Raw has a workspace of its own.
+        if matches!(filter, Filter::CameraRaw(_)) {
+            self.start_camera_raw();
+            return;
+        }
         if !filter.has_dialog() {
             self.run_filter(filter);
             return;
@@ -165,19 +168,6 @@ impl PhotoRustApp {
                         && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
                     {
                         preview_box(ui, layer, &mut d.zoom);
-                    }
-                    if matches!(d.filter, Filter::CameraRaw(_))
-                        && let Some(layer) = self.engine.active.as_ref().and_then(|a| a.layers.get(d.layer))
-                    {
-                        super::extras_ui::rgb_histogram(ui, &layer.pixels);
-                        // The color under the pointer, as it is in the preview.
-                        let at = ctx.input(|i| i.pointer.latest_pos()).filter(|p| self.canvas_rect.contains(*p) && self.view_angle == 0.0 && !self.view_flip);
-                        let under = at.and_then(|p| {
-                            let p = (p - self.canvas_rect.min) / self.zoom;
-                            super::extras_ui::readout(layer, p.x.floor() as i32, p.y.floor() as i32)
-                        });
-                        let color = under.map_or_else(|| "R \u{2013}  G \u{2013}  B \u{2013}".to_string(), |[r, g, b]| format!("R {r}  G {g}  B {b}"));
-                        ui.label(format!("{color}    {} x {} px", layer.width, layer.height));
                     }
                     if let Filter::BlackWhiteMix(mix) = &mut d.filter {
                         const PRESETS: [(&str, [i16; 6]); 7] = [
@@ -404,7 +394,7 @@ fn preview_box(ui: &mut egui::Ui, layer: &crate::canvas::Layer, zoom: &mut u32) 
     });
 }
 
-fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
+pub(super) fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
     match filter {
         Filter::Levels(black, gamma, white) => {
             ui.add(egui::Slider::new(black, 0..=253).text("Shadows"));

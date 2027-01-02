@@ -65,7 +65,7 @@ A box is ticked only when a test passes for it.
 - [x] Blend mode list matches screen 74
 - [x] Quick compare: View > Quick Compare, left/right, top/bottom and single view against the picture as opened
 - [x] Timelapse: start, pause, resume and MP4 export at 0.5x to 4x (timelapse_start, timelapse_pause, export_timelapse commands); no export preview or "Created with" mark, frames are not saved with the document
-- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing. 0.54.0: parametric curve and color mixer added as a second dialog, Filter > Camera Raw Curve and Mixer.
+- [ ] Camera Raw Update 0.40.0: Filter > Camera Raw with white balance, light, vibrance and saturation (CameraRaw filter). 0.41.0 added sharpening and noise reduction. Other panels (curve, color mixer, effects, LUTs, masks) missing. 0.54.0: parametric curve and color mixer added as a second dialog, Filter > Camera Raw Curve and Mixer. 0.59.0: full-window workspace holding light, color, detail, curve, mixer and glow.
 
 ## Batch 6: screens 82 to 99 (2026 video)
 Where an item extends one above, it adds what the new screen shows.
