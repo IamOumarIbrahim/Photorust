@@ -32,8 +32,6 @@ impl PhotoRustApp {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
             self.filter_item(ui, CameraRaw([0; 12]), "");
-            self.filter_item(ui, CameraRawMask([0, 50, 0, 50, 100, 50, 0, -50, 0, 0, 0]), "");
-            self.filter_item(ui, CameraRawRange([70, 100, 20, 0, -50, 0, 0, 0]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();
                 self.start_liquify();

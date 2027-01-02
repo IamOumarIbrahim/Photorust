@@ -2575,3 +2575,54 @@ fn camera_raw_escape_changes_nothing() {
     assert!(h.state().camera_raw.is_none());
     assert_eq!(first_pixel(&h), [100, 80, 60, 255]);
 }
+
+/// Drags on the Camera Raw preview between two points given as fractions of it.
+fn drag_preview(h: &mut App, from: (f32, f32), to: (f32, f32)) {
+    let placed = h.state().camera_raw.as_ref().unwrap().placed;
+    let at = |p: (f32, f32)| placed.min + Vec2::new(placed.width() * p.0, placed.height() * p.1);
+    move_to(h, at(from));
+    h.input_mut().events.push(Event::PointerButton { pos: at(from), button: PointerButton::Primary, pressed: true, modifiers: Modifiers::NONE });
+    h.step();
+    move_to(h, at(to));
+    h.input_mut().events.push(Event::PointerButton { pos: at(to), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+    h.step();
+    steps(h);
+}
+
+fn raw_mask(h: &App) -> crate::filters::Filter {
+    h.state().camera_raw.as_ref().unwrap().mask.expect("a mask is chosen")
+}
+
+#[test]
+fn dragging_on_the_preview_places_a_linear_or_radial_mask() {
+    use crate::filters::Filter;
+    let mut h = raw_workspace("raw_drag");
+    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(super::camera_raw_ui::GRADIENT);
+    steps(&mut h);
+    drag_preview(&mut h, (0.25, 0.5), (0.75, 0.5));
+    let Filter::CameraRawMask(v) = raw_mask(&h) else { panic!("not a gradient mask") };
+    assert_eq!(v[..5], [0, 25, 50, 75, 50]);
+    // A click without a drag keeps the shape.
+    drag_preview(&mut h, (0.1, 0.1), (0.1, 0.1));
+    assert_eq!(raw_mask(&h), Filter::CameraRawMask(v));
+    // A radial mask can be dragged from any corner.
+    let mut radial = v;
+    radial[0] = 1;
+    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(Filter::CameraRawMask(radial));
+    drag_preview(&mut h, (0.75, 0.75), (0.25, 0.25));
+    let Filter::CameraRawMask(v) = raw_mask(&h) else { panic!("not a gradient mask") };
+    assert_eq!(v[..5], [1, 25, 25, 75, 75]);
+}
+
+#[test]
+fn camera_raw_applies_its_mask() {
+    use crate::filters::Filter;
+    let mut h = raw_workspace("raw_mask");
+    let mask = Filter::CameraRawRange([0, 100, 0, 0, 100, 0, 0, 0]);
+    h.state_mut().camera_raw.as_mut().unwrap().mask = Some(mask);
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let mut expected = crate::canvas::Layer::new_filled(String::new(), String::new(), 1, 1, [100, 80, 60, 255]);
+    mask.apply(&mut expected);
+    assert_ne!(expected.get_pixel(0, 0), [100, 80, 60, 255]);
+    assert_eq!(first_pixel(&h), expected.get_pixel(0, 0));
+}
