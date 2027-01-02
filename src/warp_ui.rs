@@ -2,6 +2,7 @@
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
 
 use super::{PhotoRustApp, ToolKind};
+use crate::puppet;
 use crate::warp::{Mesh, at, flat, warp};
 
 pub(super) struct Warping {
@@ -10,6 +11,8 @@ pub(super) struct Warping {
     from: (f32, f32, f32, f32),
     original: Box<crate::canvas::Layer>,
     grabbed: Option<usize>,
+    /// Set for Puppet Warp, which has pins in place of the mesh.
+    pub(super) pins: Option<Vec<puppet::Pin>>,
 }
 
 impl PhotoRustApp {
@@ -25,8 +28,16 @@ impl PhotoRustApp {
         }
         let (from, original) = (layer.content_bounds(), Box::new(layer.clone()));
         (self.view_angle, self.view_flip) = (0.0, false);
-        self.warp = Some(Warping { mesh: flat(from), start: flat(from), from, original, grabbed: None });
+        self.warp = Some(Warping { mesh: flat(from), start: flat(from), from, original, grabbed: None, pins: None });
         self.set_status("Warp: drag the points, Enter to apply, Esc to cancel", false);
+    }
+
+    pub(super) fn begin_puppet_warp(&mut self) {
+        self.begin_warp();
+        if let Some(w) = &mut self.warp {
+            w.pins = Some(Vec::new());
+            self.set_status("Puppet Warp: click to pin, drag a pin, Alt+click removes it, Enter applies", false);
+        }
     }
 
     /// Redraws the warped layer for the mesh as it now is.
@@ -34,7 +45,11 @@ impl PhotoRustApp {
         let (Some(w), Some(active)) = (&self.warp, self.engine.active.as_mut()) else { return };
         let (cw, ch) = (active.meta.width, active.meta.height);
         if let Some(layer) = active.layers.iter_mut().find(|l| l.id == w.original.id) {
-            warp(layer, &w.original, w.from, &w.mesh, cw, ch);
+            match &w.pins {
+                Some(pins) if pins.iter().any(|p| p.0 != p.1) => puppet::warp(layer, &w.original, pins, cw, ch),
+                Some(_) => *layer = (*w.original).clone(),
+                None => warp(layer, &w.original, w.from, &w.mesh, cw, ch),
+            }
             active.mark_dirty();
             self.force_full_upload = true;
         }
@@ -49,9 +64,12 @@ impl PhotoRustApp {
         active.active_layer = index;
         active.mark_dirty();
         self.force_full_upload = true;
-        if apply && w.mesh != w.start
-            && let Err(e) = self.engine.warp_layer(&w.mesh)
-        {
+        let done = match &w.pins {
+            Some(pins) if apply && pins.iter().any(|p| p.0 != p.1) => self.engine.puppet_warp(pins),
+            None if apply && w.mesh != w.start => self.engine.warp_layer(&w.mesh),
+            _ => Ok(()),
+        };
+        if let Err(e) = done {
             self.set_status(e.to_string(), true);
         }
     }
@@ -62,6 +80,49 @@ impl PhotoRustApp {
         let hand = panning || self.tool == ToolKind::Hand;
         let Some(w) = &mut self.warp else { return false };
         let screen = |p: [f32; 2]| canvas.min + egui::vec2(p[0], p[1]) * zoom;
+        let colour = Color32::from_rgb(56, 189, 248);
+        if let Some(pins) = &mut w.pins {
+            let near = |pins: &[puppet::Pin], p: Pos2| (0..pins.len()).filter(|&i| screen(pins[i].1).distance(p) <= 10.0).min_by(|&a, &b| screen(pins[a].1).distance(p).total_cmp(&screen(pins[b].1).distance(p)));
+            let mut moved = false;
+            let pressed = response.ctx.input(|i| i.pointer.press_origin());
+            if !hand && (response.clicked() || response.drag_started_by(egui::PointerButton::Primary)) && let Some(p) = pressed.or(response.interact_pointer_pos()) {
+                let alt = response.ctx.input(|i| i.modifiers.alt);
+                match near(pins, p) {
+                    Some(i) if alt => {
+                        pins.remove(i);
+                        moved = true;
+                        w.grabbed = None;
+                    }
+                    Some(i) => w.grabbed = Some(i),
+                    None if !alt => {
+                        let to = (p - canvas.min) / zoom;
+                        // The point of the unbent picture that is under the pointer.
+                        let from = puppet::map(&puppet::reversed(pins), [to.x, to.y]);
+                        pins.push((from, [to.x, to.y]));
+                        w.grabbed = Some(pins.len() - 1);
+                    }
+                    None => {}
+                }
+            }
+            if response.dragged_by(egui::PointerButton::Primary)
+                && let (Some(i), Some(p)) = (w.grabbed, response.interact_pointer_pos())
+                && let Some(pin) = pins.get_mut(i)
+            {
+                let to = (p - canvas.min) / zoom;
+                moved |= pin.1 != [to.x, to.y];
+                pin.1 = [to.x, to.y];
+            }
+            if response.drag_stopped() || response.clicked() {
+                w.grabbed = None;
+            }
+            for &(_, at) in pins.iter() {
+                painter.circle(screen(at), 5.0, Color32::YELLOW, Stroke::new(1.5_f32, Color32::BLACK));
+            }
+            if moved {
+                self.preview_warp();
+            }
+            return true;
+        }
         if !hand
             && response.drag_started_by(egui::PointerButton::Primary)
             && let Some(p) = response.ctx.input(|i| i.pointer.press_origin())
@@ -79,7 +140,6 @@ impl PhotoRustApp {
         if response.drag_stopped() {
             w.grabbed = None;
         }
-        let colour = Color32::from_rgb(56, 189, 248);
         for line in 0..4 {
             let t = line as f32 / 3.0;
             let curve = |across: bool| -> Vec<Pos2> {

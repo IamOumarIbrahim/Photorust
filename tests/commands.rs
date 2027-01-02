@@ -1087,3 +1087,28 @@ fn liquify_brushes_move_pixels_and_respect_frozen_areas() {
     assert!(pixel(&mut s, &dir, 31, 16)[0] > 150);
     assert!(err(&mut s, liquify(vec![])).contains("stroke"));
 }
+
+#[test]
+fn puppet_warp_moves_what_is_under_a_pin_and_holds_the_other_pins() {
+    let dir = temp("puppet");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let bg = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":14,"y0":14,"x1":18,"y1":18,"color":[255,0,0,255],"filled":true}));
+    let puppet = |pins: Value| json!({"cmd":"puppet_warp","pins":pins});
+    // Like Warp, it leaves the locked Background alone until it is unlocked.
+    assert!(err(&mut s, puppet(json!([[[1, 1], [2, 2]]]))).contains("locked"));
+    ok(&mut s, json!({"cmd":"set_locked","layer":bg,"locked":false}));
+    // Each pin is where it was put and where it was dragged to.
+    ok(&mut s, puppet(json!([[[16.5, 16.5], [24.5, 16.5]], [[56.5, 16.5], [56.5, 16.5]]])));
+    assert_eq!(pixel(&mut s, &dir, 24, 16), [255, 0, 0, 255], "the red square follows its pin");
+    assert_eq!(pixel(&mut s, &dir, 16, 16), [255, 255, 255, 255]);
+    assert_eq!(pixel(&mut s, &dir, 56, 16), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 16, 16), [255, 0, 0, 255]);
+    // A single pin slides the whole layer.
+    ok(&mut s, puppet(json!([[[16.5, 16.5], [26.5, 16.5]]])));
+    assert_eq!(pixel(&mut s, &dir, 26, 16), [255, 0, 0, 255]);
+    assert_eq!(pixel(&mut s, &dir, 4, 4)[3], 0, "nothing comes in from outside");
+    assert!(err(&mut s, puppet(json!([]))).contains("pin"));
+}

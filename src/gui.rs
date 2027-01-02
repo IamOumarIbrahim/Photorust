@@ -1896,6 +1896,10 @@ impl PhotoRustApp {
                             ui.close_menu();
                             self.begin_transform();
                         }
+                        if ui.button("Puppet Warp").clicked() {
+                            ui.close_menu();
+                            self.begin_puppet_warp();
+                        }
                         if ui.button("Warp").clicked() {
                             ui.close_menu();
                             self.begin_warp();

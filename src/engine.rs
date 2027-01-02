@@ -1185,7 +1185,7 @@ impl RustEngine {
         }
     }
 
-    fn ensure_unlocked(&self) -> Result<()> {
+    pub(crate) fn ensure_unlocked(&self) -> Result<()> {
         match self.active.as_ref().and_then(|a| a.current_layer()) {
             Some(l) if l.locked => Err(PhotoRustError::LayerLocked),
             _ => Ok(()),

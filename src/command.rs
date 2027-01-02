@@ -54,6 +54,9 @@ pub enum Command {
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
     /// Liquify brush strokes on the active layer.
     Liquify { strokes: Vec<crate::liquify::Stroke> },
+    /// Bends the active layer so that what is under each pin's first point
+    /// moves to its second.
+    PuppetWarp { pins: Vec<crate::puppet::Pin> },
     ExportPdf { path: PathBuf, #[serde(default)] overwrite: bool },
     /// A page for every picture in the folder `from`.
     PdfPresentation { from: PathBuf, path: PathBuf, #[serde(default)] overwrite: bool },
@@ -313,6 +316,7 @@ impl Session {
                 }
                 self.engine.liquify(&strokes).map_err(text)?;
             }
+            Command::PuppetWarp { pins } => self.engine.puppet_warp(&pins).map_err(text)?,
             Command::ExportPdf { path, overwrite } => {
                 if !overwrite && path.exists() {
                     return Err(format!("{} already exists", path.display()));

@@ -2370,3 +2370,16 @@ fn liquify_opens_a_workspace_and_cancel_changes_nothing() {
     assert!(h.state().liquify.is_none());
     assert_eq!(layers(&h), before);
 }
+
+#[test]
+fn puppet_warp_pins_are_dragged_on_the_canvas_and_applied_with_enter() {
+    let mut h = app("puppet_ui");
+    filled_square(&mut h);
+    let before = bounds(&h);
+    h.state_mut().begin_puppet_warp();
+    let middle = ((before.0 + before.2) / 2.0, (before.1 + before.3) / 2.0);
+    drag(&mut h, middle, (middle.0 + 30.0, middle.1));
+    key(&mut h, Key::Enter, Modifiers::NONE);
+    let after = bounds(&h);
+    assert!((after.0 - before.0 - 30.0).abs() <= 2.0 && (after.1 - before.1).abs() <= 2.0, "{before:?} {after:?}");
+}

@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.46.0. Filter > Liquify (src/liquify.rs, src/liquify_ui.rs, liquify command). Preview is at most 1200 px; OK replays the strokes at full size on the UI thread. No Face-Aware, no zoom or pan in the workspace. Not tried by hand.
+Latest: 0.47.0. Edit > Puppet Warp (src/puppet.rs, pin mode in src/warp_ui.rs, puppet_warp command), rigid moving least squares over the whole layer. Locked Background is refused, as with Warp. Not tried by hand.
+
+Before that: 0.46.0. Filter > Liquify (src/liquify.rs, src/liquify_ui.rs, liquify command). Preview is at most 1200 px; OK replays the strokes at full size on the UI thread. No Face-Aware, no zoom or pan in the workspace. Not tried by hand.
 
 Before that: 0.45.0. PDF export, PDF presentation, Image Processor and slices (src/publish.rs, src/publish_ui.rs). The processor and presentation run on the UI thread, so large folders freeze the window. Folder and save dialogs not checked by hand.
 

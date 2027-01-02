@@ -131,7 +131,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [ ] Filter > Liquify workspace (164) 0.46.0: brush tools done (forward warp, reconstruct, twirl, pucker, bloat, push left, freeze, thaw). Face-Aware Liquify missing.
 - [x] High Pass and Minimum filters (166, 175): both filters work on layers; missing on 175: fractional radius, Preserve choice, use on masks Update 0.27.0: fractional radius and Preserve done. 0.41.0: both work on masks.
 - [ ] Blur Gallery (179)
-- [ ] Puppet Warp (196; extends Warp)
+- [x] Puppet Warp (196; extends Warp) 0.47.0: Edit > Puppet Warp with draggable pins; no mesh display, pin rotation or pin depth.
 - [x] Levels dialog, also on masks (173, verify): histogram, input and output levels, Auto; no presets, eyedroppers or single channels
 - [ ] Black & White, Photo Filter and Color Lookup controls (176, 189, 177, verify) Update 0.27.0: Black & White sliders and Photo Filter controls done; Tint, Auto, B&W presets and Color Lookup missing. Update 0.32.0: Tint done. Update 0.43.0: Color Lookup loads a .cube file onto the layer; not an adjustment layer, no built-in tables. 0.44.0: B&W presets (in the dialog only, not in Properties) and Auto done.
 - [x] Adjustments panel presets (185): named buttons, no thumbnails
