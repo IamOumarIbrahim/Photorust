@@ -1883,3 +1883,52 @@ fn smart_sharpen_and_reduce_noise_change_edges_and_noise_as_named() {
     assert!(pixel(&mut s, &dir, 48, 16)[0] <= 162);
     assert_eq!(pixel(&mut s, &dir, 31, 8)[0], 80);
 }
+
+#[test]
+fn lens_blur_correction_distort_and_clouds_do_what_their_names_say() {
+    let dir = temp("more");
+    let mut s = session(&dir);
+    ok(&mut s, json!({"cmd":"create","name":"m","width":101,"height":101,"background":[255,255,255,255]}));
+    let bg = ids(&mut s)[0].clone();
+    let filter = |s: &mut Session, f: Value| ok(s, json!({"cmd":"apply_filter","layer":bg,"filter":f}));
+    let block = |s: &mut Session, area: [i32; 4]| {
+        select(s, area);
+        ok(s, json!({"cmd":"fill","layer":bg,"color":[0,0,0]}));
+        ok(s, json!({"cmd":"deselect"}));
+    };
+    // A disc of radius 3 holds 29 pixels.
+    block(&mut s, [50, 50, 51, 51]);
+    filter(&mut s, json!({"LensBlur":3}));
+    assert_eq!(pixel(&mut s, &dir, 53, 50)[0], 246);
+    assert_eq!(pixel(&mut s, &dir, 53, 51)[0], 255);
+    filter(&mut s, json!({"LensCorrection":[0,-100]}));
+    assert!(pixel(&mut s, &dir, 0, 0)[0] < 128);
+    assert!(pixel(&mut s, &dir, 50, 44)[0] > 245);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, json!({"cmd":"undo"}));
+    // A block 30 to 35 px right of the middle.
+    block(&mut s, [80, 45, 86, 56]);
+    for (amount, x) in [(100, 70), (-100, 90)] {
+        assert_eq!(pixel(&mut s, &dir, x, 50)[0], 255);
+        filter(&mut s, json!({"Pinch":amount}));
+        assert_eq!(pixel(&mut s, &dir, x, 50)[0], 0, "pinch {amount}");
+        ok(&mut s, json!({"cmd":"undo"}));
+    }
+    ok(&mut s, json!({"cmd":"undo"}));
+    // Black left half.
+    block(&mut s, [0, 0, 50, 101]);
+    filter(&mut s, json!({"Twirl":180}));
+    assert_eq!(pixel(&mut s, &dir, 55, 50)[0], 0);
+    assert_eq!(pixel(&mut s, &dir, 100, 0)[0], 255);
+    ok(&mut s, json!({"cmd":"undo"}));
+    filter(&mut s, json!({"Ripple":[8,40]}));
+    assert_eq!(pixel(&mut s, &dir, 45, 10)[0], 255);
+    assert_eq!(pixel(&mut s, &dir, 55, 30)[0], 0);
+    filter(&mut s, json!({"Clouds":[[10,20,30],[200,210,220]]}));
+    let first = [pixel(&mut s, &dir, 5, 5), pixel(&mut s, &dir, 90, 70)];
+    assert!(first.iter().all(|p| (10..=200).contains(&p[0])));
+    assert_ne!(first[0], first[1]);
+    filter(&mut s, json!({"Clouds":[[10,20,30],[200,210,220]]}));
+    assert_eq!(pixel(&mut s, &dir, 5, 5), first[0]);
+}

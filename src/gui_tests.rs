@@ -3047,3 +3047,15 @@ fn transform_selection_from_the_select_menu_cancels_on_escape() {
     assert!(h.state().warp.is_none());
     assert_eq!(selection(&h), Some((10, 10, 40, 40)));
 }
+
+#[test]
+fn placing_a_file_adds_a_layer_and_opens_free_transform() {
+    let mut h = app("place");
+    let file = std::env::temp_dir().join(format!("photorust_place_{}.png", std::process::id()));
+    image::RgbaImage::from_pixel(20, 20, image::Rgba([0, 0, 0, 255])).save(&file).unwrap();
+    h.state_mut().place_file(&file);
+    steps(&mut h);
+    assert_eq!(h.state().engine.active.as_ref().unwrap().layers.len(), 2);
+    assert!(h.state().transform.is_some());
+    let _ = std::fs::remove_file(file);
+}

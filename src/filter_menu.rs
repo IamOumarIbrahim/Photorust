@@ -45,8 +45,13 @@ impl PhotoRustApp {
                 self.start_liquify();
             }
             ui.separator();
-            let groups: [(&str, &[Filter]); 5] = [
-                ("Blur", &[GaussianBlur(4), BoxBlur(4), MotionBlur(0, 10), SurfaceBlur(5, 15), RadialBlur(10, 0)]),
+            self.filter_item(ui, LensCorrection(0, 0), "");
+            let (fg, bg) = (self.fg_color, self.bg_color);
+            let clouds = [Clouds([fg[0], fg[1], fg[2]], [bg[0], bg[1], bg[2]])];
+            let groups: [(&str, &[Filter]); 7] = [
+                ("Distort", &[Pinch(50), Ripple(5, 40), Twirl(90)]),
+                ("Render", &clouds),
+                ("Blur", &[GaussianBlur(4), BoxBlur(4), MotionBlur(0, 10), SurfaceBlur(5, 15), RadialBlur(10, 0), LensBlur(8)]),
                 ("Sharpen", &[UnsharpMask(100), SmartSharpen(100, 2, 10)]),
                 ("Noise", &[AddNoise(20), Median(2), DustAndScratches(1, 0), ReduceNoise(6, 60)]),
                 ("Pixelate", &[Mosaic(10)]),

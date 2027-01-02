@@ -247,6 +247,8 @@ enum FileDialogKind {
     ProcessFrom,
     ProcessTo,
     SaveCopy,
+    /// Import as a layer, then Free Transform.
+    Place,
 }
 
 #[derive(Debug)]
@@ -1351,7 +1353,7 @@ impl PhotoRustApp {
 
         thread::spawn(move || {
             let path = match kind {
-                FileDialogKind::Import | FileDialogKind::Open => run_open_dialog(),
+                FileDialogKind::Import | FileDialogKind::Open | FileDialogKind::Place => run_open_dialog(),
                 FileDialogKind::Lut => run_lut_dialog(),
                 FileDialogKind::Presentation | FileDialogKind::Slices | FileDialogKind::ProcessFrom | FileDialogKind::ProcessTo => run_folder_dialog(),
                 FileDialogKind::Export | FileDialogKind::SaveAs | FileDialogKind::SaveCopy | FileDialogKind::Timelapse | FileDialogKind::Pdf => {
@@ -1412,6 +1414,7 @@ impl PhotoRustApp {
                     Ok(()) => self.force_full_upload = true,
                     Err(e) => self.set_status(e.to_string(), true),
                 },
+                FileDialogKind::Place => self.place_file(&path),
                 FileDialogKind::Import => match self.engine.import_image_as_layer(&path) {
                     Ok(_) => {
                         self.force_full_upload = true;
@@ -1951,6 +1954,10 @@ impl PhotoRustApp {
                                 Ok(()) => self.force_full_upload = true,
                                 Err(e) => self.set_status(e.to_string(), true),
                             }
+                        }
+                        if ui.button("Place Embedded\u{2026}").clicked() {
+                            ui.close_menu();
+                            self.open_native_file_dialog(FileDialogKind::Place);
                         }
                         if ui.button("Import Image...").clicked() {
                             ui.close_menu();

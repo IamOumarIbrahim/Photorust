@@ -11,6 +11,7 @@ pub mod refine;
 pub mod perspective;
 pub mod warp;
 pub mod distort;
+mod filters_more;
 pub mod timelapse;
 pub mod path;
 pub mod canvas;

@@ -33,6 +33,18 @@ pub enum Filter {
     SmartSharpen(i16, i16, i16),
     /// Strength from 1 to 10 and preserve details from 0 to 100.
     ReduceNoise(i16, i16),
+    /// A disc-shaped blur of this radius.
+    LensBlur(i16),
+    /// Degrees of turn at the middle.
+    Twirl(i16),
+    /// -100 bulges to 100 pinches.
+    Pinch(i16),
+    /// Height and length of the waves in pixels.
+    Ripple(i16, i16),
+    /// Distortion and vignette, -100 to 100.
+    LensCorrection(i16, i16),
+    /// Clouds between two colors.
+    Clouds([u8; 3], [u8; 3]),
     /// Input black, gamma in hundredths, input white.
     Levels(u8, u16, u8),
     /// Levels followed by the output black and white.
@@ -245,7 +257,7 @@ impl Filter {
     /// Listed in the Filter menu, so Last Filter repeats it.
     pub fn in_filter_menu(self) -> bool {
         use Filter::*;
-        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | SurfaceBlur(..) | RadialBlur(..) | DustAndScratches(..) | SmartSharpen(..) | ReduceNoise(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
+        matches!(self, GaussianBlur(_) | BoxBlur(_) | MotionBlur(..) | SurfaceBlur(..) | RadialBlur(..) | DustAndScratches(..) | SmartSharpen(..) | ReduceNoise(..) | LensBlur(_) | Twirl(_) | Pinch(_) | Ripple(..) | LensCorrection(..) | Clouds(..) | UnsharpMask(_) | HighPass(_) | Minimum(_) | MinimumShaped(..) | Median(_) | Mosaic(_) | AddNoise(_) | Emboss | FindEdges)
     }
 
     pub fn label(self) -> &'static str {
@@ -271,6 +283,12 @@ impl Filter {
             Filter::DustAndScratches(..) => "Dust and Scratches",
             Filter::SmartSharpen(..) => "Smart Sharpen",
             Filter::ReduceNoise(..) => "Reduce Noise",
+            Filter::LensBlur(_) => "Lens Blur",
+            Filter::Twirl(_) => "Twirl",
+            Filter::Pinch(_) => "Pinch",
+            Filter::Ripple(..) => "Ripple",
+            Filter::LensCorrection(..) => "Lens Correction",
+            Filter::Clouds(..) => "Clouds",
             Filter::Levels(..) | Filter::LevelsOut(..) => "Levels",
             Filter::Curves(_) => "Curves",
             Filter::HueSaturation(..) => "Hue/Saturation",
@@ -317,6 +335,11 @@ impl Filter {
             Filter::DustAndScratches(r, t) => vec![("Radius", r, 1, 8), ("Threshold", t, 0, 255)],
             Filter::SmartSharpen(a, r, n) => vec![("Amount %", a, 1, 500), ("Radius", r, 1, 20), ("Reduce Noise", n, 0, 100)],
             Filter::ReduceNoise(s, d) => vec![("Strength", s, 1, 10), ("Preserve Details", d, 0, 100)],
+            Filter::LensBlur(r) => vec![("Radius", r, 1, 50)],
+            Filter::Twirl(a) => vec![("Angle", a, -999, 999)],
+            Filter::Pinch(a) => vec![full("Amount", a)],
+            Filter::Ripple(a, s) => vec![("Amount", a, 1, 100), ("Size", s, 4, 500)],
+            Filter::LensCorrection(d, v) => vec![full("Distortion", d), full("Vignette", v)],
             Filter::BrightnessContrast(b, c) => vec![full("Brightness", b), full("Contrast", c)],
             Filter::Exposure(e) => vec![("Exposure ×100", e, -500, 500)],
             Filter::ColorBalance(r, g, b) => vec![full("Cyan / Red", r), full("Magenta / Green", g), full("Yellow / Blue", b)],
@@ -395,6 +418,12 @@ impl Filter {
         match self {
             Filter::MotionBlur(angle, distance) => motion(layer, f32::from(angle), i32::from(distance)),
             Filter::BoxBlur(r) => layer.box_blur(r),
+            Filter::LensBlur(r) => crate::filters_more::lens_blur(layer, i32::from(r.clamp(1, 50))),
+            Filter::Twirl(a) => crate::filters_more::twirl(layer, f32::from(a)),
+            Filter::Pinch(a) => crate::filters_more::pinch(layer, f32::from(a.clamp(-100, 100))),
+            Filter::Ripple(a, s) => crate::filters_more::ripple(layer, f32::from(a), f32::from(s.clamp(4, 500))),
+            Filter::LensCorrection(d, v) => crate::filters_more::lens_correction(layer, f32::from(d.clamp(-100, 100)), f32::from(v.clamp(-100, 100))),
+            Filter::Clouds(a, b) => crate::filters_more::clouds(layer, a, b),
             Filter::SmartSharpen(amount, r, noise) => {
                 let soft = blurred(layer, r.clamp(1, 20) as u32);
                 let (amount, floor) = (f32::from(amount) / 100.0, f32::from(noise) / 5.0);

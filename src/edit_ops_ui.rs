@@ -55,6 +55,17 @@ impl PhotoRustApp {
         }
     }
 
+    /// File > Place Embedded: the picture as a new layer, ready to size.
+    pub(super) fn place_file(&mut self, path: &std::path::Path) {
+        match self.engine.import_image_as_layer(path) {
+            Ok(_) => {
+                self.force_full_upload = true;
+                self.begin_transform();
+            }
+            Err(e) => self.set_status(e.to_string(), true),
+        }
+    }
+
     pub(super) fn start_content_fill(&mut self) {
         if self.fill_rx.is_some() {
             return;

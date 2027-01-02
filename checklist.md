@@ -180,7 +180,7 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 
 ### Menus that are missing expected entries
 - [x] File: Open Recent, Close All, Revert, Save a Copy
-- [ ] File: Place Embedded
+- [x] File: Place Embedded (a pixel layer, not a Smart Object)
 - [x] Edit: Stroke (centered on the edge, foreground color)
 - [x] Edit: Toggle Last State (Ctrl+Alt+Z)
 - [x] Edit: Transform submenu (Scale, Skew, Distort, Perspective)
@@ -195,7 +195,8 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [x] Filter: Last Filter (Ctrl+Alt+F)
 - [x] Filter: Surface Blur, Dust and Scratches
 - [x] Filter: Radial Blur (spin and zoom), Smart Sharpen, Reduce Noise
-- [ ] Filter: Lens Blur, Distort, Render, Lens Correction
+- [x] Filter: Lens Blur, Lens Correction, Distort (Pinch, Ripple, Twirl), Render (Clouds)
+- [ ] Filter: more Distort and Render entries
 - [ ] Type: anti-aliasing, orientation, convert to shape, work path
 - [x] Window: a show/hide entry for every panel
 - [ ] Window: workspace presets, Reset Essentials

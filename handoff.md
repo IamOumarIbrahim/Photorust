@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.78.0. Radial Blur (user approved moving its zoom probe), Smart Sharpen, Reduce Noise, Select > Transform Selection. Dragging and the filters on real photos not tried by hand.
+Latest: 0.79.0. Lens Blur, Lens Correction, Pinch, Ripple, Twirl, Clouds (src/filters_more.rs) and File > Place Embedded (a pixel layer, not a Smart Object). Filters not tried on a real photo, dialog of Place not by hand.
+
+Before that: 0.78.0. Radial Blur (user approved moving its zoom probe), Smart Sharpen, Reduce Noise, Select > Transform Selection. Dragging and the filters on real photos not tried by hand.
 
 Before that: 0.77.0. Surface Blur, Dust and Scratches.
 
