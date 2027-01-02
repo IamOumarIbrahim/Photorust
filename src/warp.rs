@@ -25,7 +25,7 @@ pub fn at(mesh: &Mesh, u: f32, v: f32) -> [f32; 2] {
 }
 
 /// Bilinear sample at layer pixel coordinates, weighing colour by alpha.
-fn sample(src: &Layer, x: f32, y: f32) -> [u8; 4] {
+pub(crate) fn sample(src: &Layer, x: f32, y: f32) -> [u8; 4] {
     let (x, y) = (x - 0.5, y - 0.5);
     let (fx, fy) = (x - x.floor(), y - y.floor());
     let mut sum = [0.0f32; 4];

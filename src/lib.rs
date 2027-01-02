@@ -1,4 +1,5 @@
 pub mod brush;
+pub mod liquify;
 pub mod lut;
 pub mod pattern;
 pub mod publish;

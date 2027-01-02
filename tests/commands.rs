@@ -1054,3 +1054,36 @@ fn slices_are_exported_as_separate_pictures() {
     ok(&mut s, json!({"cmd":"clear_slices"}));
     assert!(err(&mut s, json!({"cmd":"export_slices","to":dir.join("none")})).contains("no slices"));
 }
+
+#[test]
+fn liquify_brushes_move_pixels_and_respect_frozen_areas() {
+    let dir = temp("liquify");
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let bg = ids(&mut s)[0].clone();
+    // Black on the left of x = 32, white on the right.
+    ok(&mut s, json!({"cmd":"draw_shape","layer":bg,"shape":"rect","x0":0,"y0":0,"x1":31,"y1":31,"color":[0,0,0,255],"filled":true}));
+    let stroke = |tool: &str, points: Value| json!({"tool":tool,"points":points,"radius":10,"pressure":100});
+    let liquify = |strokes: Vec<Value>| json!({"cmd":"liquify","strokes":strokes});
+    let push = stroke("forward", json!([[28, 16], [36, 16]]));
+    ok(&mut s, liquify(vec![push.clone()]));
+    assert!(pixel(&mut s, &dir, 34, 16)[0] < 100, "black is pushed to the right");
+    assert_eq!(pixel(&mut s, &dir, 50, 2), [255, 255, 255, 255]);
+    ok(&mut s, json!({"cmd":"undo"}));
+    assert_eq!(pixel(&mut s, &dir, 34, 16), [255, 255, 255, 255]);
+    ok(&mut s, liquify(vec![stroke("freeze", json!([[34, 16]])), push.clone()]));
+    assert_eq!(pixel(&mut s, &dir, 34, 16), [255, 255, 255, 255], "frozen pixels stay");
+    ok(&mut s, json!({"cmd":"undo"}));
+    let mut back = vec![push];
+    back.extend(std::iter::repeat_n(stroke("reconstruct", json!([[34, 16]])), 12));
+    ok(&mut s, liquify(back));
+    assert!(pixel(&mut s, &dir, 34, 16)[0] > 240, "reconstruct brings it back");
+    ok(&mut s, json!({"cmd":"undo"}));
+    // Bloat pushes the edge away from the middle of the brush, Pucker pulls it in.
+    ok(&mut s, liquify(vec![stroke("bloat", json!([[27, 16]]))]));
+    assert!(pixel(&mut s, &dir, 32, 16)[0] < 100);
+    ok(&mut s, json!({"cmd":"undo"}));
+    ok(&mut s, liquify(vec![stroke("pucker", json!([[27, 16]]))]));
+    assert!(pixel(&mut s, &dir, 31, 16)[0] > 150);
+    assert!(err(&mut s, liquify(vec![])).contains("stroke"));
+}

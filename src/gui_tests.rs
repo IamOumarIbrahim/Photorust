@@ -2346,3 +2346,27 @@ fn dragging_with_the_slice_tool_adds_a_slice_and_escape_removes_it() {
     key(&mut h, Key::Escape, Modifiers::NONE);
     assert!(h.state().engine.slices().is_empty());
 }
+
+#[test]
+fn liquify_opens_a_workspace_and_cancel_changes_nothing() {
+    let mut h = app("liquify_ui");
+    filled_square(&mut h);
+    let layers = |h: &App| h.state().engine.active.as_ref().unwrap().current_layer().unwrap().pixels.clone();
+    let before = layers(&h);
+    h.state_mut().start_liquify();
+    h.run();
+    // A drag across the middle of the window is a brush stroke.
+    let middle = egui::pos2(600.0, 450.0);
+    for (p, down) in [(middle, true), (middle + egui::vec2(60.0, 0.0), true), (middle + egui::vec2(60.0, 0.0), false)] {
+        move_to(&mut h, p);
+        button(&mut h, p, down);
+        steps(&mut h);
+    }
+    let workspace = h.state().liquify.as_ref().expect("the workspace is open");
+    assert_eq!(workspace.strokes.len(), 1, "the drag is one stroke");
+    assert!(workspace.strokes[0].points.len() >= 2);
+    assert_ne!(workspace.shown, before, "the preview is bent");
+    key(&mut h, Key::Escape, Modifiers::NONE);
+    assert!(h.state().liquify.is_none());
+    assert_eq!(layers(&h), before);
+}

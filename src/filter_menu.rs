@@ -32,6 +32,10 @@ impl PhotoRustApp {
         ui.menu_button("Filter", |ui| {
             use Filter::*;
             self.filter_item(ui, CameraRaw([0; 12]), "");
+            if ui.button("Liquify\u{2026}").clicked() {
+                ui.close_menu();
+                self.start_liquify();
+            }
             ui.separator();
             let groups: [(&str, &[Filter]); 5] = [
                 ("Blur", &[GaussianBlur(4), BoxBlur(4)]),

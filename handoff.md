@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.45.0. PDF export, PDF presentation, Image Processor and slices (src/publish.rs, src/publish_ui.rs). The processor and presentation run on the UI thread, so large folders freeze the window. Folder and save dialogs not checked by hand.
+Latest: 0.46.0. Filter > Liquify (src/liquify.rs, src/liquify_ui.rs, liquify command). Preview is at most 1200 px; OK replays the strokes at full size on the UI thread. No Face-Aware, no zoom or pan in the workspace. Not tried by hand.
+
+Before that: 0.45.0. PDF export, PDF presentation, Image Processor and slices (src/publish.rs, src/publish_ui.rs). The processor and presentation run on the UI thread, so large folders freeze the window. Folder and save dialogs not checked by hand.
 
 Before that: 0.44.0. Define Pattern and pattern fill (src/pattern.rs; the pattern is kept until the app closes), B&W presets and Auto in the dialog, Adjust colors menu on the floating bar. New menus not checked on screen. Gradient dither not done: a new GradientFill field would stop saved projects loading.
 

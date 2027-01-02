@@ -73,6 +73,8 @@ mod pen_ui;
 mod timelapse_ui;
 #[path = "extras_ui.rs"]
 mod extras_ui;
+#[path = "liquify_ui.rs"]
+mod liquify_ui;
 #[path = "publish_ui.rs"]
 mod publish_ui;
 use view_turn::Turned;
@@ -448,6 +450,7 @@ pub struct PhotoRustApp {
     /// Corners marked with the Perspective Crop tool, in canvas pixels.
     perspective: Vec<(f32, f32)>,
     processor: Option<publish_ui::Processor>,
+    liquify: Option<liquify_ui::Workspace>,
     export_extension: Option<String>,
     /// Id of the layer whose mask is being painted instead of its pixels.
     mask_edit: Option<String>,
@@ -615,6 +618,7 @@ impl PhotoRustApp {
             export_progressive: false,
             perspective: Vec::new(),
             processor: None,
+            liquify: None,
             export_extension: None,
             mask_edit: None,
             tone: Default::default(),
@@ -3792,6 +3796,7 @@ impl eframe::App for PhotoRustApp {
         self.render_fade_dialog(ctx);
         self.render_fill_dialog(ctx);
         self.render_processor(ctx);
+        self.render_liquify(ctx);
         self.compare_bar(ctx);
         self.render_guide_dialog(ctx);
         self.gradient_editor(ctx);

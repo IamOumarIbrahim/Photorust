@@ -52,6 +52,8 @@ pub enum Command {
     QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
+    /// Liquify brush strokes on the active layer.
+    Liquify { strokes: Vec<crate::liquify::Stroke> },
     ExportPdf { path: PathBuf, #[serde(default)] overwrite: bool },
     /// A page for every picture in the folder `from`.
     PdfPresentation { from: PathBuf, path: PathBuf, #[serde(default)] overwrite: bool },
@@ -301,6 +303,15 @@ impl Session {
                 let size = (a.meta.width as usize, a.meta.height as usize);
                 let found = a.current_layer().and_then(|l| crate::selection::object(l, [x0, y0, x1, y1], 40, size));
                 a.selection = Some(found.ok_or("No subject stands out in that box")?);
+            }
+            Command::Liquify { strokes } => {
+                if strokes.iter().all(|s| s.points.is_empty()) {
+                    return Err("Liquify needs a stroke".to_string());
+                }
+                if strokes.iter().any(|s| !(1.0..=2000.0).contains(&s.radius) || !(1.0..=100.0).contains(&s.pressure)) {
+                    return Err("Radius is 1 to 2000 and pressure 1 to 100".to_string());
+                }
+                self.engine.liquify(&strokes).map_err(text)?;
             }
             Command::ExportPdf { path, overwrite } => {
                 if !overwrite && path.exists() {
