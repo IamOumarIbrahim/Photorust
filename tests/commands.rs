@@ -1464,3 +1464,35 @@ fn a_mask_with_no_size_or_a_value_out_of_range_is_refused() {
         err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawMask":bad}}));
     }
 }
+
+/// Black, mid gray and white, then the range mask: low, high, feather, invert,
+/// exposure, contrast, temperature, saturation.
+fn ranged(name: &str, color: u8, mask: [i16; 8]) -> u8 {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [color, color, color, 255]);
+    let layer = ids(&mut s)[0].clone();
+    ok(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawRange":mask}}));
+    pixel(&mut s, &dir, 3, 3)[0]
+}
+
+#[test]
+fn a_range_mask_changes_only_tones_inside_its_range() {
+    let mask = [30, 60, 0, 0, 100, 0, 0, 0];
+    assert!(ranged("rangein", 100, mask) > 140);
+    assert_eq!(ranged("rangelow", 40, mask), 40);
+    assert_eq!(ranged("rangehigh", 200, mask), 200);
+    assert!(ranged("rangeinv", 40, [30, 60, 0, 1, 100, 0, 0, 0]) > 55);
+    // 200 is 78%: a feather of 40 reaches 18 points past the top of the range.
+    let soft = ranged("rangesoft", 200, [30, 60, 40, 0, 100, 0, 0, 0]);
+    assert!(soft > 200 && soft < 255, "{soft}");
+}
+
+#[test]
+fn a_range_mask_with_its_ends_crossed_is_refused() {
+    let dir = temp("rangebad");
+    let mut s = session(&dir);
+    doc_on(&mut s, [100, 100, 100, 255]);
+    let layer = ids(&mut s)[0].clone();
+    err(&mut s, json!({"cmd":"apply_filter","layer":layer,"filter":{"CameraRawRange":[60,30,0,0,100,0,0,0]}}));
+}

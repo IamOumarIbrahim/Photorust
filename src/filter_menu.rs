@@ -35,6 +35,7 @@ impl PhotoRustApp {
             self.filter_item(ui, CameraRawMix([0; 4], [[0; 3]; 8]), "");
             self.filter_item(ui, CameraRawGlow([50, 30, 50, 0, 0, 0]), "");
             self.filter_item(ui, CameraRawMask([0, 50, 0, 50, 100, 50, 0, -50, 0, 0, 0]), "");
+            self.filter_item(ui, CameraRawRange([70, 100, 20, 0, -50, 0, 0, 0]), "");
             if ui.button("Liquify\u{2026}").clicked() {
                 ui.close_menu();
                 self.start_liquify();
@@ -455,6 +456,28 @@ fn adjustment_controls(ui: &mut egui::Ui, filter: &mut Filter) {
             }
             if let Filter::CameraRawMask(values) = edited {
                 *v = values;
+            }
+        }
+        Filter::CameraRawRange(v) => {
+            let mut inverted = v[3] == 1;
+            ui.checkbox(&mut inverted, "Invert");
+            v[3] = i16::from(inverted);
+            let mut edited = Filter::CameraRawRange(*v);
+            for (i, (name, value, low, high)) in edited.fields().into_iter().enumerate() {
+                if i != 3 {
+                    ui.add(egui::Slider::new(value, low..=high).text(name));
+                }
+            }
+            if let Filter::CameraRawRange(values) = edited {
+                // The ends push each other rather than cross.
+                let crossed = values[0] > values[1];
+                let moved_low = values[0] != v[0];
+                *v = values;
+                if crossed && moved_low {
+                    v[1] = v[0];
+                } else if crossed {
+                    v[0] = v[1];
+                }
             }
         }
         Filter::CameraRawMix(curve, mixer) => {

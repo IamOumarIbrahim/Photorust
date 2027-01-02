@@ -25,7 +25,9 @@ dialogs and wheel behaviour by hand.
 Known gaps in new work: number keys give 10% steps only; merge down drops pixels outside the canvas;
 Image Size does not scale layer style effects; GIF opens its first frame.
 
-Latest: 0.56.0. Filter > Camera Raw Mask (Filter::CameraRawMask): linear or radial mask with exposure, contrast, temperature, saturation. Applied to the pixels, not re-editable; points are set by sliders, not dragged. Dialog not checked on screen.
+Latest: 0.57.0. Filter > Camera Raw Range Mask (Filter::CameraRawRange), by luminance; no color range. Both mask dialogs checked in an offscreen render, not by hand.
+
+Before that: 0.56.0. Filter > Camera Raw Mask (Filter::CameraRawMask): linear or radial mask with exposure, contrast, temperature, saturation. Applied to the pixels, not re-editable; points are set by sliders, not dragged. 
 
 Before that: 0.55.0. Filter > Camera Raw Glow (Filter::CameraRawGlow); Camera Raw shows an RGB readout under the pointer. Neither checked on screen.
 

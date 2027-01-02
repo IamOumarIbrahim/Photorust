@@ -749,6 +749,7 @@ fn check_filter(mut filter: Filter) -> Result<(), String> {
             // A linear mask needs two points; an ellipse needs width and height.
             if shape == 0 { (x0, y0) != (x1, y1) } else { x0 != x1 && y0 != y1 }
         }
+        Filter::CameraRawRange([low, high, ..]) => low <= high,
         Filter::CameraRawMix(curve, mixer) => curve.iter().chain(mixer.iter().flatten()).all(|v| (-100..=100).contains(v)),
         _ => true,
     };

@@ -118,7 +118,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] White balance picker in Color and vibrance (143, replaces 83)
 - [x] Layer groups: Pass Through blend mode and group opacity (144)
 - [x] Customize the save format list (145; extends Save format options) 0.51.0: Preferences chooses which formats Export As lists.
-- [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154)
+- [ ] Camera Raw masks: objects, brush, linear, radial, range (146, replaces 108, 153, 154) 0.56.0: linear and radial (Filter > Camera Raw Mask). 0.57.0: luminance range (Camera Raw Range Mask). Objects, brush and color range missing.
 - [x] Camera Raw glow: style, range, spread, warmth, direction (147) 0.55.0: Filter > Camera Raw Glow, Bloom and Motion; a separate dialog, no Softness slider.
 - [ ] Camera Raw info panel and histogram readout (148) Update 0.43.0: RGB histogram done; info panel and readout missing. 0.55.0: RGB readout under the pointer and pixel size done; no camera data panel.
 - [ ] Camera Raw floating histogram and scope menu (150, 151)
