@@ -42,7 +42,7 @@ pub struct EngineConfig {
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
-            max_undo_steps: 32,
+            max_undo_steps: 50,
             default_width: 1280,
             default_height: 720,
             default_background: [255, 255, 255, 255],

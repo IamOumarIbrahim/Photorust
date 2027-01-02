@@ -1772,6 +1772,11 @@ impl RustEngine {
 
     /// Puts an RGBA8 image on a new layer above the active one, centered on the canvas.
     pub fn paste_as_layer(&mut self, w: u32, h: u32, rgba: &[u8]) -> Result<()> {
+        self.paste_as_layer_at(w, h, rgba, None)
+    }
+
+    /// As `paste_as_layer`, with the image's top left corner at `at`.
+    pub fn paste_as_layer_at(&mut self, w: u32, h: u32, rgba: &[u8], at: Option<(i32, i32)>) -> Result<()> {
         if w == 0 || h == 0 || rgba.len() != w as usize * h as usize * 4 {
             return Err(PhotoRustError::InvalidCanvasSize { width: w, height: h });
         }
@@ -1781,8 +1786,7 @@ impl RustEngine {
         let name = format!("Layer {}", active.layers.len());
         let mut layer = Layer::new_transparent(active.next_layer_id(), name, w, h);
         layer.pixels = rgba.to_vec();
-        layer.x = (cw as i32 - w as i32) / 2;
-        layer.y = (ch as i32 - h as i32) / 2;
+        (layer.x, layer.y) = at.unwrap_or(((cw as i32 - w as i32) / 2, (ch as i32 - h as i32) / 2));
         layer.fit_to_canvas(cw, ch);
         let (insert_at, parent) = active.insertion_point();
         layer.parent = parent;

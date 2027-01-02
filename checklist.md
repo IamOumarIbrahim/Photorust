@@ -163,10 +163,10 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 
 ### Anyone, in the first minute
 - [x] Pasting makes a new layer
-- [ ] Ctrl+X cut, Copy Merged (Ctrl+Shift+C), Paste in Place, and Cut/Copy/Paste in the Edit menu
-- [ ] Alt+click with the brush samples a color (today any Alt drag resizes the brush)
-- [ ] Alt+right-drag alone resizes the brush
-- [ ] Arrow cursor over tools, panels and swatches (today a pointing hand, like a web page)
+- [x] Ctrl+X cut, Copy Merged (Ctrl+Shift+C), Paste in Place, and Cut/Copy/Paste in the Edit menu (copied pixels and placement tested; the system clipboard itself only by hand)
+- [x] Alt+click with the brush samples a color
+- [x] Alt+right-drag alone resizes the brush
+- [x] Arrow cursor over tools, panels and swatches
 - [ ] Tool groups also open by press-and-hold (today right-click only)
 - [ ] Options bar matches each tool: Move shows Auto-Select, Show Transform Controls and align buttons (02)
 - [ ] Brush options: compact value fields with pop-up sliders, not five long sliders in a row
@@ -176,7 +176,7 @@ Photorust keeps its own name, logo and icons; the goal is the same layout and mu
 - [ ] Color panel shows a color field and hue strip (today one swatch and a hex code)
 - [ ] Color Picker radio buttons for H, S, B, R, G, B, and Color Libraries
 - [ ] Menus open with Photoshop's contents in Photoshop's order, with separators, submenu arrows and right-aligned shortcuts (items below)
-- [ ] 50 undo steps by default (today 32)
+- [x] 50 undo steps by default
 
 ### Menus that are missing expected entries
 - [ ] File: Open Recent, Close All, Revert, Save a Copy, Place Embedded

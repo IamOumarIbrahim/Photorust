@@ -466,7 +466,7 @@ fn layer_style_title_bar_drags_the_dialog() {
 
 #[test]
 fn alt_drag_changes_brush_size_and_hardness_without_painting() {
-    for mouse in [PointerButton::Primary, PointerButton::Secondary] {
+    for mouse in [PointerButton::Secondary] {
         let mut h = app("brush_resize");
         h.state_mut().tool = ToolKind::Brush;
         (h.state_mut().brush_size, h.state_mut().brush_hardness) = (20.0, 0.5);
@@ -746,7 +746,7 @@ fn preferences_are_saved_with_enter_and_dropped_with_escape() {
     key(&mut h, Key::K, Modifiers::COMMAND);
     h.state_mut().preferences.as_mut().unwrap().max_undo_steps = 5;
     key(&mut h, Key::Escape, Modifiers::NONE);
-    assert_eq!(h.state().engine.config.max_undo_steps, 32);
+    assert_eq!(h.state().engine.config.max_undo_steps, 50);
     key(&mut h, Key::K, Modifiers::COMMAND);
     h.state_mut().preferences.as_mut().unwrap().max_undo_steps = 7;
     key(&mut h, Key::Enter, Modifiers::NONE);
@@ -2788,4 +2788,52 @@ fn double_clicking_a_camera_raw_name_resets_that_slider_only() {
     steps(&mut h);
     let basic = h.state().camera_raw.as_ref().unwrap().basic;
     assert_eq!((basic[2], basic[3]), (100, 0));
+}
+
+#[test]
+fn alt_click_with_the_brush_samples_a_color_and_paints_nothing() {
+    let mut h = app("alt_sample");
+    h.state_mut().engine.active.as_mut().unwrap().layers[0].pixels.chunks_exact_mut(4).for_each(|p| p.copy_from_slice(&[10, 20, 30, 255]));
+    h.state_mut().engine.active.as_mut().unwrap().mark_dirty();
+    h.state_mut().tool = ToolKind::Brush;
+    let size = h.state().brush_size;
+    let p = at(&h, 60.0, 60.0);
+    h.input_mut().modifiers = Modifiers::ALT;
+    move_to(&mut h, p);
+    for pressed in [true, false] {
+        h.input_mut().events.push(Event::PointerButton { pos: p, button: PointerButton::Primary, pressed, modifiers: Modifiers::ALT });
+        h.step();
+    }
+    h.input_mut().modifiers = Modifiers::NONE;
+    steps(&mut h);
+    assert_eq!(h.state().fg_color, [10, 20, 30, 255]);
+    assert_eq!(h.state().brush_size, size);
+    assert_eq!(px(&mut h, 60, 60), [10, 20, 30]);
+}
+
+#[test]
+fn copied_pixels_keep_their_place_and_copy_merged_sees_every_layer() {
+    let mut h = app("copy_place");
+    let e = &mut h.state_mut().engine;
+    e.add_layer(None).unwrap();
+    e.select_shape(10, 20, 30, 50, false).unwrap();
+    e.fill_active_layer([255, 0, 0, 255]).unwrap();
+    let (x, y, w, ht, rgba) = h.state_mut().copied_pixels(false).unwrap();
+    assert_eq!((x, y, w, ht), (10, 20, 20, 30));
+    assert_eq!(&rgba[..4], &[255, 0, 0, 255]);
+    // The layer below is white; merged sees the red on top of it.
+    h.state_mut().engine.select_shape(0, 0, 11, 21, false).unwrap();
+    h.state_mut().engine.active.as_mut().unwrap().active_layer = 0;
+    let (_, _, w, ht, rgba) = h.state_mut().copied_pixels(true).unwrap();
+    assert_eq!((w, ht), (11, 21));
+    assert_eq!(&rgba[..4], &[255, 255, 255, 255]);
+    assert_eq!(&rgba[rgba.len() - 4..], &[255, 0, 0, 255]);
+}
+
+#[test]
+fn tools_show_the_arrow_cursor() {
+    let mut h = app("arrow");
+    move_to(&mut h, Pos2::new(22.0, 90.0));
+    steps(&mut h);
+    assert_eq!(h.output().platform_output.cursor_icon, egui::CursorIcon::Default, "Move tool button");
 }

@@ -199,7 +199,7 @@ fn draw_icon(p: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
 
 fn icon_button(ui: &mut egui::Ui, icon: Icon, tip: &str) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::click());
-    let resp = resp.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(tip);
+    let resp = resp.on_hover_text(tip);
     if resp.hovered() {
         ui.painter().rect_filled(rect, 3.0, ui.visuals().widgets.hovered.bg_fill);
     }
@@ -495,6 +495,7 @@ pub struct PhotoRustApp {
     drag_layer: Option<usize>,
     /// A V press was seen. A V release without one means the toolkit swallowed Ctrl+V.
     v_down: bool,
+    copied_at: Option<(i32, i32, u32, u32)>,
     /// Kept alive so that copied images stay available to other programs.
     clipboard: Option<arboard::Clipboard>,
 
@@ -680,6 +681,7 @@ impl PhotoRustApp {
             thumbs_stale: true,
             drag_layer: None,
             v_down: false,
+            copied_at: None,
             clipboard: None,
             dialog: Dialog::None,
             style_editor: None,
@@ -817,39 +819,60 @@ impl PhotoRustApp {
         self.clipboard.as_mut().ok_or(arboard::Error::ClipboardNotSupported)
     }
 
-    fn copy_layer(&mut self) {
-        let Some(layer) = self.engine.active.as_ref().and_then(|a| a.current_layer()) else {
-            return;
+    /// The pixels Copy takes, trimmed, with their canvas position and size. Merged
+    /// takes what is visible instead of the active layer.
+    pub(crate) fn copied_pixels(&mut self, merged: bool) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+        let active = self.engine.active.as_mut()?;
+        let mut source = if merged {
+            let (w, h) = (active.meta.width, active.meta.height);
+            let mut flat = crate::canvas::Layer::new_transparent(String::new(), String::new(), w, h);
+            flat.pixels = active.composite().to_vec();
+            flat
+        } else {
+            active.current_layer()?.clone()
         };
-        if layer.pixels.chunks_exact(4).all(|p| p[3] == 0) {
-            self.set_status("Nothing to copy: the layer is empty", true);
-            return;
-        }
-        let mut source = layer.clone();
-        if let Some(sel) = self.engine.active.as_ref().and_then(|a| a.selection.clone()) {
+        if let Some(sel) = active.selection.clone() {
             let blank = crate::canvas::Layer::new_transparent(String::new(), String::new(), 1, 1);
             sel.keep_outside(&mut source, &blank, (i32::MIN, i32::MIN, i32::MAX, i32::MAX));
-            if source.pixels.chunks_exact(4).all(|p| p[3] == 0) {
-                self.set_status("Nothing to copy: the selection is empty", true);
-                return;
-            }
+        }
+        if source.pixels.chunks_exact(4).all(|p| p[3] == 0) {
+            return None;
         }
         let (x0, y0, x1, y1) = source.content_bounds();
-        let mut crop = source;
-        crop.reframe(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
-        let image = arboard::ImageData {
-            width: crop.width as usize,
-            height: crop.height as usize,
-            bytes: crop.pixels.into(),
+        source.reframe(x0 as i32, y0 as i32, x1 as i32, y1 as i32);
+        Some((x0 as i32, y0 as i32, source.width, source.height, source.pixels))
+    }
+
+    /// Returns true when the pixels reached the clipboard.
+    fn copy_layer(&mut self, merged: bool) -> bool {
+        let Some((x, y, w, h, bytes)) = self.copied_pixels(merged) else {
+            self.set_status("Nothing to copy", true);
+            return false;
         };
+        self.copied_at = Some((x, y, w, h));
+        let image = arboard::ImageData { width: w as usize, height: h as usize, bytes: bytes.into() };
         match self.clipboard().and_then(|c| c.set_image(image)) {
-            Ok(()) => self.set_status("Copied layer", false),
-            Err(e) => self.set_status(format!("Copy failed: {e}"), true),
+            Ok(()) => {
+                self.set_status("Copied", false);
+                true
+            }
+            Err(e) => {
+                self.set_status(format!("Copy failed: {e}"), true);
+                false
+            }
+        }
+    }
+
+    fn cut_layer(&mut self) {
+        // Nothing is removed unless the copy is safe on the clipboard.
+        if self.copy_layer(false) {
+            let cleared = self.engine.clear_active_layer();
+            self.report(cleared);
         }
     }
 
     /// Pastes a clipboard image, or an image file copied in the file manager, onto a new layer.
-    fn paste_clipboard(&mut self) {
+    fn paste_clipboard(&mut self, in_place: bool) {
         let clip = match self.clipboard() {
             Ok(c) => c,
             Err(e) => return self.set_status(format!("Paste failed: {e}"), true),
@@ -867,7 +890,9 @@ impl PhotoRustApp {
         let Some((w, h, rgba)) = image else {
             return self.set_status("Paste: no image on the clipboard", true);
         };
-        match self.engine.paste_as_layer(w, h, &rgba) {
+        // Only what was copied here knows where it came from.
+        let at = self.copied_at.filter(|c| in_place && (c.2, c.3) == (w, h)).map(|c| (c.0, c.1));
+        match self.engine.paste_as_layer_at(w, h, &rgba, at) {
             Ok(()) => {
                 self.force_full_upload = true;
                 self.set_status(format!("Pasted {w}×{h} image as a new layer"), false);
@@ -879,10 +904,13 @@ impl PhotoRustApp {
     fn handle_clipboard_keys(&mut self, ctx: &egui::Context) {
         let mut copy = false;
         let mut paste = false;
+        let mut cut = false;
+        let shift = ctx.input(|i| i.modifiers.shift);
         for event in ctx.input(|i| i.events.clone()) {
             match event {
                 // Ctrl+Alt+C arrives as Copy too; that one is Canvas Size.
                 egui::Event::Copy => copy |= !ctx.input(|i| i.modifiers.alt),
+                egui::Event::Cut => cut = true,
                 egui::Event::Key { key: egui::Key::V, pressed, .. } => {
                     paste |= !pressed && !self.v_down;
                     self.v_down = pressed;
@@ -898,11 +926,14 @@ impl PhotoRustApp {
         if busy {
             return;
         }
+        if cut {
+            self.cut_layer();
+        }
         if copy {
-            self.copy_layer();
+            self.copy_layer(shift);
         }
         if paste {
-            self.paste_clipboard();
+            self.paste_clipboard(shift);
         }
     }
 
@@ -1934,6 +1965,19 @@ impl PhotoRustApp {
                             self.start_fade();
                         }
                         ui.separator();
+                        for (label, what) in [("Cut\tCtrl+X", 0), ("Copy\tCtrl+C", 1), ("Copy Merged\tCtrl+Shift+C", 2), ("Paste\tCtrl+V", 3), ("Paste in Place\tCtrl+Shift+V", 4)] {
+                            if ui.button(label).clicked() {
+                                ui.close_menu();
+                                match what {
+                                    0 => self.cut_layer(),
+                                    1 | 2 => {
+                                        self.copy_layer(what == 2);
+                                    }
+                                    _ => self.paste_clipboard(what == 4),
+                                }
+                            }
+                        }
+                        ui.separator();
                         if ui.button("Keyboard Shortcuts\u{2026}").clicked() {
                             self.keymap.open = true;
                             ui.close_menu();
@@ -2419,7 +2463,7 @@ impl PhotoRustApp {
         let tool = tools[shown];
         let (rect, response) = ui.allocate_exact_size(size, Sense::click());
         response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, format!("{} group", tools[0].label())));
-        let response = response.on_hover_cursor(CursorIcon::PointingHand).on_hover_text(format!("{}: right-click for more", tool.label()));
+        let response = response.on_hover_text(format!("{}: right-click for more", tool.label()));
         draw_tool_button_bg(ui, rect, self.tool == tool, response.hovered());
         draw_tool_icon(ui.painter(), rect, tool, self.tool == tool);
         draw_group_chevron(ui.painter(), rect);
@@ -2496,7 +2540,6 @@ impl PhotoRustApp {
         let active = matches!(self.tool, ToolKind::Rect | ToolKind::Ellipse);
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let resp = resp
-            .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text("Shapes: Rectangle / Ellipse (U)");
         draw_tool_button_bg(ui, rect, active, resp.hovered());
         draw_tool_icon(ui.painter(), rect, self.last_shape_tool, active);
@@ -2541,7 +2584,6 @@ impl PhotoRustApp {
         let reset_box = Rect::from_min_size(area.min + Vec2::new(2.0, 44.0), Vec2::splat(16.0));
         let click = |rect: Rect, id: &str, tip: &str| {
             ui.interact(rect, egui::Id::new(id), Sense::click())
-                .on_hover_cursor(CursorIcon::PointingHand)
                 .on_hover_text(tip)
                 .clicked()
         };
@@ -2589,7 +2631,6 @@ impl PhotoRustApp {
         let active = self.tool == tool;
         let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
         let resp = resp
-            .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text(tooltip);
         draw_tool_button_bg(ui, rect, active, resp.hovered());
         draw_tool_icon(ui.painter(), rect, tool, active);
@@ -2650,7 +2691,7 @@ impl PhotoRustApp {
             ui.spacing_mut().item_spacing = Vec2::splat(4.0);
             for (index, [r, g, b]) in fixed.chain(own) {
                 let (rect, swatch) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
-                let swatch = swatch.on_hover_cursor(CursorIcon::PointingHand);
+                let swatch = swatch;
                 ui.painter().rect_filled(rect, 2.0, Color32::from_rgb(r, g, b));
                 let edge = if current == [r, g, b, 255] { Color32::from_rgb(56, 189, 248) } else { Color32::from_gray(90) };
                 ui.painter().rect_stroke(rect, 2.0, Stroke::new(1.5_f32, edge), egui::StrokeKind::Inside);
@@ -2938,12 +2979,33 @@ impl PhotoRustApp {
         }
     }
 
-    /// Alt + drag (left or right button): sideways sets the brush size, up and down the
+    fn sample_color(&mut self, screen: Pos2) {
+        let view = Turned::flipped(self.view_pivot, self.view_angle, self.view_flip);
+        let cp = (view.off(screen) - self.canvas_rect.min) / self.zoom;
+        let Some(active) = self.engine.active.as_mut() else { return };
+        let (w, h) = (active.meta.width as usize, active.meta.height as usize);
+        if cp.x < 0.0 || cp.y < 0.0 || cp.x >= w as f32 || cp.y >= h as f32 {
+            return;
+        }
+        let at = (cp.y as usize * w + cp.x as usize) * 4;
+        if let Some(c) = active.composite().get(at..at + 3) {
+            self.fg_color = [c[0], c[1], c[2], 255];
+        }
+    }
+
+    /// Alt + right drag: sideways sets the brush size, up and down the
     /// hardness (down is harder). Returns `true` while the pointer must not paint.
     fn handle_brush_resize(&mut self, ui: &egui::Ui, response: &egui::Response) -> bool {
         let brush = self.transform.is_none() && matches!(self.tool, ToolKind::Brush | ToolKind::Eraser);
         let alt = ui.input(|i| i.modifiers.alt);
-        let button = |i: &egui::InputState| i.pointer.primary_down() || i.pointer.secondary_down();
+        // Alt with the left button picks up a color, as the Eyedropper would.
+        if brush && alt && self.brush_resize.is_none() && ui.input(|i| i.pointer.primary_down()) {
+            if let Some(p) = ui.input(|i| i.pointer.latest_pos()).filter(|p| response.rect.contains(*p)) {
+                self.sample_color(p);
+            }
+            return true;
+        }
+        let button = |i: &egui::InputState| i.pointer.secondary_down();
         if brush && alt && !ui.input(|i| i.modifiers.shift) && response.drag_started() && ui.input(button)
             && let Some(at) = ui.input(|i| i.pointer.press_origin())
         {
@@ -3934,7 +3996,7 @@ fn percent_slider(value: &mut f32) -> egui::Slider<'_> {
 
 fn apply_photoshop_theme(ctx: &egui::Context, dark: bool) {
     let mut visuals = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
-    visuals.interact_cursor = Some(CursorIcon::PointingHand);
+    visuals.interact_cursor = None;
     if dark {
         let gray = Color32::from_gray;
         visuals.panel_fill = gray(83);
