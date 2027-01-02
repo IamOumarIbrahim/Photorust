@@ -386,6 +386,8 @@ pub struct PhotoRustApp {
     tiled_rows: bool,
     /// Tiles in rows and columns, as near square as the count allows.
     tiled_grid: bool,
+    /// One tile on the left, the others stacked on the right.
+    tiled_stacked: bool,
     tile_textures: std::collections::HashMap<String, TextureHandle>,
     channel_thumbs: ((String, usize, usize), Vec<TextureHandle>),
 
@@ -577,6 +579,7 @@ impl PhotoRustApp {
             hud_picker: None,
             tiled_rows: false,
             tiled_grid: false,
+            tiled_stacked: false,
             tile_textures: Default::default(),
             channel_thumbs: Default::default(),
             tool: ToolKind::Brush,
@@ -1081,7 +1084,16 @@ impl PhotoRustApp {
         let area = ui.available_rect_before_wrap();
         let columns = if self.tiled_grid { (count as f32).sqrt().ceil() as usize } else if self.tiled_rows { 1 } else { count };
         let step = Vec2::new(area.width() / columns as f32, area.height() / count.div_ceil(columns) as f32);
+        let stacked = self.tiled_stacked;
         let column = |tab: usize| {
+            if stacked {
+                let half = area.width() / 2.0;
+                if tab == 0 {
+                    return Rect::from_min_size(area.min, Vec2::new(half - 4.0, area.height() - 4.0));
+                }
+                let h = area.height() / (count - 1) as f32;
+                return Rect::from_min_size(area.min + Vec2::new(half, h * (tab - 1) as f32), Vec2::new(half - 4.0, h - 4.0));
+            }
             let corner = area.min + Vec2::new(step.x * (tab % columns) as f32, step.y * (tab / columns) as f32);
             Rect::from_min_size(corner, step - Vec2::splat(4.0))
         };

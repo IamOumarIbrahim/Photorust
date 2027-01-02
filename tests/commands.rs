@@ -1308,3 +1308,34 @@ fn color_range_masks_everything_but_the_chosen_color() {
     // The green is hidden, so the white below shows.
     assert_eq!(pixel(&mut s, &dir, 30, 10), [255, 255, 255, 255]);
 }
+
+/// White Background, a red box 10..30 x 5..25 on a middle layer, an empty top layer active.
+fn box_under_an_empty_layer(name: &str) -> (std::path::PathBuf, Session, String) {
+    let dir = temp(name);
+    let mut s = session(&dir);
+    doc_on(&mut s, [255, 255, 255, 255]);
+    let middle = add(&mut s);
+    ok(&mut s, json!({"cmd":"select_rect","x0":10,"y0":5,"x1":30,"y1":25}));
+    ok(&mut s, json!({"cmd":"fill","layer":middle,"color":[255,0,0]}));
+    let top = add(&mut s);
+    (dir, s, top)
+}
+
+#[test]
+fn quick_select_can_sample_all_layers() {
+    let (dir, mut s, top) = box_under_an_empty_layer("sampleall");
+    ok(&mut s, json!({"cmd":"quick_select","points":[[20.0,15.0]],"radius":2.0,"sample_all":true}));
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,0,255]}));
+    assert_eq!(pixel(&mut s, &dir, 20, 15), [0, 0, 255, 255]);
+    assert_eq!(pixel(&mut s, &dir, 40, 15), [255, 255, 255, 255]);
+}
+
+#[test]
+fn quick_select_enhance_edge_rounds_the_corners() {
+    let (dir, mut s, top) = box_under_an_empty_layer("enhance");
+    ok(&mut s, json!({"cmd":"quick_select","points":[[20.0,15.0]],"radius":2.0,"sample_all":true,"enhance_edge":true}));
+    ok(&mut s, json!({"cmd":"fill","layer":top,"color":[0,0,255]}));
+    assert_eq!(pixel(&mut s, &dir, 20, 15), [0, 0, 255, 255]);
+    let corner = pixel(&mut s, &dir, 10, 5);
+    assert!(corner[2] < 128, "{corner:?}");
+}

@@ -49,7 +49,7 @@ pub enum Command {
     SelectRect { x0: i32, y0: i32, x1: i32, y1: i32 },
     /// Selects what is joined to the pixels under a brush of `radius` at `points`.
     /// `add` keeps the present selection too.
-    QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool },
+    QuickSelect { points: Vec<(f32, f32)>, radius: f32, tolerance: Option<u8>, #[serde(default)] add: bool, #[serde(default)] sample_all: bool, #[serde(default)] enhance_edge: bool },
     /// Selects the subject inside a box of canvas pixels.
     ObjectSelect { x0: i32, y0: i32, x1: i32, y1: i32 },
     /// Liquify brush strokes on the active layer.
@@ -295,14 +295,19 @@ impl Session {
             }
             Command::State {} => return self.state(),
             Command::Preview { path, layer, max_dim, overwrite } => return self.preview(&path, layer.as_deref(), max_dim, overwrite),
-            Command::QuickSelect { points, radius, tolerance, add } => {
+            Command::QuickSelect { points, radius, tolerance, add, sample_all, enhance_edge } => {
                 self.document()?;
                 if !(0.5..=250.0).contains(&radius) {
                     return Err("radius must be from 0.5 to 250".to_string());
                 }
                 let a = self.engine.active.as_mut().ok_or("No document is open")?;
                 let size = (a.meta.width as usize, a.meta.height as usize);
-                let found = a.current_layer().and_then(|l| crate::selection::quick(l, &points, radius, tolerance.unwrap_or(32), size));
+                let all = sample_all.then(|| crate::selection::flat(&a.layers, a.meta.width, a.meta.height));
+                let found = all.as_ref().or_else(|| a.current_layer()).and_then(|l| crate::selection::quick(l, &points, radius, tolerance.unwrap_or(32), size));
+                let found = match found {
+                    Some(f) if enhance_edge => crate::selection::enhance_edge(f, size),
+                    other => other,
+                };
                 let found = found.ok_or("Nothing is under those points")?;
                 let how = if add { crate::selection::Combine::Add } else { crate::selection::Combine::New };
                 a.selection = crate::selection::combine(a.selection.as_ref(), Some(found), how, size);

@@ -73,7 +73,7 @@ Where an item extends one above, it adds what the new screen shows.
 - [x] Color and vibrance adjustment: white balance, temperature, tint, vibrance, saturation (82, 83)
 - [x] Layer mask properties: density, feather, Invert (97)
 - [x] Layer mask: Select and Mask and Color Range buttons (97) 0.52.0: both buttons in Properties, both also in the Select menu.
-- [ ] Quick Selection tool with Enhance Edge and Sample All Layers (84) Update 0.42.0: Quick Selection tool done; Enhance Edge and Sample All Layers missing.
+- [x] Quick Selection tool with Enhance Edge and Sample All Layers (84) Update 0.42.0: Quick Selection tool done; Enhance Edge and Sample All Layers missing. 0.53.0: both options added.
 - [x] Select Subject button in the selection options bar (84)
 - [ ] Select Subject progress window with Cancel (85)
 - [ ] Select and Mask workspace (84, 97) 0.52.0: dialog with smooth, feather, contrast, shift edge, preview and output to selection or mask. Edge detection, refine brush and view modes missing.
@@ -149,7 +149,7 @@ Newer screens replace older ones: 140 replaces 98, 143 replaces 83, 146 replaces
 - [x] Search panel for tools and commands (184)
 - [x] Character panel menu: faux bold, italic, caps (182, verify)
 - [ ] Match Font, local fonts only (188)
-- [ ] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing 0.50.0: grid layout and Match Zoom, Location and both done; 3-up stacked style layouts missing.
+- [x] Window > Arrange (160; extends tiled documents): vertical and horizontal tiles and tabs done; other layouts and Match Zoom/Location missing 0.50.0: grid layout and Match Zoom, Location and both done; 3-up stacked style layouts missing. 0.53.0: 3-up Stacked added; no floating windows.
 - [x] Keyboard shortcuts editor (163, verify) 0.49.0: Edit > Keyboard Shortcuts for 28 tool and command keys; menu labels still show the built-in keys.
 - [ ] View menu, including Flip Horizontal view (178, verify): Flip Horizontal, 200%, screen modes, New Guide, Clear Guides, Show Guides, Print Size, dragging, locking and Move tool snapping to guides done; proof missing
 - [ ] Preferences: export and file handling (186, 191) 0.51.0: quick export format (PNG, JPEG, GIF), start in last export folder, format list. Metadata, color space and file saving options missing.

@@ -200,6 +200,19 @@ pub fn quick(layer: &Layer, points: &[(f32, f32)], radius: f32, tolerance: u8, (
     from_mask(&mask, w, h)
 }
 
+/// A quick selection with its jagged outline smoothed and slightly softened.
+pub fn enhance_edge(s: Selection, (w, h): (usize, usize)) -> Option<Selection> {
+    let by = crate::refine::Refine { smooth: 3, feather: 1, ..Default::default() };
+    from_mask(&crate::refine::refine(to_mask(Some(&s), w, h), w, h, by), w, h)
+}
+
+/// The whole picture as one layer, for tools that sample all layers.
+pub fn flat(layers: &[Layer], w: u32, h: u32) -> Layer {
+    let mut flat = Layer::new_transparent(String::new(), String::new(), w, h);
+    flat.pixels = crate::canvas::composite_layers(w, h, layers);
+    flat
+}
+
 /// `subject` looked for inside the box only; `x1` and `y1` are outside it.
 pub fn object(layer: &Layer, [x0, y0, x1, y1]: [i32; 4], tolerance: u8, (w, h): (usize, usize)) -> Option<Selection> {
     let (x0, y0) = (x0.max(0), y0.max(0));

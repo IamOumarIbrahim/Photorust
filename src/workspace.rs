@@ -239,17 +239,22 @@ impl PhotoRustApp {
             }
             ui.menu_button("Arrange", |ui| {
                 if ui.button("Tile All Vertically").clicked() {
-                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, false, false);
+                    (self.tiled, self.tiled_rows, self.tiled_grid, self.tiled_stacked) = (true, false, false, false);
                     self.tile_textures.clear();
                     ui.close_menu();
                 }
                 if ui.button("Tile All Horizontally").clicked() {
-                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, true, false);
+                    (self.tiled, self.tiled_rows, self.tiled_grid, self.tiled_stacked) = (true, true, false, false);
                     self.tile_textures.clear();
                     ui.close_menu();
                 }
                 if ui.button("Tile All in a Grid").clicked() {
-                    (self.tiled, self.tiled_rows, self.tiled_grid) = (true, false, true);
+                    (self.tiled, self.tiled_rows, self.tiled_grid, self.tiled_stacked) = (true, false, true, false);
+                    self.tile_textures.clear();
+                    ui.close_menu();
+                }
+                if ui.button("3-up Stacked").clicked() {
+                    (self.tiled, self.tiled_rows, self.tiled_grid, self.tiled_stacked) = (true, false, false, true);
                     self.tile_textures.clear();
                     ui.close_menu();
                 }

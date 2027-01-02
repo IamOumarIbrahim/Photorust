@@ -179,6 +179,10 @@ pub(super) struct Selecting {
     base: Option<Selection>,
     feather: u32,
     tolerance: u8,
+    sample_all: bool,
+    enhance_edge: bool,
+    /// The flattened picture, taken once at the start of a quick selection drag.
+    flat: Option<crate::canvas::Layer>,
     /// Lasso points in canvas pixels.
     points: Vec<(f32, f32)>,
     /// Outline of the masked selection last drawn.
@@ -237,6 +241,7 @@ impl PhotoRustApp {
                     self.selecting.base = before;
                     self.selecting.how = if alt { Combine::Subtract } else { Combine::Add };
                     self.selecting.points.clear();
+                    self.selecting.flat = self.engine.active.as_ref().filter(|_| self.selecting.sample_all).map(|a| selection::flat(&a.layers, a.meta.width, a.meta.height));
                     if let Some(p) = response.ctx.input(|i| i.pointer.press_origin()) {
                         let p = to_canvas(p);
                         self.selecting.points.push((p.x, p.y));
@@ -244,10 +249,14 @@ impl PhotoRustApp {
                 }
                 if let Some(p) = at.filter(|_| response.dragged_by(primary) || response.drag_stopped() || clicked) {
                     self.selecting.points.push((p.x, p.y));
-                    let found = self.engine.active.as_ref().and_then(|a| a.current_layer()).and_then(|layer| {
-                        selection::quick(layer, &self.selecting.points, self.brush_size * 0.5, self.selecting.tolerance, size)
-                    });
-                    self.set_selection(found, response.drag_stopped() || clicked);
+                    let done = response.drag_stopped() || clicked;
+                    let layer = self.selecting.flat.as_ref().or_else(|| self.engine.active.as_ref().and_then(|a| a.current_layer()));
+                    let mut found = layer.and_then(|layer| selection::quick(layer, &self.selecting.points, self.brush_size * 0.5, self.selecting.tolerance, size));
+                    // The edge is worked on once, when the drag ends.
+                    if done && self.selecting.enhance_edge {
+                        found = found.and_then(|f| selection::enhance_edge(f, size));
+                    }
+                    self.set_selection(found, done);
                 }
             }
             ToolKind::ObjectSelect => {
@@ -535,6 +544,10 @@ impl PhotoRustApp {
         } else {
             ui.label("Feather");
             ui.add(egui::DragValue::new(&mut self.selecting.feather).range(0..=250).suffix(" px"));
+        }
+        if self.tool == ToolKind::QuickSelect {
+            ui.checkbox(&mut self.selecting.sample_all, "Sample All Layers");
+            ui.checkbox(&mut self.selecting.enhance_edge, "Enhance Edge");
         }
         ui.separator();
         self.selection_buttons(ui);

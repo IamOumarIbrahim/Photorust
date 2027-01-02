@@ -2489,3 +2489,21 @@ fn select_and_mask_applies_on_enter_and_escape_leaves_things_alone() {
     let mask = layer.mask.as_ref().unwrap();
     assert_eq!((mask.coverage(20, 20), mask.coverage(60, 60)), (255, 0));
 }
+
+#[test]
+fn a_3_up_stacked_layout_puts_one_document_beside_two() {
+    let mut h = app("stacked");
+    let ctx = h.ctx.clone();
+    h.state_mut().create_project_from_picker(&ctx);
+    h.state_mut().create_project_from_picker(&ctx);
+    (h.state_mut().tiled, h.state_mut().tiled_stacked) = (true, true);
+    steps(&mut h);
+    // The active third document is the lower one on the right; the first fills the left.
+    let rect = h.state().canvas_rect;
+    let pos = Pos2::new(rect.center().x - rect.width(), rect.center().y - rect.height() * 0.5);
+    move_to(&mut h, pos);
+    button(&mut h, pos, true);
+    button(&mut h, pos, false);
+    steps(&mut h);
+    assert_eq!(h.state().engine.slot, 0);
+}
